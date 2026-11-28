@@ -55,6 +55,9 @@ pub(crate) struct GhostProtoApp {
     target_chars: Vec<char>,
     skip_mask: Vec<bool>,
     pub(crate) typed: Vec<char>,
+    pub(crate) cursor: usize,
+    pre_closed: HashMap<usize, usize>,
+    recent_auto_closed: Vec<char>,
     typed_by_ep: HashMap<&'static str, Vec<char>>,
     ep_target_lens: HashMap<&'static str, usize>,
     hovered_doc: Option<(usize, usize, TokenDoc)>,
@@ -116,6 +119,7 @@ impl GhostProtoApp {
         let current_lines = parse_episode_source(active_ep.source);
         let (target_chars, skip_mask) = Self::build_targets(&current_lines);
         let typed = typed_by_ep.get(active_ep.id).cloned().unwrap_or_default();
+        let cursor = typed.len();
         let code_font_px = if saved.code_font_px >= 10.0 && saved.code_font_px <= 32.0 {
             saved.code_font_px
         } else {
@@ -144,6 +148,9 @@ impl GhostProtoApp {
             target_chars,
             skip_mask,
             typed,
+            cursor,
+            pre_closed: HashMap::new(),
+            recent_auto_closed: Vec::new(),
             typed_by_ep,
             ep_target_lens,
             hovered_doc: None,
@@ -183,7 +190,7 @@ impl GhostProtoApp {
     }
 
     fn cursor_line_idx(&self) -> Option<usize> {
-        let cursor_pos = self.typed.len();
+        let cursor_pos = self.cursor;
         let last_code_idx = self.current_lines.iter().rposition(|l| !l.is_static);
         let mut offset = 0usize;
 
@@ -294,7 +301,7 @@ impl GhostProtoApp {
             return 0;
         }
         let typed_len = if ep.id == self.current_episode().id {
-            self.typed.len()
+            self.typed.len() + self.pre_closed.len()
         } else {
             self.typed_by_ep.get(ep.id).map_or(0, Vec::len)
         };
@@ -329,6 +336,9 @@ impl GhostProtoApp {
         self.target_chars = target_chars;
         self.skip_mask = skip_mask;
         self.typed = self.typed_by_ep.get(ep.id).cloned().unwrap_or_default();
+        self.cursor = self.typed.len();
+        self.pre_closed.clear();
+        self.recent_auto_closed.clear();
 
         self.hovered_doc = None;
         self.pinned_doc = None;
@@ -348,35 +358,72 @@ impl GhostProtoApp {
         }
 
         let ep = self.current_episode();
-        let (_, _, errors, _, done) = self.stats();
+        let (typed_len, total, errors, _, done) = self.stats();
         let season_idx = self.selected_season;
         let ep_idx = self.selected_episode;
         let ep_id = ep.id;
         let ep_title = ep.title;
         let ep_subtitle = ep.subtitle;
-        let typo_diags = if errors > 0 {
-            self.collect_typo_diagnostics()
-        } else {
-            Vec::new()
-        };
 
         self.terminal_open = true;
-        self.terminal_running = true;
-        self.terminal_status = "RUNNING".into();
         self.selector_open = false;
 
-        let mut status_note = if done && errors == 0 {
-            format!("$ cargo run --bin {}  # wild-atlas/{}\n", ep.id, ep.active_file)
-        } else {
-            format!(
-                "$ cargo run --bin {}  # wild-atlas/{} (preview mode: {} typo(s))\n",
-                ep.id, ep.active_file, errors
-            )
-        };
-        for diag in &typo_diags {
-            status_note.push_str(diag);
-            status_note.push('\n');
+        if !done || errors > 0 {
+            self.terminal_running = false;
+            self.terminal_status = "FAILED".into();
+            self.preview_open = false;
+
+            let mut log = format!(
+                "$ cargo run --bin {}  # wild-atlas/{}\n   Compiling wild-atlas v0.1.0\n",
+                ep.id, ep.active_file
+            );
+            let mut err_count = 0usize;
+
+            for diag in self.collect_typo_diagnostics() {
+                log.push_str(&diag);
+                log.push('\n');
+                err_count += 1;
+            }
+
+            if !done {
+                let remaining = total.saturating_sub(typed_len);
+                let line_num = self.cursor_line_idx().map_or(1, |i| i + 1);
+                log.push_str(&format!(
+                    "error: unexpected end of input — `{}` is incomplete ({remaining} char(s) remaining) --> wild-atlas/{}:{line_num}:1\n",
+                    ep.active_file, ep.active_file
+                ));
+                err_count += 1;
+
+                let typed_src: String = self.typed.iter().collect();
+                if ep.active_file == "src/main.rs"
+                    && ep.source.contains("fn main()")
+                    && !typed_src.contains("fn main()")
+                {
+                    log.push_str(
+                        "error[E0601]: `main` function not found in crate `wild_atlas`\n",
+                    );
+                    err_count += 1;
+                }
+            }
+
+            log.push_str(&format!(
+                "error: could not compile `wild-atlas` (bin \"{}\") due to {} previous error(s)\ncargo exited with code 101\n",
+                ep.id, err_count
+            ));
+            self.terminal_output = log.into();
+            self.scroll_terminal_to_bottom();
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+            return;
         }
+
+        self.terminal_running = true;
+        self.terminal_status = "RUNNING".into();
+
+        let status_note = format!(
+            "$ cargo run --bin {}  # wild-atlas/{}\n",
+            ep.id, ep.active_file
+        );
         self.terminal_output = format!("{status_note}   Compiling wild-atlas...").into();
         self.scroll_terminal_to_bottom();
         window.focus(&self.focus_handle, cx);
@@ -428,14 +475,231 @@ impl GhostProtoApp {
         .detach();
     }
 
+    /// Finds the matching closing delimiter index in `chars` for an opener at `open_idx`.
+    fn find_matching_closer(chars: &[char], open_idx: usize) -> Option<usize> {
+        let opener = *chars.get(open_idx)?;
+        match opener {
+            '(' | '{' | '[' => {
+                let closer = match opener {
+                    '(' => ')',
+                    '{' => '}',
+                    '[' => ']',
+                    _ => unreachable!(),
+                };
+                let mut depth = 1usize;
+                for (i, &c) in chars.iter().enumerate().skip(open_idx + 1) {
+                    if c == opener {
+                        depth += 1;
+                    } else if c == closer {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(i);
+                        }
+                    }
+                }
+                None
+            }
+            '<' => {
+                // Only auto-close generic angle brackets like `Context<Self>`, not `a < b`.
+                if chars.get(open_idx + 1).is_some_and(|c| c.is_whitespace()) {
+                    return None;
+                }
+                let mut depth = 1usize;
+                for (i, &c) in chars.iter().enumerate().skip(open_idx + 1) {
+                    if c == '\n' {
+                        return None;
+                    }
+                    if c == '<' {
+                        depth += 1;
+                    } else if c == '>' {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(i);
+                        }
+                    }
+                }
+                None
+            }
+            '"' => {
+                let mut escaped = false;
+                for (i, &c) in chars.iter().enumerate().skip(open_idx + 1) {
+                    if c == '\n' {
+                        return None;
+                    }
+                    if escaped {
+                        escaped = false;
+                        continue;
+                    }
+                    if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        return Some(i);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn sync_pre_closed(&mut self) {
+        let len = self.typed.len();
+        self.pre_closed
+            .retain(|&close_idx, open_idx| *open_idx < len && close_idx >= len);
+    }
+
+    /// Automatically advances past any consecutive closing delimiters that were
+    /// already pre-filled when their opening delimiter was typed.
+    fn advance_pre_closed(&mut self) {
+        while self.typed.len() < self.target_chars.len()
+            && self.pre_closed.contains_key(&self.typed.len())
+        {
+            let ch = self.target_chars[self.typed.len()];
+            self.typed.push(ch);
+            self.recent_auto_closed.push(ch);
+        }
+        self.cursor = self.typed.len();
+        self.sync_pre_closed();
+    }
+
+    fn line_ranges(&self) -> Vec<(usize, usize, usize)> {
+        let last_code_idx = self.current_lines.iter().rposition(|l| !l.is_static);
+        let mut ranges = Vec::new();
+        let mut offset = 0usize;
+        for (line_idx, line) in self.current_lines.iter().enumerate() {
+            if line.is_static {
+                continue;
+            }
+            let len: usize = line.spans.iter().map(|s| s.text.chars().count()).sum();
+            ranges.push((line_idx, offset, offset + len));
+            offset += len + usize::from(Some(line_idx) != last_code_idx);
+        }
+        ranges
+    }
+
+    pub(crate) fn move_cursor(&mut self, target: usize) {
+        self.cursor = target.min(self.typed.len());
+        self.recent_auto_closed.clear();
+        self.pinned_doc = None;
+        self.last_trigger = TriggerSource::Typing;
+        self.sync_scrolloff();
+    }
+
+    pub(crate) fn jump_to_line_col(&mut self, line_1based: usize, col_1based: usize) {
+        let target_line = line_1based.saturating_sub(1);
+        for (line_idx, start, end) in self.line_ranges() {
+            if line_idx == target_line {
+                let offset = (start + col_1based.saturating_sub(1)).min(end);
+                self.move_cursor(offset);
+                return;
+            }
+        }
+    }
+
+    fn move_cursor_vertical(&mut self, delta: isize) {
+        let ranges = self.line_ranges();
+        let Some(pos_idx) = ranges
+            .iter()
+            .position(|&(_, s, e)| self.cursor >= s && self.cursor <= e)
+        else {
+            return;
+        };
+        let next_idx = (pos_idx as isize + delta).clamp(0, ranges.len().saturating_sub(1) as isize) as usize;
+        let col = self.cursor.saturating_sub(ranges[pos_idx].1);
+        let (_, ns, ne) = ranges[next_idx];
+        self.move_cursor((ns + col).min(ne));
+    }
+
+    fn move_cursor_line_home(&mut self) {
+        for (_, start, end) in self.line_ranges() {
+            if self.cursor >= start && self.cursor <= end {
+                let mut first_non_space = start;
+                while first_non_space < end
+                    && self.target_chars.get(first_non_space) == Some(&' ')
+                {
+                    first_non_space += 1;
+                }
+                self.move_cursor(first_non_space);
+                return;
+            }
+        }
+    }
+
+    fn move_cursor_line_end(&mut self) {
+        for (_, start, end) in self.line_ranges() {
+            if self.cursor >= start && self.cursor <= end {
+                self.move_cursor(end);
+                return;
+            }
+        }
+    }
+
+    fn first_error_in_range(&self, start: usize, end: usize) -> Option<usize> {
+        let limit = end.min(self.typed.len());
+        (start..limit).find(|&i| self.typed[i] != self.target_chars[i])
+    }
+
+    fn record_auto_pair(&mut self, pushed_idx: usize, ch: char) {
+        if self.target_chars.get(pushed_idx) == Some(&ch)
+            && matches!(ch, '(' | '{' | '[' | '<' | '"')
+            && let Some(close_idx) = Self::find_matching_closer(&self.target_chars, pushed_idx)
+        {
+            self.pre_closed.insert(close_idx, pushed_idx);
+        }
+    }
+
+    fn push_typed_char(&mut self, ch: char) {
+        // When editing an earlier position to fix a typo, overwrite in place
+        // without shifting or erasing lines below.
+        if self.cursor < self.typed.len() {
+            self.recent_auto_closed.clear();
+            self.typed[self.cursor] = ch;
+            self.cursor += 1;
+            return;
+        }
+
+        // Silently absorb a closing delimiter typed out of muscle memory right
+        // after Zed-style auto-close already filled and advanced past it.
+        if self.recent_auto_closed.first() == Some(&ch)
+            && self.target_chars.get(self.typed.len()) != Some(&ch)
+        {
+            self.recent_auto_closed.remove(0);
+            return;
+        }
+        self.recent_auto_closed.clear();
+
+        if self.typed.len() >= self.target_chars.len() {
+            return;
+        }
+
+        let pushed_idx = self.typed.len();
+        self.typed.push(ch);
+        self.cursor = self.typed.len();
+        self.record_auto_pair(pushed_idx, ch);
+        self.advance_pre_closed();
+    }
+
     fn advance_auto_tokens(&mut self) {
+        self.recent_auto_closed.clear();
+        if self.cursor < self.typed.len() {
+            while self.cursor < self.typed.len() && self.skip_mask[self.cursor] {
+                self.typed[self.cursor] = self.target_chars[self.cursor];
+                self.cursor += 1;
+            }
+            return;
+        }
         while self.typed.len() < self.target_chars.len() && self.skip_mask[self.typed.len()] {
             self.typed.push(self.target_chars[self.typed.len()]);
         }
+        self.cursor = self.typed.len();
+        self.advance_pre_closed();
     }
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.typed.clear();
+        self.cursor = 0;
+        self.pre_closed.clear();
+        self.recent_auto_closed.clear();
         self.typed_by_ep.remove(self.current_episode().id);
         self.pinned_doc = None;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -446,7 +710,7 @@ impl GhostProtoApp {
     fn cursor_doc(&self) -> Option<(usize, usize, TokenDoc)> {
         let lines = &self.current_lines;
         let last_code_idx = lines.iter().rposition(|l| !l.is_static);
-        let cursor_pos = self.typed.len();
+        let cursor_pos = self.cursor;
         let mut offset = 0usize;
 
         for (line_idx, line) in lines.iter().enumerate() {
@@ -555,12 +819,24 @@ impl GhostProtoApp {
             }
         }
         if mods.control && !mods.alt && !mods.platform && event.keystroke.key.as_str() == "w" {
-            while self.typed.last().is_some_and(|ch| ch.is_whitespace()) {
-                self.typed.pop();
+            if self.cursor == self.typed.len() {
+                while self.typed.last().is_some_and(|ch| ch.is_whitespace()) {
+                    self.typed.pop();
+                }
+                while self.typed.last().is_some_and(|ch| !ch.is_whitespace()) {
+                    self.typed.pop();
+                }
+                self.cursor = self.typed.len();
+            } else {
+                while self.cursor > 0 && self.typed[self.cursor - 1].is_whitespace() {
+                    self.cursor -= 1;
+                }
+                while self.cursor > 0 && !self.typed[self.cursor - 1].is_whitespace() {
+                    self.cursor -= 1;
+                }
             }
-            while self.typed.last().is_some_and(|ch| !ch.is_whitespace()) {
-                self.typed.pop();
-            }
+            self.recent_auto_closed.clear();
+            self.sync_pre_closed();
             self.pinned_doc = None;
             self.last_trigger = TriggerSource::Typing;
             self.sync_scrolloff();
@@ -590,8 +866,45 @@ impl GhostProtoApp {
         }
 
         match event.keystroke.key.as_str() {
+            "left" => {
+                self.move_cursor(self.cursor.saturating_sub(1));
+                cx.notify();
+                return;
+            }
+            "right" => {
+                self.move_cursor(self.cursor.saturating_add(1));
+                cx.notify();
+                return;
+            }
+            "up" => {
+                self.move_cursor_vertical(-1);
+                cx.notify();
+                return;
+            }
+            "down" => {
+                self.move_cursor_vertical(1);
+                cx.notify();
+                return;
+            }
+            "home" => {
+                self.move_cursor_line_home();
+                cx.notify();
+                return;
+            }
+            "end" => {
+                self.move_cursor_line_end();
+                cx.notify();
+                return;
+            }
             "backspace" => {
-                self.typed.pop();
+                if self.cursor == self.typed.len() {
+                    self.typed.pop();
+                    self.cursor = self.typed.len();
+                } else if self.cursor > 0 {
+                    self.cursor -= 1;
+                }
+                self.recent_auto_closed.clear();
+                self.sync_pre_closed();
                 self.pinned_doc = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.sync_scrolloff();
@@ -609,6 +922,14 @@ impl GhostProtoApp {
                 return;
             }
             "enter" => {
+                if self.cursor < self.typed.len() {
+                    self.move_cursor_vertical(1);
+                    cx.notify();
+                    return;
+                }
+                self.recent_auto_closed.clear();
+                self.advance_pre_closed();
+
                 let pos = self.typed.len();
                 if pos < self.target_chars.len() && self.target_chars[pos] == '\n' {
                     self.typed.push('\n');
@@ -618,6 +939,8 @@ impl GhostProtoApp {
                         self.typed.push(' ');
                         next += 1;
                     }
+                    self.cursor = self.typed.len();
+                    self.advance_pre_closed();
                     self.pinned_doc = None;
                     self.last_trigger = TriggerSource::Typing;
                     self.sync_scrolloff();
@@ -625,6 +948,14 @@ impl GhostProtoApp {
                     cx.notify();
                 } else if pos < self.target_chars.len() {
                     self.typed.push('\n');
+                    self.cursor = self.typed.len();
+                    self.advance_pre_closed();
+                    self.pinned_doc = None;
+                    self.last_trigger = TriggerSource::Typing;
+                    self.sync_scrolloff();
+                    self.persist_progress();
+                    cx.notify();
+                } else {
                     self.pinned_doc = None;
                     self.last_trigger = TriggerSource::Typing;
                     self.sync_scrolloff();
@@ -638,8 +969,8 @@ impl GhostProtoApp {
 
         if let Some(ch_str) = event.keystroke.key_char.as_deref() {
             for ch in ch_str.chars() {
-                if self.typed.len() < self.target_chars.len() && !ch.is_control() {
-                    self.typed.push(ch);
+                if !ch.is_control() {
+                    self.push_typed_char(ch);
                 }
             }
             self.pinned_doc = None;
@@ -650,7 +981,7 @@ impl GhostProtoApp {
         } else if event.keystroke.key.as_str() == "space"
             && self.typed.len() < self.target_chars.len()
         {
-            self.typed.push(' ');
+            self.push_typed_char(' ');
             self.pinned_doc = None;
             self.last_trigger = TriggerSource::Typing;
             self.sync_scrolloff();
@@ -661,18 +992,18 @@ impl GhostProtoApp {
 
     pub(crate) fn stats(&self) -> (usize, usize, usize, usize, bool) {
         let total = self.target_chars.len();
-        let typed_len = self.typed.len();
+        let filled_len = (self.typed.len() + self.pre_closed.len()).min(total);
         let errors = self
             .typed
             .iter()
             .zip(self.target_chars.iter())
             .filter(|(a, b)| a != b)
             .count();
-        let accuracy = (typed_len.saturating_sub(errors) * 100)
-            .checked_div(typed_len)
+        let accuracy = (filled_len.saturating_sub(errors) * 100)
+            .checked_div(filled_len)
             .unwrap_or(100);
-        let done = total > 0 && typed_len >= total;
-        (typed_len, total, errors, accuracy, done)
+        let done = total > 0 && self.typed.len() >= total;
+        (filled_len, total, errors, accuracy, done)
     }
 
     fn render_preview_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -792,7 +1123,7 @@ impl GhostProtoApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let last_code_idx = self.current_lines.iter().rposition(|l| !l.is_static);
-        let cursor_pos = self.typed.len();
+        let cursor_pos = self.cursor;
         let mut offset = line_start_offset;
 
         let mut span_elements = Vec::new();
@@ -815,6 +1146,7 @@ impl GhostProtoApp {
                 offset += 1;
 
                 let is_cursor = idx == cursor_pos;
+                let is_pre_closed = idx >= self.typed.len() && self.pre_closed.contains_key(&idx);
                 let (display_ch, text_color) = if idx < self.typed.len() {
                     let typed_ch = self.typed[idx];
                     if typed_ch == ch {
@@ -822,13 +1154,31 @@ impl GhostProtoApp {
                     } else {
                         (ch, palette::TEXT_ERROR)
                     }
+                } else if is_pre_closed {
+                    (ch, span.accent.unwrap_or(palette::TEXT_TYPED))
                 } else {
                     (ch, palette::TEXT_GHOST)
                 };
 
                 let mut ch_el = div()
                     .border_b_2()
-                    .border_color(rgba(0x00000000))
+                    .border_color(if is_pre_closed {
+                        rgba(0x22d3ee66)
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .when(is_pre_closed, |el| el.bg(rgba(0x22d3ee1c)))
+                    .when(idx <= self.typed.len(), |el| {
+                        el.cursor_text().on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.move_cursor(idx);
+                                window.focus(&this.focus_handle, cx);
+                                cx.notify();
+                            }),
+                        )
+                    })
                     .text_color(rgb(text_color))
                     .child(display_ch.to_string());
 
@@ -950,8 +1300,12 @@ impl GhostProtoApp {
 
         let line_height = (self.code_font_px * 1.85).max(20.0);
         let line_num_px = (self.code_font_px - 2.0).max(10.0);
+        let line_end_offset = offset;
+        let line_is_clickable = !line.is_static && line_start_offset <= self.typed.len();
+        let line_id: SharedString = format!("code-line-{line_idx}").into();
 
         div()
+            .id(line_id)
             .flex()
             .flex_row()
             .items_start()
@@ -965,6 +1319,19 @@ impl GhostProtoApp {
                 rgba(0x00000000)
             })
             .when(is_active_line, |el| el.bg(rgb(0x131823)))
+            .when(line_is_clickable, |el| {
+                el.cursor_pointer().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        let target = this
+                            .first_error_in_range(line_start_offset, line_end_offset)
+                            .unwrap_or_else(|| line_end_offset.min(this.typed.len()));
+                        this.move_cursor(target);
+                        window.focus(&this.focus_handle, cx);
+                        cx.notify();
+                    }),
+                )
+            })
             .gap_3()
             .child(
                 div()

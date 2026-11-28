@@ -1,6 +1,8 @@
 use crate::GhostProtoApp;
 use crate::glossary::palette;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, point, prelude::*, px, rgb};
+use gpui::{
+    Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
+};
 
 impl GhostProtoApp {
     /// Builds concise rustc-style typo diagnostics for any mismatched typed characters.
@@ -61,7 +63,8 @@ impl GhostProtoApp {
         let log_lines: Vec<gpui::AnyElement> = self
             .terminal_output
             .lines()
-            .map(|line| {
+            .enumerate()
+            .map(|(idx, line)| {
                 let trimmed = line.trim_start();
                 let color = if trimmed.starts_with("$ ") {
                     palette::ACCENT_CYAN
@@ -81,14 +84,38 @@ impl GhostProtoApp {
                 } else {
                     palette::TEXT_MUTED
                 };
+                // Parse `--> wild-atlas/<file>:<line>:<col>` so clicking a diagnostic jumps straight to it.
+                let jump_target = line.rsplit_once("--> ").and_then(|(_, loc)| {
+                    let mut parts = loc.rsplitn(3, ':');
+                    let col: usize = parts.next()?.trim().parse().ok()?;
+                    let ln: usize = parts.next()?.trim().parse().ok()?;
+                    Some((ln, col))
+                });
                 let text: SharedString = line.to_string().into();
+                let row_id: SharedString = format!("term-line-{idx}").into();
                 div()
+                    .id(row_id)
                     .text_xs()
                     .text_color(rgb(color))
+                    .when_some(jump_target, |el, (ln, col)| {
+                        el.cursor_pointer()
+                            .hover(|s| s.underline())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.jump_to_line_col(ln, col);
+                                    window.focus(&this.focus_handle, cx);
+                                    cx.notify();
+                                }),
+                            )
+                    })
                     .child(text)
                     .into_any_element()
             })
             .collect();
+
+        let (_, _, errors, _, done) = self.stats();
+        let can_show_app = done && errors == 0;
 
         div()
             .id("terminal-drawer")
@@ -141,38 +168,40 @@ impl GhostProtoApp {
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .id("term-preview-btn")
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .text_color(rgb(palette::ACCENT_CYAN))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let ep = this.current_episode();
-                                        let season_idx = this.selected_season;
-                                        let ep_idx = this.selected_episode;
-                                        this.preview_view.update(cx, |v, cx| {
-                                            v.set_episode(
-                                                season_idx,
-                                                ep_idx,
-                                                ep.id,
-                                                ep.title,
-                                                ep.subtitle,
-                                                cx,
-                                            )
-                                        });
-                                        this.preview_open = true;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child("Show App"),
-                            )
+                            .when(can_show_app, |row| {
+                                row.child(
+                                    div()
+                                        .id("term-preview-btn")
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(rgb(palette::BG_BUTTON))
+                                        .border_1()
+                                        .border_color(rgb(palette::BORDER_BUTTON))
+                                        .text_xs()
+                                        .text_color(rgb(palette::ACCENT_CYAN))
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            let ep = this.current_episode();
+                                            let season_idx = this.selected_season;
+                                            let ep_idx = this.selected_episode;
+                                            this.preview_view.update(cx, |v, cx| {
+                                                v.set_episode(
+                                                    season_idx,
+                                                    ep_idx,
+                                                    ep.id,
+                                                    ep.title,
+                                                    ep.subtitle,
+                                                    cx,
+                                                )
+                                            });
+                                            this.preview_open = true;
+                                            window.focus(&this.focus_handle, cx);
+                                            cx.notify();
+                                        }))
+                                        .child("Show App"),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("term-clear-btn")
