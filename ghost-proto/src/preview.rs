@@ -121,6 +121,20 @@ pub struct PreviewView {
     last_event: SharedString,
     quick_note_open: bool,
     quick_note_draft: usize,
+    // Interactive Season 2–7 module state
+    s2_modal_open: bool,
+    s2_toast_count: usize,
+    s2_accordion_open: bool,
+    s3_ledger_row: usize,
+    s3_grid_view: bool,
+    s4_altitude_m: u32,
+    s4_tags: Vec<&'static str>,
+    s5_zoom_pct: u32,
+    s5_triage_col: usize,
+    s6_history_step: usize,
+    s6_confidence_pct: u32,
+    s7_a11y_rings: bool,
+    s7_renders: usize,
 }
 
 impl PreviewView {
@@ -139,6 +153,19 @@ impl PreviewView {
             last_event: SharedString::from("Initialized WildAtlas field bus"),
             quick_note_open: false,
             quick_note_draft: 0,
+            s2_modal_open: false,
+            s2_toast_count: 0,
+            s2_accordion_open: true,
+            s3_ledger_row: 1,
+            s3_grid_view: false,
+            s4_altitude_m: 3400,
+            s4_tags: vec!["Alpine", "Nocturnal", "Rare"],
+            s5_zoom_pct: 150,
+            s5_triage_col: 1,
+            s6_history_step: 2,
+            s6_confidence_pct: 84,
+            s7_a11y_rings: true,
+            s7_renders: 1,
         }
     }
 
@@ -892,6 +919,413 @@ impl PreviewView {
             )
     }
 
+    fn render_season_module(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let accent = self.theme.accent();
+        let controls: gpui::AnyElement = match self.season_idx {
+            1 => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("s2-modal-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xF43F5E24))
+                        .border_1()
+                        .border_color(rgb(0xF43F5E))
+                        .text_xs()
+                        .text_color(rgb(0xF43F5E))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s2_modal_open = !this.s2_modal_open;
+                                this.last_event = SharedString::from(if this.s2_modal_open {
+                                    "Opened DeleteModal (deferred + occlude)"
+                                } else {
+                                    "Dismissed DeleteModal"
+                                });
+                                cx.notify();
+                            }),
+                        )
+                        .child(if self.s2_modal_open {
+                            "Modal: Open (Click to Close)"
+                        } else {
+                            "Test Delete Modal"
+                        }),
+                )
+                .child(
+                    div()
+                        .id("s2-toast-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF10))
+                        .border_1()
+                        .border_color(rgba(0xFFFFFF20))
+                        .text_xs()
+                        .text_color(rgb(0xE2E8F0))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s2_toast_count += 1;
+                                this.last_event = SharedString::from(format!(
+                                    "Toast #{}: Sighting synced",
+                                    this.s2_toast_count
+                                ));
+                                cx.notify();
+                            }),
+                        )
+                        .child(format!("Push Toast ({})", self.s2_toast_count)),
+                )
+                .child(
+                    div()
+                        .id("s2-acc-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF10))
+                        .text_xs()
+                        .text_color(rgb(accent))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s2_accordion_open = !this.s2_accordion_open;
+                                cx.notify();
+                            }),
+                        )
+                        .child(if self.s2_accordion_open {
+                            "Facets ▾"
+                        } else {
+                            "Facets ▸"
+                        }),
+                )
+                .into_any_element(),
+            2 => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0xCBD5E1))
+                        .child(format!("Virtual Ledger: row {} / 10,000", self.s3_ledger_row)),
+                )
+                .child(
+                    div()
+                        .id("s3-jump-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF12))
+                        .text_xs()
+                        .text_color(rgb(accent))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s3_ledger_row = (this.s3_ledger_row + 250) % 10_000;
+                                this.last_event = SharedString::from(format!(
+                                    "scroll_to_item({})",
+                                    this.s3_ledger_row
+                                ));
+                                cx.notify();
+                            }),
+                        )
+                        .child("Jump +250"),
+                )
+                .child(
+                    div()
+                        .id("s3-layout-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF12))
+                        .text_xs()
+                        .text_color(rgb(0xE2E8F0))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s3_grid_view = !this.s3_grid_view;
+                                cx.notify();
+                            }),
+                        )
+                        .child(if self.s3_grid_view {
+                            "View: Responsive Grid"
+                        } else {
+                            "View: Data Table"
+                        }),
+                )
+                .into_any_element(),
+            3 => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0xCBD5E1))
+                        .child(format!("Altitude: {} m", self.s4_altitude_m)),
+                )
+                .child(
+                    div()
+                        .id("s4-alt-down")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF12))
+                        .text_xs()
+                        .text_color(rgb(0xE2E8F0))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s4_altitude_m = this.s4_altitude_m.saturating_sub(250);
+                                cx.notify();
+                            }),
+                        )
+                        .child("-250m"),
+                )
+                .child(
+                    div()
+                        .id("s4-alt-up")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF12))
+                        .text_xs()
+                        .text_color(rgb(0xE2E8F0))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s4_altitude_m = (this.s4_altitude_m + 250).min(8800);
+                                cx.notify();
+                            }),
+                        )
+                        .child("+250m"),
+                )
+                .children(self.s4_tags.iter().enumerate().map(|(i, &tag)| {
+                    div()
+                        .id(SharedString::from(format!("s4-tag-{i}")))
+                        .cursor_pointer()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded_sm()
+                        .bg(rgba((accent << 8) | 0x26))
+                        .text_xs()
+                        .text_color(rgb(accent))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                if i < this.s4_tags.len() {
+                                    this.s4_tags.remove(i);
+                                }
+                                if this.s4_tags.is_empty() {
+                                    this.s4_tags = vec!["Alpine", "Nocturnal", "Rare"];
+                                }
+                                cx.notify();
+                            }),
+                        )
+                        .child(format!("{tag} ×"))
+                }))
+                .into_any_element(),
+            4 => {
+                let stages = ["Incoming", "Reviewing", "Verified"];
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("s5-zoom-btn")
+                            .cursor_pointer()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(rgba(0xFFFFFF12))
+                            .text_xs()
+                            .text_color(rgb(accent))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.s5_zoom_pct = if this.s5_zoom_pct >= 300 {
+                                        100
+                                    } else {
+                                        this.s5_zoom_pct + 50
+                                    };
+                                    cx.notify();
+                                }),
+                            )
+                            .child(format!("Loupe: {}%", self.s5_zoom_pct)),
+                    )
+                    .children(stages.into_iter().enumerate().map(|(i, label)| {
+                        let active = i == self.s5_triage_col;
+                        div()
+                            .id(SharedString::from(format!("s5-triage-{i}")))
+                            .cursor_pointer()
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .bg(if active {
+                                rgba((accent << 8) | 0x30)
+                            } else {
+                                rgba(0xFFFFFF0A)
+                            })
+                            .text_xs()
+                            .text_color(rgb(if active { accent } else { 0x94A3B8 }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.s5_triage_col = i;
+                                    this.last_event =
+                                        SharedString::from(format!("Triage -> {label}"));
+                                    cx.notify();
+                                }),
+                            )
+                            .child(label)
+                    }))
+                    .into_any_element()
+            }
+            5 => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("s6-undo-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF12))
+                        .text_xs()
+                        .text_color(rgb(0xE2E8F0))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s6_history_step = this.s6_history_step.saturating_sub(1);
+                                this.s6_confidence_pct =
+                                    this.s6_confidence_pct.saturating_sub(8).max(20);
+                                cx.notify();
+                            }),
+                        )
+                        .child("Undo"),
+                )
+                .child(
+                    div()
+                        .id("s6-redo-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba(0xFFFFFF12))
+                        .text_xs()
+                        .text_color(rgb(0xE2E8F0))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s6_history_step = (this.s6_history_step + 1).min(8);
+                                this.s6_confidence_pct = (this.s6_confidence_pct + 8).min(100);
+                                cx.notify();
+                            }),
+                        )
+                        .child("Redo"),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(accent))
+                        .child(format!(
+                            "History #{} · Confidence {}%",
+                            self.s6_history_step, self.s6_confidence_pct
+                        )),
+                )
+                .into_any_element(),
+            _ => div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("s7-a11y-btn")
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgba((accent << 8) | 0x24))
+                        .text_xs()
+                        .text_color(rgb(accent))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.s7_a11y_rings = !this.s7_a11y_rings;
+                                cx.notify();
+                            }),
+                        )
+                        .child(if self.s7_a11y_rings {
+                            "A11y Rings: ON"
+                        } else {
+                            "A11y Rings: OFF"
+                        }),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0x34D399))
+                        .child(format!(
+                            "#[gpui::test] 4 passed · renders: {}",
+                            self.s7_renders
+                        )),
+                )
+                .into_any_element(),
+        };
+
+        div()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(rgba((accent << 8) | 0x16))
+            .border_1()
+            .border_color(rgba((accent << 8) | 0x44))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(accent))
+                            .child(format!("ACTIVE MODULE · {} ({})", self.ep_title, self.ep_id)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(0xCBD5E1))
+                            .child(self.ep_subtitle),
+                    ),
+            )
+            .child(controls)
+    }
+
     fn render_quick_note_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let accent = self.theme.accent();
         let presets = [
@@ -1009,6 +1443,7 @@ impl PreviewView {
 
 impl Render for PreviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.s7_renders = self.s7_renders.saturating_add(1);
         let stage = self.stage();
         if stage >= 4 && self.sync_active {
             cx.on_next_frame(window, |this, _window, cx| {
@@ -1024,7 +1459,6 @@ impl Render for PreviewView {
         };
         let split_mode = stage >= 5;
         let visible_count = if stage < 3 { 1 } else { self.specimens.len() };
-        let accent = self.theme.accent();
 
         div()
             .relative()
@@ -1047,34 +1481,7 @@ impl Render for PreviewView {
                 )
             })
             .when(stage >= 2, |el| el.child(self.render_header(cx)))
-            .when(stage >= 7, |el| {
-                el.child(
-                    div()
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(rgba((accent << 8) | 0x1A))
-                        .border_1()
-                        .border_color(rgba((accent << 8) | 0x44))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(accent))
-                                .child(format!("ACTIVE MODULE · {} ({})", self.ep_title, self.ep_id)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(0xCBD5E1))
-                                .child(self.ep_subtitle),
-                        ),
-                )
-            })
+            .when(stage >= 7, |el| el.child(self.render_season_module(cx)))
             .when(!split_mode, |el| {
                 let mut cards = Vec::with_capacity(visible_count);
                 for idx in 0..visible_count {

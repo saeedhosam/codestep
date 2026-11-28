@@ -4,7 +4,10 @@ use crate::curriculum::{EpisodeSpec, SeasonSpec};
 // SEASON 04: Text, Forms, Pickers & Rich Inputs (6 Episodes)
 // ===========================================================================
 
-const S4_E01_SOURCE: &str = r#"/// @static use gpui::{ClipboardItem, Context, EntityInputHandler, ShapedLine, UTF16Selection, Window};
+const S4_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     ClipboardItem, Context, EntityInputHandler, ShapedLine, UTF16Selection,
+/// @static     Window,
+/// @static };
 /// @static use std::ops::Range;
 /// @static
 struct BinomialSearch {
@@ -23,18 +26,35 @@ impl BinomialSearch {
 }
 
 impl EntityInputHandler for BinomialSearch {
-    fn text_for_range(&mut self, range: Range<usize>, _actual: &mut Option<Range<usize>>, _w: &mut Window, _cx: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        _actual: &mut Option<Range<usize>>,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<String> {
         self.query.get(range).map(str::to_string)
     }
 
-    fn selected_text_range(&mut self, _ignore: bool, _w: &mut Window, _cx: &mut Context<Self>) -> Option<UTF16Selection> {
+    fn selected_text_range(
+        &mut self,
+        _ignore: bool,
+        _w: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
         Some(UTF16Selection {
             range: self.cursor..self.cursor,
             reversed: false,
         })
     }
 
-    fn replace_text_in_range(&mut self, _range: Option<Range<usize>>, text: &str, _w: &mut Window, cx: &mut Context<Self>) {
+    fn replace_text_in_range(
+        &mut self,
+        _range: Option<Range<usize>>,
+        text: &str,
+        _w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.query.insert_str(self.cursor, text);
         self.cursor += text.len();
         self.shaped = None;
@@ -42,7 +62,10 @@ impl EntityInputHandler for BinomialSearch {
     }
 }"#;
 
-const S4_E02_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, KeyDownEvent, Render, Window, anchored, deferred, div, prelude::*, px, rgb, uniform_list};
+const S4_E02_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, KeyDownEvent, Render, Window, anchored, deferred, div,
+/// @static     prelude::*, px, rgb, uniform_list,
+/// @static };
 /// @static
 struct BinomialAutocomplete {
     query: String,
@@ -54,8 +77,15 @@ struct BinomialAutocomplete {
 impl BinomialAutocomplete {
     fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         match ev.keystroke.key.as_str() {
-            "down" if !self.matches.is_empty() => self.active = (self.active + 1) % self.matches.len(),
-            "up" if !self.matches.is_empty() => self.active = self.active.checked_sub(1).unwrap_or(self.matches.len() - 1),
+            "down" if !self.matches.is_empty() => {
+                self.active = (self.active + 1) % self.matches.len();
+            }
+            "up" if !self.matches.is_empty() => {
+                self.active = self
+                    .active
+                    .checked_sub(1)
+                    .unwrap_or(self.matches.len() - 1);
+            }
             "tab" | "enter" => {
                 if let Some(chosen) = self.matches.get(self.active) {
                     self.query = (*chosen).to_string();
@@ -98,7 +128,10 @@ impl Render for BinomialAutocomplete {
     }
 }"#;
 
-const S4_E03_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, KeyDownEvent, MouseButton, Render, Window, div, prelude::*, rgb};
+const S4_E03_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, KeyDownEvent, MouseButton, Render, Window, div,
+/// @static     prelude::*, rgb,
+/// @static };
 /// @static
 struct SpecimenTags {
     title: String,
@@ -159,7 +192,10 @@ impl Render for SpecimenTags {
     }
 }"#;
 
-const S4_E04_SOURCE: &str = r#"/// @static use gpui::{Bounds, Context, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render, Window, div, prelude::*, px, rgb};
+const S4_E04_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Bounds, Context, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render,
+/// @static     Window, div, prelude::*, px, rgb,
+/// @static };
 /// @static use std::collections::HashMap;
 /// @static
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -218,7 +254,10 @@ impl Render for AltitudeRangeForm {
     }
 }"#;
 
-const S4_E05_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, MouseButton, Render, Window, anchored, deferred, div, prelude::*, px, rgb};
+const S4_E05_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, MouseButton, Render, Window, anchored, deferred, div,
+/// @static     prelude::*, px, rgb,
+/// @static };
 /// @static
 struct SightingDateTimePicker {
     month: u32,
@@ -251,7 +290,10 @@ impl Render for SightingDateTimePicker {
                         this.open = !this.open;
                         cx.notify();
                     }))
-                    .child(format!("Month {:02} · Day {:02} · {:02}:{:02}", self.month, self.day, self.hour, self.minute)),
+                    .child(format!(
+                        "Month {:02} · Day {:02} · {:02}:{:02}",
+                        self.month, self.day, self.hour, self.minute
+                    )),
             )
             .when(self.open, |el| {
                 el.child(deferred(
@@ -312,7 +354,10 @@ impl Render for SightingDateTimePicker {
     }
 }"#;
 
-const S4_E06_SOURCE: &str = r#"/// @static use gpui::{Context, HighlightStyle, InteractiveText, IntoElement, MouseButton, Render, StyledText, TextLayout, Timer, WeakEntity, Window, div, prelude::*, rgb};
+const S4_E06_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, HighlightStyle, InteractiveText, IntoElement, MouseButton, Render,
+/// @static     StyledText, TextLayout, Timer, WeakEntity, Window, div, prelude::*, rgb,
+/// @static };
 /// @static use std::time::Duration;
 /// @static
 struct MarkdownNoteEditor {

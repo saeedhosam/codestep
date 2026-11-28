@@ -17,3 +17,10 @@
 - **PC/Desktop-only scope:** Exclude mobile-only gestures (swipe-to-archive, pull-to-refresh).
 - **Lore voice:** Write episode `lore` in a Tolkien × Rowling (Newt Scamander) field-chronicle voice describing the situation and our expedition's mission — **never** write `"you want to..."`.
 - **Code formatting & order:** Episode snippets must follow standard `rustfmt` layout in logical top-to-bottom order (`/// @static` `use` imports → `/// @static` blank spacer → structs/actions → `impl`), with consistent plain `()` delimiters.
+- **Runnable-matches-authored invariant:** What the user runs must strictly match what they have written or seen up to that episode. Episode 1 (`src/main.rs`) must include a real runnable `fn main()` (`gpui_platform::application().run(...)`), and `PreviewView` must never display unauthored features or extra data ahead of the learner's current episode.
+
+## ghost-proto UX Invariants
+- **Editor scrolling:** Maintain Neovim-style `scrolloff = 5` lines using `ScrollHandle` so the cursor never hits the bottom edge while typing.
+- **Shortcuts & keycaps:** Render keyboard shortcuts as macOS-style raised keycap pills (`⌃ ↵` Run, `⌃ ,` / `⌃ .` Prev/Next episode, `⌃ ~` Terminal). Do not add a topbar Reset button.
+- **Run flow & terminal:** Pressing Run (`⌃ ↵`) must open the Zed-style bottom terminal drawer (togglable with `⌃ ~`) showing real `cargo` output before launching the episode preview.
+- **Local progress persistence:** Save learner progress atomically in the OS standard data directory (`~/.local/share/learn-gpui/progress.json` on Linux).

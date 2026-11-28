@@ -1,6 +1,9 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
-const S1_E01_SOURCE: &str = r#"/// @static use gpui::{App, Context, IntoElement, Render, Window, WindowOptions, div, prelude::*, rgb};
+const S1_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     App, Context, IntoElement, Render, Window, WindowOptions, div, prelude::*,
+/// @static     rgb,
+/// @static };
 /// @static
 struct Specimen {
     name: &'static str,
@@ -119,7 +122,9 @@ impl RenderOnce for BiomeBadge {
     }
 }"#;
 
-const S1_E04_SOURCE: &str = r#"/// @static use gpui::{Context, FocusHandle, IntoElement, Render, Window, actions, div, prelude::*};
+const S1_E04_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, FocusHandle, IntoElement, Render, Window, actions, div, prelude::*,
+/// @static };
 /// @static
 actions!(wild_atlas, [PrevSpecimen, NextSpecimen]);
 

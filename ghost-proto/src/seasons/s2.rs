@@ -1,6 +1,9 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
-const S2_E01_SOURCE: &str = r#"/// @static use gpui::{Context, FocusHandle, IntoElement, MouseButton, deferred, div, prelude::*, rgb};
+const S2_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, FocusHandle, IntoElement, MouseButton, deferred, div, prelude::*,
+/// @static     rgb,
+/// @static };
 /// @static
 struct DeleteModal {
     focus: FocusHandle,
@@ -154,7 +157,10 @@ impl QuickJump {
     }
 }"#;
 
-const S2_E05_SOURCE: &str = r#"/// @static use gpui::{Animation, AnimationExt, Context, IntoElement, MouseButton, div, prelude::*, px, rgb};
+const S2_E05_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Animation, AnimationExt, Context, IntoElement, MouseButton, div, prelude::*,
+/// @static     px, rgb,
+/// @static };
 /// @static use std::collections::HashSet;
 /// @static use std::time::Duration;
 /// @static
@@ -169,7 +175,12 @@ struct FacetAccordion {
 }
 
 impl FacetAccordion {
-    fn render_section(&mut self, id: SectionId, title: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_section(
+        &mut self,
+        id: SectionId,
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let open = self.expanded.contains(&id);
         div()
             .flex()

@@ -1,68 +1,67 @@
-# `learn-gpui`
+# `learn-gpui` · WildAtlas Studio
 
-> **Learn Rust's GPUI from complete scratch** — not as a dry API reference, but as a binge-worthy series.
+> **Learn Rust's GPUI from zero to advanced** through a native desktop ghost-typing studio built in GPUI itself.
 
-Every episode gives you:
-1. **A Cold Open** — a 15-second hook that makes you ask *"wait, how does that work?"*
-2. **A Tiny Lab (`epXX-lab`)** — one isolated GPUI superpower in ~50 lines of code.
-3. **The Flagship Build (`epXX-drift`)** — you immediately port that superpower into **Drift**, a 120fps tactile focus & visual beat studio.
-4. **Just-In-Time Rust Unlocks** — concise explanations of the Rust idioms (`'static`, closures, `IntoElement`, `WeakEntity`) right when they show up.
-5. **A Cliffhanger** — exposing the exact limitation that the next episode solves.
-
-See the full season arc in [ROADMAP.md](./ROADMAP.md).
+Instead of reading dry API docs, you build **WildAtlas** — a desktop wildlife naturalist's field journal — across **7 Seasons (41 PC-focused episodes)** with live token tooltips, a Zed-style project tree, a field-chronicle lore sidebar, an integrated bottom terminal runner, and progressive live previews that match what you've written.
 
 ---
 
-## Prerequisites
+## Features
 
-- **Rust** (latest stable via [rustup](https://rustup.rs/))
-- **Platform dependencies for GPUI**:
-  - **Linux:** Wayland or X11 dev libraries, Vulkan/OpenGL drivers, and `fontconfig` (on Debian/Ubuntu: `libxkbcommon-dev libwayland-dev libx11-dev libfontconfig1-dev libvulkan-dev`).
-  - **macOS:** Xcode + Xcode Command Line Tools (`xcode-select --install`).
-  - **Windows:** Standard MSVC toolchain (Win32 + DirectWrite are built in).
+- **Ghost-Typing GPUI Studio (`ghost-proto`):** Monkeytype-style flow-through typing with `Tab` (`⇥`) literal skipping, `Ctrl+W` word delete, `Enter` auto-indent, active-line highlight, and Neovim-style `scrolloff = 5`.
+- **Live Token Glossary:** Hover, click-to-pin, or type over Rust & GPUI tokens for instant inline docs (with `Got it` muting).
+- **Zed-Style Bottom Terminal (`⌃ ~`):** Pressing **Run (`⌃ ↵`)** opens the colorized bottom terminal drawer, reports typo line/column diagnostics if any, runs `cargo`, and launches the episode's live WildAtlas preview.
+- **Local Progress Persistence:** Saves your episode progress, cursor position, font zoom, and muted docs atomically to your OS data directory (`~/.local/share/learn-gpui/progress.json` on Linux, `~/Library/Application Support/learn-gpui/progress.json` on macOS, `%APPDATA%\learn-gpui\progress.json` on Windows).
+- **Live Hot-Reload (`subsecond`):** Enabled by default via the `hot-reload` feature for rapid UI iteration with `dx serve`.
 
-*Note: The first `cargo run` compiles `gpui` once into the shared workspace `target/` directory. After that, switching between labs and episodes rebuilds in seconds.*
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `⌃ ↵` | Run current episode (opens bottom terminal + WildAtlas preview) |
+| `⌃ ~` / `⌃ \`` | Toggle Zed-style bottom terminal drawer |
+| `⌃ ,` / `⌃ .` | Previous / Next episode |
+| `⇥` (`Tab`) | Auto-skip string & hex color literals |
+| `⌃ W` | Delete previous word |
+| `⌃ +` / `⌃ -` / `⌃ 0` | Zoom editor font in / out / reset (`14px`) |
+| `⎋` (`Esc`) | Close preview/dropdown, or reset current episode |
 
 ---
 
 ## Quick Start
 
-1. **Open the Studio Launcher** (browse episodes, run labs/Drift in 1 click, and summon **The Operator** mentor):
-   ```bash
-   cargo run
-   ```
-2. **Or run the Ghost-Type Studio directly:**
-   ```bash
-   cargo run -p ghost-proto
-   ```
-3. **Optional — Live Rust Hot-Reload (`subsecond` via `dx`):**
-   Every crate exposes a `hot-reload` feature wired to GPUI's built-in `subsecond` hot-patcher (debug builds only):
-   ```bash
-   cargo install dioxus-cli
-   dx serve --hot-patch --package ghost-proto --features hot-reload
-   ```
+### Prerequisites
 
-To wire **The Operator** to OpenCode Go (`DeepSeek v4.1 Flash` or any OpenAI-compatible API), configure `~/.config/learn-gpui/mentor.toml`:
-```toml
-base_url = "https://opencode.ai/zen/go/v1"
-api_key = "your-key"
-model = "deepseek-v4.1-flash"
+- **Rust** (toolchain pinned via [`rust-toolchain.toml`](./rust-toolchain.toml))
+- **JetBrainsMono Nerd Font** (recommended for editor code and Zed-style tree icons)
+- **Platform dependencies for GPUI**:
+  - **Linux:** `libxkbcommon-dev libwayland-dev libx11-dev libfontconfig1-dev libvulkan-dev`
+  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+  - **Windows:** Standard MSVC toolchain
+
+### Run the Studio
+
+```bash
+cargo run
 ```
-Or export env vars (e.g. in Nushell):
-```nu
-$env.MENTOR_BASE_URL = "https://opencode.ai/zen/go/v1"
-$env.MENTOR_API_KEY = "your-key"
-$env.MENTOR_MODEL = "deepseek-v4.1-flash"
+
+### Run with Live Hot-Reload (Optional)
+
+```bash
+cargo install dioxus-cli
+dx serve --hot-patch --package ghost-proto --features hot-reload
 ```
-*(Without an API key, The Operator runs in deterministic offline mode with `cargo` diagnostics and progressive hints. See [MENTOR_PROMPT.md](./MENTOR_PROMPT.md).)*
 
 ---
 
-## Episodes
+## Curriculum Overview (7 Seasons · 41 Episodes)
 
-### Season 1: Core GPUI — Building *Drift*
-
-- **Episode 01 — First Light** ([Guide](./season-1/ep01-first-light/EPISODE.md))
-  - Lab: `cargo run -p ep01-lab`
-  - Drift: `cargo run -p ep01-drift`
-  - *You'll learn:* `gpui_platform::application`, `open_window`, `Render`, `div()` Flexbox layout, and builder chaining.
+1. **Season 01 — Core GPUI · WildAtlas Foundations (7 Episodes):** `fn main()`, `open_window`, `Render`, `Entity<T>`, `Global` themes, `RenderOnce`, `FocusHandle` & `actions!`, `cx.spawn` & `WeakEntity`, `EventEmitter` bus, and GPU `canvas()` radar.
+2. **Season 02 — Overlays & Interactive Flows (6 Episodes):** Modals (`deferred` + `occlude`), anchored context menus, tooltips & toasts, command palette, accordions, and multi-step wizards.
+3. **Season 03 — Scrolling, Virtualization & Data Views (6 Episodes):** Custom scrollbars, 10k-row `uniform_list`, infinite scroll & shimmer skeletons, variable-height `list`, sortable data tables, and responsive grids.
+4. **Season 04 — Text, Inputs & Forms (6 Episodes):** `EntityInputHandler` & clipboard, autocomplete, inline tag chips, range slider & validation, date/time picker, and `InteractiveText` markdown editor.
+5. **Season 05 — Media, Drag-and-Drop & Workbench (6 Episodes):** `ImageCache` & SVG icons, zoom/pan loupe, canvas cropper, `ExternalPaths` dropzone, drag-and-drop kanban, and multi-window splits/tabs.
+6. **Season 06 — Animation, Undo & Native Chrome (5 Episodes):** Spring physics & reduced motion, undo/redo command stack, custom `Element` layout/paint, OS menus & titlebars, and async disk persistence.
+7. **Season 07 — Accessibility, Perf & Production (5 Episodes):** `accesskit` & tab order, GPU `ContentMask` optimization, `#[gpui::test]` automation, leak detection, and desktop packaging.

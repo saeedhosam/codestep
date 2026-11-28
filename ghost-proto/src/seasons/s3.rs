@@ -4,7 +4,9 @@ use crate::curriculum::{EpisodeSpec, SeasonSpec};
 // SEASON 03: Scrolling, Virtualization & Data Views (6 Episodes)
 // ===========================================================================
 
-const S3_E01_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px, rgb};
+const S3_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, Render, ScrollHandle, Window, div, prelude::*, px, rgb,
+/// @static };
 /// @static
 struct FieldNotesView {
     notes: Vec<&'static str>,
@@ -50,7 +52,10 @@ impl Render for FieldNotesView {
     }
 }"#;
 
-const S3_E02_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, Render, ScrollStrategy, UniformListScrollHandle, Window, div, prelude::*, rgb, uniform_list};
+const S3_E02_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, Render, ScrollStrategy, UniformListScrollHandle,
+/// @static     Window, div, prelude::*, rgb, uniform_list,
+/// @static };
 /// @static
 struct TaxonomicLedger {
     species: Vec<&'static str>,
@@ -87,7 +92,11 @@ impl Render for TaxonomicLedger {
     }
 }"#;
 
-const S3_E03_SOURCE: &str = r#"/// @static use gpui::{Animation, AnimationExt, Context, IntoElement, Render, Timer, UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px, rgb, uniform_list};
+const S3_E03_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Animation, AnimationExt, Context, IntoElement, Render, Timer,
+/// @static     UniformListScrollHandle, WeakEntity, Window, div, prelude::*, px, rgb,
+/// @static     uniform_list,
+/// @static };
 /// @static use std::time::Duration;
 /// @static
 struct ArchiveFeed {
@@ -134,7 +143,10 @@ impl Render for ArchiveFeed {
                             .with_animation(
                                 "skeleton-shimmer",
                                 Animation::new(Duration::from_millis(900)).repeat(),
-                                |el, delta| el.opacity(0.35 + (delta * std::f32::consts::PI).sin() * 0.45),
+                                |el, delta| {
+                                    let wave = (delta * std::f32::consts::PI).sin();
+                                    el.opacity(0.35 + wave * 0.45)
+                                },
                             )
                             .into_any_element(),
                     })
@@ -146,7 +158,10 @@ impl Render for ArchiveFeed {
     }
 }"#;
 
-const S3_E04_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, ListAlignment, ListScrollEvent, ListState, Render, Window, div, list, prelude::*, rgb};
+const S3_E04_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, ListAlignment, ListScrollEvent, ListState, Render,
+/// @static     Window, div, list, prelude::*, rgb,
+/// @static };
 /// @static
 struct JournalFeed {
     entries: Vec<String>,
@@ -192,7 +207,10 @@ impl Render for JournalFeed {
     }
 }"#;
 
-const S3_E05_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, MouseButton, Render, Window, div, prelude::*, rgb, uniform_list};
+const S3_E05_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, MouseButton, Render, Window, div, prelude::*, rgb,
+/// @static     uniform_list,
+/// @static };
 /// @static
 #[derive(Clone, Copy, PartialEq)]
 enum SortKey {
@@ -254,13 +272,23 @@ impl Render for ObservationTable {
                     .child(
                         div()
                             .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.toggle_sort(SortKey::Species, cx)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_sort(SortKey::Species, cx);
+                                }),
+                            )
                             .child("Species"),
                     )
                     .child(
                         div()
                             .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.toggle_sort(SortKey::Altitude, cx)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_sort(SortKey::Altitude, cx);
+                                }),
+                            )
                             .child("Altitude (m)"),
                     ),
             )

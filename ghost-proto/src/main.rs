@@ -1,7 +1,11 @@
 mod curriculum;
 mod glossary;
 mod preview;
+mod shortcuts;
+mod sidebar;
 mod storage;
+mod terminal;
+mod topbar;
 
 use curriculum::*;
 use gpui::{
@@ -11,6 +15,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use preview::PreviewView;
+use shortcuts::{render_shortcut, shortcut_hint};
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
 use storage::{SavedProgress, load_progress, save_progress};
@@ -30,32 +35,32 @@ struct ActiveDoc {
     doc: TokenDoc,
 }
 
-struct GhostProtoApp {
-    focus_handle: FocusHandle,
+pub(crate) struct GhostProtoApp {
+    pub(crate) focus_handle: FocusHandle,
     focused_once: bool,
-    selected_season: usize,
-    selected_episode: usize,
-    selector_open: bool,
-    expanded_season: Option<usize>,
-    sidebar_open: bool,
-    lore_open: bool,
-    preview_view: Entity<PreviewView>,
-    preview_open: bool,
-    terminal_open: bool,
-    terminal_running: bool,
-    terminal_status: SharedString,
-    terminal_output: SharedString,
-    run_notice: Option<SharedString>,
-    current_lines: Vec<LineSpec>,
+    pub(crate) selected_season: usize,
+    pub(crate) selected_episode: usize,
+    pub(crate) selector_open: bool,
+    pub(crate) expanded_season: Option<usize>,
+    pub(crate) sidebar_open: bool,
+    pub(crate) lore_open: bool,
+    pub(crate) preview_view: Entity<PreviewView>,
+    pub(crate) preview_open: bool,
+    pub(crate) terminal_open: bool,
+    pub(crate) terminal_running: bool,
+    pub(crate) terminal_status: SharedString,
+    pub(crate) terminal_output: SharedString,
+    pub(crate) terminal_scroll: ScrollHandle,
+    pub(crate) current_lines: Vec<LineSpec>,
     target_chars: Vec<char>,
     skip_mask: Vec<bool>,
-    typed: Vec<char>,
+    pub(crate) typed: Vec<char>,
     typed_by_ep: HashMap<&'static str, Vec<char>>,
     ep_target_lens: HashMap<&'static str, usize>,
     hovered_doc: Option<(usize, usize, TokenDoc)>,
     pinned_doc: Option<(usize, usize, TokenDoc)>,
     muted_docs: HashSet<String>,
-    collapsed_dirs: HashSet<&'static str>,
+    pub(crate) collapsed_dirs: HashSet<&'static str>,
     code_font_px: f32,
     code_scroll: ScrollHandle,
     last_trigger: TriggerSource,
@@ -134,7 +139,7 @@ impl GhostProtoApp {
             terminal_running: false,
             terminal_status: "IDLE".into(),
             terminal_output: "Press ⌃ ↵ (Run) to execute cargo and launch WildAtlas.".into(),
-            run_notice: None,
+            terminal_scroll: ScrollHandle::new(),
             current_lines,
             target_chars,
             skip_mask,
@@ -252,15 +257,15 @@ impl GhostProtoApp {
         cx.notify();
     }
 
-    fn current_season(&self) -> &'static SeasonSpec {
+    pub(crate) fn current_season(&self) -> &'static SeasonSpec {
         &SEASONS[self.selected_season]
     }
 
-    fn current_episode(&self) -> &'static EpisodeSpec {
+    pub(crate) fn current_episode(&self) -> &'static EpisodeSpec {
         &self.current_season().episodes[self.selected_episode]
     }
 
-    fn next_episode_target(&self) -> Option<(usize, usize, &'static str)> {
+    pub(crate) fn next_episode_target(&self) -> Option<(usize, usize, &'static str)> {
         let cur_season = self.current_season();
         if self.selected_episode + 1 < cur_season.episodes.len() {
             Some((self.selected_season, self.selected_episode + 1, "Next Episode"))
@@ -283,7 +288,7 @@ impl GhostProtoApp {
         }
     }
 
-    fn ep_completion_pct(&self, ep: &EpisodeSpec) -> usize {
+    pub(crate) fn ep_completion_pct(&self, ep: &EpisodeSpec) -> usize {
         let total = self.ep_target_lens.get(ep.id).copied().unwrap_or(0);
         if total == 0 {
             return 0;
@@ -296,7 +301,7 @@ impl GhostProtoApp {
         ((typed_len.min(total) * 100) / total).min(100)
     }
 
-    fn select_episode(
+    pub(crate) fn select_episode(
         &mut self,
         season_idx: usize,
         ep_idx: usize,
@@ -327,7 +332,6 @@ impl GhostProtoApp {
 
         self.hovered_doc = None;
         self.pinned_doc = None;
-        self.run_notice = None;
         self.preview_open = false;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.last_trigger = TriggerSource::Typing;
@@ -336,7 +340,7 @@ impl GhostProtoApp {
         cx.notify();
     }
 
-    fn trigger_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn trigger_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal_running {
             self.terminal_open = true;
             cx.notify();
@@ -350,14 +354,18 @@ impl GhostProtoApp {
         let ep_id = ep.id;
         let ep_title = ep.title;
         let ep_subtitle = ep.subtitle;
+        let typo_diags = if errors > 0 {
+            self.collect_typo_diagnostics()
+        } else {
+            Vec::new()
+        };
 
         self.terminal_open = true;
         self.terminal_running = true;
         self.terminal_status = "RUNNING".into();
         self.selector_open = false;
-        self.run_notice = None;
 
-        let status_note = if done && errors == 0 {
+        let mut status_note = if done && errors == 0 {
             format!("$ cargo run --bin {}  # wild-atlas/{}\n", ep.id, ep.active_file)
         } else {
             format!(
@@ -365,7 +373,12 @@ impl GhostProtoApp {
                 ep.id, ep.active_file, errors
             )
         };
+        for diag in &typo_diags {
+            status_note.push_str(diag);
+            status_note.push('\n');
+        }
         self.terminal_output = format!("{status_note}   Compiling wild-atlas...").into();
+        self.scroll_terminal_to_bottom();
         window.focus(&self.focus_handle, cx);
         cx.notify();
 
@@ -399,6 +412,7 @@ impl GhostProtoApp {
             let _ = this.update(cx, |view, cx| {
                 view.terminal_running = false;
                 view.terminal_output = result.1.into();
+                view.scroll_terminal_to_bottom();
                 if result.0 {
                     view.terminal_status = "EXIT 0".into();
                     view.preview_view.update(cx, |v, cx| {
@@ -424,7 +438,6 @@ impl GhostProtoApp {
         self.typed.clear();
         self.typed_by_ep.remove(self.current_episode().id);
         self.pinned_doc = None;
-        self.run_notice = None;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.persist_progress();
         cx.notify();
@@ -549,7 +562,6 @@ impl GhostProtoApp {
                 self.typed.pop();
             }
             self.pinned_doc = None;
-            self.run_notice = None;
             self.last_trigger = TriggerSource::Typing;
             self.sync_scrolloff();
             self.persist_progress();
@@ -581,7 +593,6 @@ impl GhostProtoApp {
             "backspace" => {
                 self.typed.pop();
                 self.pinned_doc = None;
-                self.run_notice = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.sync_scrolloff();
                 self.persist_progress();
@@ -591,7 +602,6 @@ impl GhostProtoApp {
             "tab" => {
                 self.advance_auto_tokens();
                 self.pinned_doc = None;
-                self.run_notice = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.sync_scrolloff();
                 self.persist_progress();
@@ -609,7 +619,6 @@ impl GhostProtoApp {
                         next += 1;
                     }
                     self.pinned_doc = None;
-                    self.run_notice = None;
                     self.last_trigger = TriggerSource::Typing;
                     self.sync_scrolloff();
                     self.persist_progress();
@@ -617,7 +626,6 @@ impl GhostProtoApp {
                 } else if pos < self.target_chars.len() {
                     self.typed.push('\n');
                     self.pinned_doc = None;
-                    self.run_notice = None;
                     self.last_trigger = TriggerSource::Typing;
                     self.sync_scrolloff();
                     self.persist_progress();
@@ -635,7 +643,6 @@ impl GhostProtoApp {
                 }
             }
             self.pinned_doc = None;
-            self.run_notice = None;
             self.last_trigger = TriggerSource::Typing;
             self.sync_scrolloff();
             self.persist_progress();
@@ -645,7 +652,6 @@ impl GhostProtoApp {
         {
             self.typed.push(' ');
             self.pinned_doc = None;
-            self.run_notice = None;
             self.last_trigger = TriggerSource::Typing;
             self.sync_scrolloff();
             self.persist_progress();
@@ -653,7 +659,7 @@ impl GhostProtoApp {
         }
     }
 
-    fn stats(&self) -> (usize, usize, usize, usize, bool) {
+    pub(crate) fn stats(&self) -> (usize, usize, usize, usize, bool) {
         let total = self.target_chars.len();
         let typed_len = self.typed.len();
         let errors = self
@@ -667,673 +673,6 @@ impl GhostProtoApp {
             .unwrap_or(100);
         let done = total > 0 && typed_len >= total;
         (typed_len, total, errors, accuracy, done)
-    }
-
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let ep = self.current_episode();
-        let root_open = !self.collapsed_dirs.contains("wild-atlas");
-        let src_open = !self.collapsed_dirs.contains("src");
-        let tests_open = !self.collapsed_dirs.contains("tests");
-
-        let src_files: Vec<&'static str> = ep
-            .project_files
-            .iter()
-            .copied()
-            .filter(|f| f.starts_with("src/"))
-            .collect();
-        let test_files: Vec<&'static str> = ep
-            .project_files
-            .iter()
-            .copied()
-            .filter(|f| f.starts_with("tests/"))
-            .collect();
-        let root_files: Vec<&'static str> = ep
-            .project_files
-            .iter()
-            .copied()
-            .filter(|f| !f.contains('/'))
-            .collect();
-
-        let file_count = ep.project_files.len();
-
-        div()
-            .id("project-sidebar")
-            .w(px(244.0))
-            .h_full()
-            .p_3()
-            .rounded_xl()
-            .bg(rgb(palette::BG_CARD))
-            .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .overflow_y_scroll()
-            // Zed-style panel header
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .px_1()
-                    .pb_2()
-                    .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .child("PROJECT"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_DIM))
-                            .child(format!("{file_count} files")),
-                    ),
-            )
-            // Tree root: wild-atlas
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .child(self.render_tree_dir_row("wild-atlas", "wild-atlas", root_open, true, cx))
-                    .when(root_open, |el| {
-                        el.child(
-                            div()
-                                .ml_2p5()
-                                .pl_2()
-                                .border_l_1()
-                                .border_color(rgb(palette::BORDER_SUBTLE))
-                                .flex()
-                                .flex_col()
-                                .gap_0p5()
-                                // src/ directory
-                                .when(!src_files.is_empty(), |el| {
-                                    el.child(self.render_tree_dir_row("src", "src", src_open, false, cx))
-                                        .when(src_open, |el| {
-                                            el.child(
-                                                div()
-                                                    .ml_2p5()
-                                                    .pl_2()
-                                                    .border_l_1()
-                                                    .border_color(rgb(palette::BORDER_SUBTLE))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap_0p5()
-                                                    .children(src_files.iter().map(|&file| {
-                                                        let name =
-                                                            file.strip_prefix("src/").unwrap_or(file);
-                                                        Self::render_tree_file_row(
-                                                            file,
-                                                            name,
-                                                            ep.active_file == file,
-                                                        )
-                                                    })),
-                                            )
-                                        })
-                                })
-                                // tests/ directory (when present)
-                                .when(!test_files.is_empty(), |el| {
-                                    el.child(self.render_tree_dir_row(
-                                        "tests",
-                                        "tests",
-                                        tests_open,
-                                        false,
-                                        cx,
-                                    ))
-                                    .when(tests_open, |el| {
-                                        el.child(
-                                            div()
-                                                .ml_2p5()
-                                                .pl_2()
-                                                .border_l_1()
-                                                .border_color(rgb(palette::BORDER_SUBTLE))
-                                                .flex()
-                                                .flex_col()
-                                                .gap_0p5()
-                                                .children(test_files.iter().map(|&file| {
-                                                    let name =
-                                                        file.strip_prefix("tests/").unwrap_or(file);
-                                                    Self::render_tree_file_row(
-                                                        file,
-                                                        name,
-                                                        ep.active_file == file,
-                                                    )
-                                                })),
-                                        )
-                                    })
-                                })
-                                // Root-level files (e.g. Cargo.toml)
-                                .children(root_files.iter().map(|&file| {
-                                    Self::render_tree_file_row(file, file, ep.active_file == file)
-                                })),
-                        )
-                    }),
-            )
-    }
-
-    fn render_tree_dir_row(
-        &self,
-        dir_key: &'static str,
-        label: &'static str,
-        is_open: bool,
-        is_root: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let id: SharedString = format!("tree-dir-{dir_key}").into();
-        let chevron = if is_open { "▾" } else { "▸" };
-        let folder_icon = if is_open { "\u{f07c}" } else { "\u{f07b}" };
-
-        div()
-            .id(id)
-            .h(px(24.0))
-            .px_1p5()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(|s| s.bg(rgba(0xffffff0a)))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if !this.collapsed_dirs.remove(dir_key) {
-                    this.collapsed_dirs.insert(dir_key);
-                }
-                window.focus(&this.focus_handle, cx);
-                cx.notify();
-            }))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1p5()
-            .child(
-                div()
-                    .w(px(12.0))
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(rgb(palette::TEXT_DIM))
-                    .child(chevron),
-            )
-            .child(
-                div()
-                    .w(px(16.0))
-                    .flex_shrink_0()
-                    .font_family("JetBrainsMono Nerd Font")
-                    .text_xs()
-                    .text_color(rgb(if is_root {
-                        palette::ACCENT_CYAN
-                    } else {
-                        palette::ACCENT_SKY
-                    }))
-                    .child(folder_icon),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(if is_root {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .text_color(rgb(if is_root {
-                        palette::TEXT_TYPED
-                    } else {
-                        palette::TEXT_MUTED
-                    }))
-                    .child(label),
-            )
-            .into_any_element()
-    }
-
-    fn render_tree_file_row(
-        full_path: &'static str,
-        label: &'static str,
-        is_active: bool,
-    ) -> gpui::AnyElement {
-        let row_id: SharedString = format!("tree-file-{full_path}").into();
-        let (icon_glyph, icon_color) = if label.ends_with(".rs") {
-            ("\u{e7a8}", 0xf97316u32)
-        } else if label.ends_with(".toml") {
-            ("\u{e615}", palette::ACCENT_AMBER)
-        } else {
-            ("\u{f15b}", palette::TEXT_DIM)
-        };
-
-        div()
-            .id(row_id)
-            .h(px(26.0))
-            .px_2()
-            .rounded_md()
-            .border_l_2()
-            .border_color(if is_active {
-                rgb(palette::ACCENT_CYAN)
-            } else {
-                rgba(0x00000000)
-            })
-            .bg(if is_active {
-                rgba(palette::ACCENT_CYAN_HOVER)
-            } else {
-                rgba(0x00000000)
-            })
-            .hover(|s| {
-                if is_active {
-                    s
-                } else {
-                    s.bg(rgba(0xffffff08))
-                }
-            })
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .w(px(16.0))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .font_family("JetBrainsMono Nerd Font")
-                            .text_sm()
-                            .text_color(rgb(icon_color))
-                            .child(icon_glyph),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(if is_active {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::NORMAL
-                            })
-                            .text_color(rgb(if is_active {
-                                palette::TEXT_TYPED
-                            } else {
-                                palette::TEXT_MUTED
-                            }))
-                            .child(label),
-                    ),
-            )
-            .when(is_active, |el| {
-                el.child(
-                    div()
-                        .w(px(6.0))
-                        .h(px(6.0))
-                        .rounded_full()
-                        .bg(rgb(palette::ACCENT_CYAN)),
-                )
-            })
-            .into_any_element()
-    }
-
-    fn render_selector_dropdown(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut season_blocks = Vec::new();
-
-        for (season_idx, season) in SEASONS.iter().enumerate() {
-            let is_expanded = self.expanded_season == Some(season_idx);
-            let is_current_season = self.selected_season == season_idx;
-            let season_id: SharedString = format!("season-hdr-{}", season.number).into();
-
-            let mut ep_rows = Vec::new();
-            if is_expanded {
-                for (ep_idx, ep) in season.episodes.iter().enumerate() {
-                    let is_selected =
-                        season_idx == self.selected_season && ep_idx == self.selected_episode;
-                    let pct = self.ep_completion_pct(ep);
-                    let row_id: SharedString = format!("dd-{}", ep.id).into();
-
-                    let pct_color = if pct == 100 {
-                        palette::ACCENT_EMERALD
-                    } else if is_selected || pct > 0 {
-                        palette::ACCENT_CYAN
-                    } else {
-                        palette::TEXT_DIM
-                    };
-
-                    ep_rows.push(
-                        div()
-                            .id(row_id)
-                            .ml_2()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(if is_selected {
-                                rgb(palette::ACCENT_CYAN)
-                            } else {
-                                rgba(0x00000000)
-                            })
-                            .bg(if is_selected {
-                                rgba(palette::ACCENT_CYAN_HOVER)
-                            } else {
-                                rgba(0x00000000)
-                            })
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_episode(season_idx, ep_idx, window, cx);
-                            }))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(if is_selected {
-                                                palette::ACCENT_CYAN
-                                            } else {
-                                                palette::TEXT_DIM
-                                            }))
-                                            .child(ep.number),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .truncate()
-                                            .text_color(rgb(if is_selected {
-                                                palette::TEXT_TYPED
-                                            } else {
-                                                palette::TEXT_MUTED
-                                            }))
-                                            .child(ep.title),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgba(if pct == 100 {
-                                        palette::ACCENT_EMERALD_SOFT
-                                    } else {
-                                        palette::ACCENT_CYAN_HOVER
-                                    }))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(pct_color))
-                                    .child(format!("{pct}%")),
-                            ),
-                    );
-                }
-            }
-
-            season_blocks.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id(season_id)
-                            .px_2()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(rgb(if is_expanded {
-                                palette::BG_BUTTON
-                            } else {
-                                palette::BG_CARD
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.expanded_season == Some(season_idx) {
-                                    this.expanded_season = None;
-                                } else {
-                                    this.expanded_season = Some(season_idx);
-                                }
-                                cx.notify();
-                            }))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if is_current_season {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::TEXT_MUTED
-                                    }))
-                                    .child(format!(
-                                        "SEASON {} · {}",
-                                        season.number,
-                                        season.title.to_uppercase()
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child(if is_expanded { "▾" } else { "▸" }),
-                            ),
-                    )
-                    .children(ep_rows),
-            );
-        }
-
-        div()
-            .absolute()
-            .top_full()
-            .left_0()
-            .mt_2()
-            .child(
-                deferred(
-                    div()
-                        .id("episode-selector-dropdown")
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _, _, cx| {
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .w(px(380.0))
-                        .max_h(px(460.0))
-                        .p_3()
-                        .rounded_xl()
-                        .bg(rgba(palette::BG_POPUP))
-                        .border_1()
-                        .border_color(rgb(palette::ACCENT_CYAN))
-                        .shadow_lg()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .overflow_y_scroll()
-                        .children(season_blocks),
-                )
-                .with_priority(8),
-            )
-    }
-
-    fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let status_color = match self.terminal_status.as_ref() {
-            "RUNNING" => palette::ACCENT_AMBER,
-            "EXIT 0" => palette::ACCENT_EMERALD,
-            "FAILED" => palette::TEXT_ERROR,
-            _ => palette::TEXT_DIM,
-        };
-
-        div()
-            .id("terminal-drawer")
-            .h(px(176.0))
-            .w_full()
-            .rounded_xl()
-            .bg(rgb(0x090b0f))
-            .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .px_3()
-                    .py_1p5()
-                    .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .child("TERMINAL // cargo run"),
-                            )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .text_size(px(10.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(status_color))
-                                    .child(self.terminal_status.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id("term-preview-btn")
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .text_color(rgb(palette::ACCENT_CYAN))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let ep = this.current_episode();
-                                        let season_idx = this.selected_season;
-                                        let ep_idx = this.selected_episode;
-                                        this.preview_view.update(cx, |v, cx| {
-                                            v.set_episode(
-                                                season_idx,
-                                                ep_idx,
-                                                ep.id,
-                                                ep.title,
-                                                ep.subtitle,
-                                                cx,
-                                            )
-                                        });
-                                        this.preview_open = true;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child("Show App"),
-                            )
-                            .child(
-                                div()
-                                    .id("term-clear-btn")
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.terminal_output = "".into();
-                                        this.terminal_status = "IDLE".into();
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child("Clear"),
-                            )
-                            .child(
-                                div()
-                                    .id("term-close-btn")
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.terminal_open = false;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child("×"),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .id("terminal-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .p_3()
-                    .overflow_y_scroll()
-                    .font_family("JetBrainsMono Nerd Font")
-                    .text_xs()
-                    .text_color(rgb(palette::TEXT_MUTED))
-                    .child(self.terminal_output.clone()),
-            )
-    }
-
-    fn render_lore_sidebar(&self, ep: &'static EpisodeSpec) -> impl IntoElement {
-        div()
-            .id("lore-sidebar")
-            .w(px(280.0))
-            .h_full()
-            .p_4()
-            .rounded_xl()
-            .bg(rgb(palette::BG_CARD))
-            .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(palette::ACCENT_CYAN))
-                    .child("LORE"),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette::TEXT_MUTED))
-                    .child(ep.lore),
-            )
     }
 
     fn render_preview_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1593,12 +932,17 @@ impl GhostProtoApp {
             );
         }
 
+        let is_active_line = !line.is_static
+            && cursor_pos >= line_start_offset
+            && cursor_pos <= offset;
         let line_num_label = if line.is_static {
             "··".to_string()
         } else {
             format!("{:02}", line_idx + 1)
         };
-        let line_num_color = if line.is_static {
+        let line_num_color = if is_active_line {
+            palette::ACCENT_CYAN
+        } else if line.is_static {
             palette::TEXT_GHOST
         } else {
             palette::TEXT_LINE_NUM
@@ -1612,6 +956,15 @@ impl GhostProtoApp {
             .flex_row()
             .items_start()
             .min_h(px(line_height))
+            .px_1p5()
+            .rounded_sm()
+            .border_l_2()
+            .border_color(if is_active_line {
+                rgb(palette::ACCENT_CYAN)
+            } else {
+                rgba(0x00000000)
+            })
+            .when(is_active_line, |el| el.bg(rgb(0x131823)))
             .gap_3()
             .child(
                 div()
@@ -1758,9 +1111,8 @@ impl Render for GhostProtoApp {
             window.focus(&self.focus_handle, cx);
         }
 
-        let season = self.current_season();
         let ep = self.current_episode();
-        let (typed_len, total, _errors, accuracy, done) = self.stats();
+        let (_typed_len, _total, errors, _accuracy, done) = self.stats();
         let typing_doc = self.typing_doc();
         let inspect_doc = self.inspect_doc();
 
@@ -1810,225 +1162,7 @@ impl Render for GhostProtoApp {
             .gap_4()
             .bg(rgb(palette::BG_WINDOW))
             .text_color(rgb(palette::TEXT_TYPED))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .pb_3()
-                    .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .id("sidebar-toggle-btn")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(if self.sidebar_open {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::BORDER_BUTTON
-                                    }))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if self.sidebar_open {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::TEXT_MUTED
-                                    }))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.sidebar_open = !this.sidebar_open;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child("Files"),
-                            )
-                            .child(
-                                div()
-                                    .relative()
-                                    .child(
-                                        div()
-                                            .id("episode-selector-pill")
-                                            .px_3()
-                                            .py_1()
-                                            .rounded_md()
-                                            .bg(rgb(palette::BG_BUTTON))
-                                            .border_1()
-                                            .border_color(rgb(if self.selector_open {
-                                                palette::ACCENT_CYAN
-                                            } else {
-                                                palette::BORDER_BUTTON
-                                            }))
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette::ACCENT_CYAN))
-                                            .cursor_pointer()
-                                            .on_mouse_down(
-                                                MouseButton::Left,
-                                                cx.listener(|_, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                }),
-                                            )
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.selector_open = !this.selector_open;
-                                                if this.selector_open {
-                                                    this.expanded_season =
-                                                        Some(this.selected_season);
-                                                }
-                                                window.focus(&this.focus_handle, cx);
-                                                cx.notify();
-                                            }))
-                                            .child(format!(
-                                                "S{} · E{} — {} ▾",
-                                                season.number, ep.number, ep.title
-                                            )),
-                                    )
-                                    .when(self.selector_open, |el| {
-                                        el.child(self.render_selector_dropdown(cx))
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .child(ep.subtitle),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child(format!("{typed_len}/{total} chars · {accuracy}% acc")),
-                            )
-                            .when(done, |el| {
-                                el.child(
-                                    div()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::ACCENT_EMERALD))
-                                        .child("COMPLETE"),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id("lore-toggle-btn")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(if self.lore_open {
-                                        palette::ACCENT_PURPLE
-                                    } else {
-                                        palette::BORDER_BUTTON
-                                    }))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if self.lore_open {
-                                        palette::ACCENT_PURPLE
-                                    } else {
-                                        palette::TEXT_MUTED
-                                    }))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.lore_open = !this.lore_open;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child("Lore"),
-                            )
-                            .when(done, |el| {
-                                el.when_some(self.next_episode_target(), |el, (ns, ne, label)| {
-                                    el.child(
-                                        div()
-                                            .id("next-ep-btn")
-                                            .px_2p5()
-                                            .py_1()
-                                            .rounded_md()
-                                            .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                            .border_1()
-                                            .border_color(rgb(palette::ACCENT_CYAN))
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette::ACCENT_CYAN))
-                                            .cursor_pointer()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.select_episode(ns, ne, window, cx);
-                                            }))
-                                            .child(label)
-                                            .child(render_shortcut(
-                                                &["⌃", "."],
-                                                palette::ACCENT_CYAN,
-                                            )),
-                                    )
-                                })
-                            })
-                            .child(
-                                div()
-                                    .id("run-btn")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                                    .border_1()
-                                    .border_color(rgb(palette::ACCENT_EMERALD))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::ACCENT_EMERALD))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.trigger_run(window, cx);
-                                    }))
-                                    .child("Run")
-                                    .child(render_shortcut(
-                                        &["⌃", "↵"],
-                                        palette::ACCENT_EMERALD,
-                                    )),
-                            ),
-                    ),
-            )
-            .when_some(self.run_notice.clone(), |el, notice| {
-                el.child(
-                    div()
-                        .px_3()
-                        .py_2()
-                        .rounded_lg()
-                        .bg(rgba(palette::ACCENT_CYAN_HOVER))
-                        .border_1()
-                        .border_color(rgb(palette::ACCENT_AMBER))
-                        .text_xs()
-                        .text_color(rgb(palette::ACCENT_AMBER))
-                        .child(notice),
-                )
-            })
+            .child(self.render_topbar(cx))
             .child(
                 div()
                     .flex()
@@ -2167,13 +1301,108 @@ impl Render for GhostProtoApp {
                                     .id("code-lines")
                                     .flex_1()
                                     .min_h_0()
-                                    .overflow_y_scroll()
+                                    .overflow_scroll()
                                     .track_scroll(&self.code_scroll)
                                     .flex()
                                     .flex_col()
                                     .pb(px((self.code_font_px * 1.85) * 5.0))
                                     .children(line_elements),
-                            ),
+                            )
+                            .when(done && errors == 0, |card| {
+                                card.child(
+                                    div()
+                                        .mt_3()
+                                        .pt_2p5()
+                                        .border_t_1()
+                                        .border_color(rgb(palette::BORDER_SUBTLE))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(palette::ACCENT_EMERALD))
+                                                .child(format!(
+                                                    "Episode {} complete · 100% accuracy",
+                                                    ep.number
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(
+                                                    div()
+                                                        .id("inline-run-btn")
+                                                        .px_2p5()
+                                                        .py_1()
+                                                        .rounded_md()
+                                                        .bg(rgba(palette::ACCENT_EMERALD_SOFT))
+                                                        .border_1()
+                                                        .border_color(rgb(palette::ACCENT_EMERALD))
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_color(rgb(palette::ACCENT_EMERALD))
+                                                        .cursor_pointer()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_1p5()
+                                                        .on_click(cx.listener(|this, _, w, cx| {
+                                                            this.trigger_run(w, cx);
+                                                        }))
+                                                        .child("Run")
+                                                        .child(render_shortcut(
+                                                            &["⌃", "↵"],
+                                                            palette::ACCENT_EMERALD,
+                                                        )),
+                                                )
+                                                .when_some(
+                                                    self.next_episode_target(),
+                                                    |row, (ns, ne, label)| {
+                                                        row.child(
+                                                            div()
+                                                                .id("inline-next-btn")
+                                                                .px_2p5()
+                                                                .py_1()
+                                                                .rounded_md()
+                                                                .bg(rgba(palette::ACCENT_CYAN_SOFT))
+                                                                .border_1()
+                                                                .border_color(rgb(
+                                                                    palette::ACCENT_CYAN,
+                                                                ))
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(rgb(
+                                                                    palette::ACCENT_CYAN,
+                                                                ))
+                                                                .cursor_pointer()
+                                                                .flex()
+                                                                .flex_row()
+                                                                .items_center()
+                                                                .gap_1p5()
+                                                                .on_click(cx.listener(
+                                                                    move |this, _, w, cx| {
+                                                                        this.select_episode(
+                                                                            ns, ne, w, cx,
+                                                                        );
+                                                                    },
+                                                                ))
+                                                                .child(label)
+                                                                .child(render_shortcut(
+                                                                    &["⌃", "."],
+                                                                    palette::ACCENT_CYAN,
+                                                                )),
+                                                        )
+                                                    },
+                                                ),
+                                        ),
+                                )
+                            }),
                     )
                     .when(self.lore_open, |el| {
                         el.child(self.render_lore_sidebar(ep))
@@ -2217,40 +1446,6 @@ impl Render for GhostProtoApp {
                 el.child(self.render_preview_overlay(cx))
             })
     }
-}
-
-fn render_shortcut(keys: &[&'static str], accent: u32) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_0p5()
-        .children(keys.iter().map(|&key| {
-            div()
-                .px_1p5()
-                .py_0p5()
-                .rounded_sm()
-                .bg(rgba(0x0b0e14cc))
-                .border_1()
-                .border_b_2()
-                .border_color(rgb(palette::BORDER_BUTTON))
-                .font_family("JetBrainsMono Nerd Font")
-                .text_size(px(10.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(accent))
-                .whitespace_nowrap()
-                .child(key)
-        }))
-}
-
-fn shortcut_hint(keys: &[&'static str], label: &'static str) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_1p5()
-        .child(render_shortcut(keys, palette::TEXT_MUTED))
-        .child(div().text_xs().text_color(rgb(palette::TEXT_FOOTER)).child(label))
 }
 
 fn main() {

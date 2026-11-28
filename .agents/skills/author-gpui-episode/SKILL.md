@@ -19,8 +19,9 @@ Follow this procedure when adding or updating episodes in `ghost-proto`.
    - Write `lore` in a Tolkien × Rowling field-chronicle voice (no `"you want to..."`).
    - Update `active_file` and `project_files` so the Zed-style file tree reflects the growing `wild-atlas` codebase.
 3. **Update the glossary:** Add beginner-friendly `TokenDoc` entries for any new Rust/GPUI tokens in `ghost-proto/src/glossary.rs` (`lookup_doc`).
-4. **Wire new seasons (if added):** Register `#[path = "seasons/s<N>.rs"] mod s<N>;` and include `s<N>::SEASON` in `SEASONS` inside `ghost-proto/src/curriculum.rs`.
-5. **Validate:**
+4. **Sync the live preview (`ghost-proto/src/preview.rs`):** Confirm that running the episode renders only the UI, state, and interactions actually written or seen up to that episode (and that `s1e01` includes `fn main()`).
+5. **Wire new seasons (if added):** Register `#[path = "seasons/s<N>.rs"] mod s<N>;` and include `s<N>::SEASON` in `SEASONS` inside `ghost-proto/src/curriculum.rs`.
+6. **Validate:**
    ```bash
    cargo check -p ghost-proto && cargo clippy -p ghost-proto -- -D warnings
    ```

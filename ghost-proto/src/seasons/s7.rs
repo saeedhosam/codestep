@@ -1,6 +1,9 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
-const S7_E01_SOURCE: &str = r#"/// @static use gpui::{Context, FocusHandle, IntoElement, Render, Window, accesskit, div, prelude::*, rgb};
+const S7_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, FocusHandle, IntoElement, Render, Window, accesskit, div,
+/// @static     prelude::*, rgb,
+/// @static };
 /// @static
 struct AccessibleSpecimen {
     focus: FocusHandle,
@@ -35,7 +38,10 @@ impl Render for AccessibleSpecimen {
     }
 }"#;
 
-const S7_E02_SOURCE: &str = r#"/// @static use gpui::{Bounds, ContentMask, Context, IntoElement, Pixels, Render, SharedString, Window, canvas, div, prelude::*};
+const S7_E02_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Bounds, ContentMask, Context, IntoElement, Pixels, Render, SharedString,
+/// @static     Window, canvas, div, prelude::*,
+/// @static };
 /// @static
 struct OptimizedCatalog {
     dirty: bool,
@@ -68,7 +74,10 @@ impl Render for OptimizedCatalog {
     }
 }"#;
 
-const S7_E03_SOURCE: &str = r#"/// @static use gpui::{Context, FocusHandle, IntoElement, Keystroke, Render, TestAppContext, Window, actions, div, prelude::*};
+const S7_E03_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, FocusHandle, IntoElement, Keystroke, Render, TestAppContext, Window,
+/// @static     actions, div, prelude::*,
+/// @static };
 /// @static
 actions!(wild_atlas, [LogSighting]);
 

@@ -1,6 +1,9 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
-const S5_E01_SOURCE: &str = r#"/// @static use gpui::{ImageCache, IntoElement, ObjectFit, SharedString, div, img, prelude::*, px, rgb, svg};
+const S5_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     ImageCache, IntoElement, ObjectFit, SharedString, div, img, prelude::*, px,
+/// @static     rgb, svg,
+/// @static };
 /// @static
 struct SpecimenPlate {
     crest_icon: SharedString,
@@ -33,7 +36,10 @@ fn render_specimen_plate(plate: &SpecimenPlate, cache: ImageCache) -> impl IntoE
         .child(plate.caption)
 }"#;
 
-const S5_E02_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, Window, div, point, prelude::*, px, rgb};
+const S5_E02_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
+/// @static     Window, div, point, prelude::*, px, rgb,
+/// @static };
 /// @static
 struct SpecimenLoupe {
     zoom: f32,
@@ -70,7 +76,10 @@ impl Render for SpecimenLoupe {
     }
 }"#;
 
-const S5_E03_SOURCE: &str = r#"/// @static use gpui::{Bounds, Context, IntoElement, PaintQuad, Pixels, Render, Window, canvas, div, fill, point, prelude::*, px, rgba, size};
+const S5_E03_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Bounds, Context, IntoElement, PaintQuad, Pixels, Render, Window, canvas, div,
+/// @static     fill, point, prelude::*, px, rgba, size,
+/// @static };
 /// @static
 struct PlateCropper {
     crop: Bounds<Pixels>,
@@ -116,7 +125,10 @@ impl Render for PlateCropper {
     }
 }"#;
 
-const S5_E04_SOURCE: &str = r#"/// @static use gpui::{Context, ExternalPaths, IntoElement, PathPromptOptions, Render, Window, div, prelude::*, relative, rgb};
+const S5_E04_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, ExternalPaths, IntoElement, PathPromptOptions, Render, Window, div,
+/// @static     prelude::*, relative, rgb,
+/// @static };
 /// @static use std::path::PathBuf;
 /// @static
 struct SpecimenDropzone {
@@ -238,7 +250,10 @@ impl Render for TriageBoard {
     }
 }"#;
 
-const S5_E06_SOURCE: &str = r#"/// @static use gpui::{App, Context, CursorStyle, IntoElement, Render, Window, WindowBounds, WindowOptions, bounds, div, point, prelude::*, px, rgb, size};
+const S5_E06_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     App, Context, CursorStyle, IntoElement, Render, Window, WindowBounds,
+/// @static     WindowOptions, bounds, div, point, prelude::*, px, rgb, size,
+/// @static };
 /// @static
 enum PaneNode {
     Tabs {

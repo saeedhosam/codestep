@@ -175,6 +175,42 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
             "Extracts the Ok value from a Result (or panics on Err)—commonly used when opening the root window in main().",
             palette::ACCENT_AMBER,
         ),
+        ".clone" => doc(
+            "RUST",
+            ".clone()",
+            "Creates a duplicate of a value (for GPUI handles like Entity<T> or SharedString, cloning is a cheap reference-count bump).",
+            palette::ACCENT_SKY,
+        ),
+        ".len" => doc(
+            "RUST",
+            ".len()",
+            "Returns the number of items in a Vec, slice, or string.",
+            palette::ACCENT_SKY,
+        ),
+        ".map" => doc(
+            "ITERATOR",
+            ".map(|item| ...)",
+            "Transforms each element of an iterator or Option into a new value (often a GPUI element).",
+            palette::ACCENT_SKY,
+        ),
+        ".push" => doc(
+            "COLLECTION",
+            ".push(value)",
+            "Appends a new item to the end of a Vec or String.",
+            palette::ACCENT_SKY,
+        ),
+        ".into" => doc(
+            "TRAIT",
+            ".into()",
+            "Converts a value into the target type using Rust's Into trait (e.g., &str -> SharedString).",
+            palette::ACCENT_SKY,
+        ),
+        ".detach" => doc(
+            "ASYNC",
+            ".detach()",
+            "Lets a spawned GPUI Task continue running in the background instead of cancelling when dropped.",
+            palette::ACCENT_AMBER,
+        ),
         "vec!" => doc(
             "MACRO",
             "vec![...]",
@@ -1689,6 +1725,18 @@ mod tests {
             "ImageCache",
             "group",
             "group_hover",
+            ".rounded_md",
+            ".p_4",
+            ".p_3",
+            ".border_1",
+            ".gap_2",
+            ".gap_3",
+            ".w",
+            ".detach",
+            ".clone",
+            "gpui_platform",
+            "application",
+            ".run",
         ];
 
         for tok in required {
@@ -1696,6 +1744,34 @@ mod tests {
                 lookup_doc(tok).is_some(),
                 "missing glossary entry for {tok}"
             );
+        }
+    }
+
+    #[test]
+    fn all_episodes_round_trip_cleanly() {
+        for season in crate::curriculum::SEASONS {
+            for ep in season.episodes {
+                let parsed = parse_episode_source(ep.source);
+                assert!(!parsed.is_empty(), "empty parsed source for {}", ep.id);
+                let expected: Vec<String> = ep
+                    .source
+                    .lines()
+                    .map(|l| {
+                        let t = l.trim_start();
+                        if let Some(rest) = t.strip_prefix("/// @static") {
+                            rest.strip_prefix(' ').unwrap_or(rest).to_string()
+                        } else {
+                            l.to_string()
+                        }
+                    })
+                    .collect();
+                assert_eq!(
+                    reconstruct(&parsed),
+                    expected,
+                    "round-trip mismatch in {}",
+                    ep.id
+                );
+            }
         }
     }
 }

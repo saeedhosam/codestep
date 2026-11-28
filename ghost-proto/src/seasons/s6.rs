@@ -1,6 +1,9 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
-const S6_E01_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, Render, SpringAnimation, SpringConfig, Window, div, prelude::*, px, rgb};
+const S6_E01_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     Context, IntoElement, Render, SpringAnimation, SpringConfig, Window, div,
+/// @static     prelude::*, px, rgb,
+/// @static };
 /// @static
 struct SpecimenDrawer {
     open: bool,
@@ -80,7 +83,10 @@ impl Render for AtlasHistory {
     }
 }"#;
 
-const S6_E03_SOURCE: &str = r#"/// @static use gpui::{App, Bounds, BoxShadow, Element, ElementId, GlobalElementId, IntoElement, LayoutId, Pixels, Style, Window, fill, point, px, rgb, rgba, size};
+const S6_E03_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     App, Bounds, BoxShadow, Element, ElementId, GlobalElementId, IntoElement,
+/// @static     LayoutId, Pixels, Style, Window, fill, point, px, rgb, rgba, size,
+/// @static };
 /// @static
 struct ElevationMeter {
     id: ElementId,
@@ -152,7 +158,10 @@ impl Element for ElevationMeter {
     }
 }"#;
 
-const S6_E04_SOURCE: &str = r#"/// @static use gpui::{App, Menu, MenuItem, SystemNotification, TitlebarOptions, WindowOptions, actions, point, px};
+const S6_E04_SOURCE: &str = r#"/// @static use gpui::{
+/// @static     App, Menu, MenuItem, SystemNotification, TitlebarOptions, WindowOptions,
+/// @static     actions, point, px,
+/// @static };
 /// @static
 actions!(wild_atlas, [NewSighting, ExportArchive, QuitAtlas]);
 
