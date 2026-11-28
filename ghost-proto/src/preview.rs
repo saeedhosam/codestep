@@ -108,7 +108,11 @@ impl Default for PreviewView {
 }
 
 pub struct PreviewView {
+    season_idx: usize,
     ep_idx: usize,
+    ep_id: &'static str,
+    ep_title: &'static str,
+    ep_subtitle: &'static str,
     specimens: Vec<Specimen>,
     selected_idx: usize,
     theme: BiomeTheme,
@@ -122,7 +126,11 @@ pub struct PreviewView {
 impl PreviewView {
     pub fn new() -> Self {
         Self {
+            season_idx: 0,
             ep_idx: 0,
+            ep_id: "s1e01",
+            ep_title: "Field Journal Shell",
+            ep_subtitle: "fn main(), open_window, Render, & Specimen Card",
             specimens: default_specimens(),
             selected_idx: 0,
             theme: BiomeTheme::CloudForest,
@@ -134,29 +142,51 @@ impl PreviewView {
         }
     }
 
-    pub fn set_episode(&mut self, ep_idx: usize, cx: &mut Context<Self>) {
-        self.ep_idx = ep_idx.min(7);
-        if self.ep_idx < 2 {
+    pub fn set_episode(
+        &mut self,
+        season_idx: usize,
+        ep_idx: usize,
+        ep_id: &'static str,
+        ep_title: &'static str,
+        ep_subtitle: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.season_idx = season_idx;
+        self.ep_idx = ep_idx;
+        self.ep_id = ep_id;
+        self.ep_title = ep_title;
+        self.ep_subtitle = ep_subtitle;
+        let stage = self.stage();
+        if stage < 2 {
             self.theme = BiomeTheme::CloudForest;
         }
-        if self.ep_idx < 7 {
+        if stage < 7 {
             self.quick_note_open = false;
         }
-        self.last_event = SharedString::from(format!("Loaded Episode {:02}", self.ep_idx + 1));
+        self.last_event = SharedString::from(format!(
+            "Loaded S{:02}E{:02} · {}",
+            self.season_idx + 1,
+            self.ep_idx + 1,
+            self.ep_title
+        ));
         cx.notify();
     }
 
-    fn episode_title(&self) -> &'static str {
-        match self.ep_idx {
-            0 => "EP 01 · Field Journal Shell",
-            1 => "EP 02 · Mark Observed",
-            2 => "EP 03 · Biome Themes",
-            3 => "EP 04 · Field Navigation",
-            4 => "EP 05 · Habitat Sync Pulse",
-            5 => "EP 06 · Specimen Event Bus",
-            6 => "EP 07 · Habitat Radar",
-            _ => "EP 08 · WildAtlas v1.0",
+    fn stage(&self) -> usize {
+        if self.season_idx == 0 {
+            self.ep_idx.min(6)
+        } else {
+            7
         }
+    }
+
+    fn episode_badge(&self) -> String {
+        format!(
+            "S{:02} E{:02} · {}",
+            self.season_idx + 1,
+            self.ep_idx + 1,
+            self.ep_title
+        )
     }
 
     fn observed_count(&self) -> usize {
@@ -191,11 +221,12 @@ impl PreviewView {
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let stage = self.stage();
         let accent = self.theme.accent();
-        let can_theme = self.ep_idx >= 2;
-        let can_nav = self.ep_idx >= 3;
-        let has_sync = self.ep_idx >= 4;
-        let is_v1 = self.ep_idx >= 7;
+        let can_theme = stage >= 2;
+        let can_nav = stage >= 3;
+        let has_sync = stage >= 4;
+        let is_v1 = stage >= 7;
 
         let pulse_alpha = if self.sync_active {
             let s = (self.pulse_phase.sin() * 0.5 + 0.5).clamp(0.25, 1.0);
@@ -244,7 +275,7 @@ impl PreviewView {
                                     .bg(rgba(0xFFFFFF10))
                                     .text_xs()
                                     .text_color(rgb(accent))
-                                    .child(self.episode_title()),
+                                    .child(self.episode_badge()),
                             ),
                     )
                     .child(
@@ -471,14 +502,24 @@ impl PreviewView {
         spec: &Specimen,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let stage = self.stage();
         let accent = self.theme.accent();
-        let card_bg = self.theme.card_tint();
-        let can_toggle = self.ep_idx >= 1;
-        let can_select = self.ep_idx >= 3;
+        let card_bg = if stage < 2 {
+            0x11151E
+        } else {
+            self.theme.card_tint()
+        };
+        let can_toggle = stage >= 1;
+        let can_theme = stage >= 2;
+        let can_select = stage >= 3;
         let is_selected = can_select && self.selected_idx == idx;
 
         let border_col = if is_selected {
             rgb(accent)
+        } else if stage == 1 {
+            rgb(if spec.observed { 0x34D399 } else { 0x1E2430 })
+        } else if stage == 0 {
+            rgb(0x1E2430)
         } else {
             rgba(0xFFFFFF1A)
         };
@@ -486,7 +527,7 @@ impl PreviewView {
         div()
             .id(SharedString::from(format!("specimen-card-{}", idx)))
             .when(can_toggle || can_select, |el| el.cursor_pointer())
-            .p_3()
+            .p_4()
             .rounded_md()
             .bg(rgb(card_bg))
             .border_1()
@@ -498,10 +539,11 @@ impl PreviewView {
                 el.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {
-                        if this.ep_idx >= 3 {
+                        let s = this.stage();
+                        if s >= 3 {
                             this.select_specimen(idx, cx);
                         }
-                        if this.ep_idx >= 1 {
+                        if s >= 1 {
                             this.toggle_observed(idx, cx);
                         }
                     }),
@@ -525,12 +567,14 @@ impl PreviewView {
                                     .text_color(rgb(0xF8FAFC))
                                     .child(spec.name),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(0x94A3B8))
-                                    .child(spec.scientific),
-                            ),
+                            .when(stage >= 3, |row| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(0x94A3B8))
+                                        .child(spec.scientific),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -542,12 +586,23 @@ impl PreviewView {
                                     .px(px(6.0))
                                     .py(px(1.0))
                                     .rounded_sm()
-                                    .bg(rgba(0xFFFFFF10))
+                                    .bg(if can_theme {
+                                        rgba((accent << 8) | 0x22)
+                                    } else {
+                                        rgba(0xFFFFFF10)
+                                    })
+                                    .when(can_theme, |el| {
+                                        el.border_1().border_color(rgb(accent))
+                                    })
                                     .text_xs()
-                                    .text_color(rgb(0xCBD5E1))
+                                    .text_color(if can_theme {
+                                        rgb(accent)
+                                    } else {
+                                        rgb(0xCBD5E1)
+                                    })
                                     .child(spec.biome),
                             )
-                            .when(self.ep_idx >= 1, |row| {
+                            .when(can_toggle, |row| {
                                 let badge_col = if spec.observed { 0x34D399 } else { 0x64748B };
                                 row.child(
                                     div()
@@ -565,23 +620,25 @@ impl PreviewView {
                             }),
                     ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(0xCBD5E1))
-                    .child(spec.notes),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pt_1()
-                    .text_xs()
-                    .text_color(rgb(0x64748B))
-                    .child(format!("Status: {}", spec.status))
-                    .child(spec.elevation_or_depth),
-            )
+            .when(stage >= 3, |card| {
+                card.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0xCBD5E1))
+                        .child(spec.notes),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .pt_1()
+                        .text_xs()
+                        .text_color(rgb(0x64748B))
+                        .child(format!("Status: {}", spec.status))
+                        .child(spec.elevation_or_depth),
+                )
+            })
     }
 
     fn render_radar_canvas(&self) -> impl IntoElement {
@@ -823,7 +880,7 @@ impl PreviewView {
                             .text_color(rgb(0xE2E8F0))
                             .child(spec.notes),
                     )
-                    .when(self.ep_idx >= 6, |el| el.child(self.render_radar_canvas()))
+                    .when(self.stage() >= 6, |el| el.child(self.render_radar_canvas()))
                     .child(
                         div()
                             .mt_auto()
@@ -952,15 +1009,22 @@ impl PreviewView {
 
 impl Render for PreviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ep_idx >= 4 && self.sync_active {
+        let stage = self.stage();
+        if stage >= 4 && self.sync_active {
             cx.on_next_frame(window, |this, _window, cx| {
                 this.pulse_phase = (this.pulse_phase + 0.06) % std::f32::consts::TAU;
                 cx.notify();
             });
         }
 
-        let bg = self.theme.surface_tint();
-        let split_mode = self.ep_idx >= 5;
+        let bg = if stage < 2 {
+            0x0B0E14
+        } else {
+            self.theme.surface_tint()
+        };
+        let split_mode = stage >= 5;
+        let visible_count = if stage < 3 { 1 } else { self.specimens.len() };
+        let accent = self.theme.accent();
 
         div()
             .relative()
@@ -973,16 +1037,53 @@ impl Render for PreviewView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.render_header(cx))
+            .when(stage == 0 || stage == 1, |el| {
+                el.child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xF1F5F9))
+                        .child("WILDATLAS // FIELD JOURNAL"),
+                )
+            })
+            .when(stage >= 2, |el| el.child(self.render_header(cx)))
+            .when(stage >= 7, |el| {
+                el.child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .rounded_md()
+                        .bg(rgba((accent << 8) | 0x1A))
+                        .border_1()
+                        .border_color(rgba((accent << 8) | 0x44))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(accent))
+                                .child(format!("ACTIVE MODULE · {} ({})", self.ep_title, self.ep_id)),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(0xCBD5E1))
+                                .child(self.ep_subtitle),
+                        ),
+                )
+            })
             .when(!split_mode, |el| {
-                let mut cards = Vec::with_capacity(self.specimens.len());
-                for idx in 0..self.specimens.len() {
+                let mut cards = Vec::with_capacity(visible_count);
+                for idx in 0..visible_count {
                     cards.push(self.render_specimen_card(idx, &self.specimens[idx], cx));
                 }
                 el.child(div().flex().flex_col().gap_2().children(cards))
             })
             .when(split_mode, |el| el.child(self.render_split_inspector(cx)))
-            .when(self.ep_idx >= 7 && self.quick_note_open, |el| {
+            .when(stage >= 7 && self.quick_note_open, |el| {
                 el.child(self.render_quick_note_overlay(cx))
             })
     }

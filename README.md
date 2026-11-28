@@ -31,10 +31,15 @@ See the full season arc in [ROADMAP.md](./ROADMAP.md).
    ```bash
    cargo run
    ```
-2. **Or run any episode directly from your terminal:**
+2. **Or run the Ghost-Type Studio directly:**
    ```bash
-   cargo run -p ep01-lab
-   cargo run -p ep01-drift
+   cargo run -p ghost-proto
+   ```
+3. **Optional — Live Rust Hot-Reload (`subsecond` via `dx`):**
+   Every crate exposes a `hot-reload` feature wired to GPUI's built-in `subsecond` hot-patcher (debug builds only):
+   ```bash
+   cargo install dioxus-cli
+   dx serve --hot-patch --package ghost-proto --features hot-reload
    ```
 
 To wire **The Operator** to OpenCode Go (`DeepSeek v4.1 Flash` or any OpenAI-compatible API), configure `~/.config/learn-gpui/mentor.toml`:

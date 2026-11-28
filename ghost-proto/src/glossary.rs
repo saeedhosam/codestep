@@ -145,6 +145,42 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
             "Declares a function or method in Rust.",
             palette::ACCENT_PURPLE,
         ),
+        "main" => doc(
+            "ENTRY POINT",
+            "fn main()",
+            "The Rust binary entry point—boots the GPUI application and opens the WildAtlas window.",
+            palette::ACCENT_CYAN,
+        ),
+        "gpui_platform" => doc(
+            "CRATE",
+            "gpui_platform",
+            "Provides the platform-native GPUI application runner (Wayland/X11 on Linux, Cocoa on macOS, Direct2D on Windows).",
+            palette::ACCENT_CYAN,
+        ),
+        "application" => doc(
+            "GPUI",
+            "application()",
+            "Constructs a native GPUI Application instance ready to start its event loop with .run(...).",
+            palette::ACCENT_CYAN,
+        ),
+        ".run" => doc(
+            "GPUI",
+            ".run(|cx: &mut App| ...)",
+            "Starts the native OS event loop and invokes your setup closure once the GPUI App context is ready.",
+            palette::ACCENT_SKY,
+        ),
+        ".unwrap" => doc(
+            "RUST",
+            ".unwrap()",
+            "Extracts the Ok value from a Result (or panics on Err)—commonly used when opening the root window in main().",
+            palette::ACCENT_AMBER,
+        ),
+        "vec!" => doc(
+            "MACRO",
+            "vec![...]",
+            "Constructs a heap-allocated Vec<T> containing the listed elements.",
+            palette::ACCENT_PURPLE,
+        ),
         "let" => doc(
             "KEYWORD",
             "let",
@@ -897,11 +933,23 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
             "Handles a dispatched action when this element or a child is focused.",
             palette::ACCENT_PINK,
         ),
-        ".on_drag" | ".on_drop" | ".drag_over" => doc(
+        ".on_drag" | "on_drag" => doc(
             "DND",
-            ".on_drag / .on_drop",
-            "Enables native GPUI drag-and-drop with typed payloads and custom drag ghost views.",
+            ".on_drag(...)",
+            "Starts a GPUI drag operation with a typed payload and custom drag-preview builder.",
             palette::ACCENT_PINK,
+        ),
+        ".on_drop" | "on_drop" => doc(
+            "DND",
+            ".on_drop(...)",
+            "Accepts a matching typed drag payload (or ExternalPaths from the OS) when released.",
+            palette::ACCENT_PINK,
+        ),
+        ".drag_over" | "drag_over" => doc(
+            "DND",
+            ".drag_over::<T>(...)",
+            "Styles a drop target dynamically while a matching drag payload hovers over it.",
+            palette::ACCENT_CYAN,
         ),
         ".track_focus" => doc(
             "FOCUS",
@@ -909,10 +957,22 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
             "Attaches a FocusHandle to a div so GPUI knows which element owns keyboard focus.",
             palette::ACCENT_CYAN,
         ),
-        ".focusable" | ".tab_index" | ".tab_stop" => doc(
+        ".focusable" => doc(
             "A11Y",
-            ".tab_stop / .focusable",
-            "Participates in keyboard Tab navigation and screen-reader focus order.",
+            ".focusable()",
+            "Marks an element as keyboard-focusable without manually managing a FocusHandle.",
+            palette::ACCENT_EMERALD,
+        ),
+        ".tab_stop" | "tab_stop" => doc(
+            "A11Y",
+            ".tab_stop(bool)",
+            "Controls whether this element can be reached by pressing the Tab key.",
+            palette::ACCENT_EMERALD,
+        ),
+        ".tab_index" | "tab_index" => doc(
+            "A11Y",
+            ".tab_index(isize)",
+            "Sets the explicit keyboard Tab traversal order among sibling focusable elements.",
             palette::ACCENT_EMERALD,
         ),
         ".id" => doc(
@@ -963,10 +1023,22 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
             "Blocks mouse hover and clicks from passing through this overlay to elements underneath.",
             palette::ACCENT_PINK,
         ),
-        ".overflow_hidden" | ".overflow_y_scroll" => doc(
+        ".overflow_hidden" | "overflow_hidden" => doc(
             "LAYOUT",
-            ".overflow_*()",
-            "Clips overflowing children or enables smooth vertical scrolling inside a bounded box.",
+            ".overflow_hidden()",
+            "Clips any child content that extends outside this container's bounds.",
+            palette::ACCENT_EMERALD,
+        ),
+        ".overflow_y_scroll" | "overflow_y_scroll" => doc(
+            "SCROLL",
+            ".overflow_y_scroll()",
+            "Enables vertical scrolling inside a bounded container (often paired with ScrollHandle).",
+            palette::ACCENT_EMERALD,
+        ),
+        ".overflow_x_scroll" | "overflow_x_scroll" => doc(
+            "SCROLL",
+            ".overflow_x_scroll()",
+            "Enables horizontal scrolling inside a bounded container.",
             palette::ACCENT_EMERALD,
         ),
         ".with_animation" => doc(
@@ -980,6 +1052,238 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
             ".into_any_element()",
             "Type-erases a concrete element into AnyElement for heterogeneous branches.",
             palette::ACCENT_INDIGO,
+        ),
+
+        // -------------------------------------------------------------------
+        // Seasons 2–7 Advanced GPUI APIs
+        // -------------------------------------------------------------------
+        "anchored" => doc(
+            "OVERLAY",
+            "anchored()",
+            "Positions a floating popover or context menu relative to an anchor point without overflowing the window.",
+            palette::ACCENT_CYAN,
+        ),
+        ".on_aux_click" | "on_aux_click" => doc(
+            "EVENT",
+            ".on_aux_click(...)",
+            "Fires a callback on secondary/auxiliary mouse clicks (right-click or middle-click).",
+            palette::ACCENT_PINK,
+        ),
+        ".on_mouse_down_out" | "on_mouse_down_out" => doc(
+            "EVENT",
+            ".on_mouse_down_out(...)",
+            "Fires when the user clicks outside this element—ideal for dismissing popovers and menus.",
+            palette::ACCENT_PINK,
+        ),
+        ".tooltip" | "tooltip" => doc(
+            "OVERLAY",
+            ".tooltip(...)",
+            "Attaches a deferred hover tooltip rendered automatically after a short pointer dwell.",
+            palette::ACCENT_CYAN,
+        ),
+        ".hoverable_tooltip" | "hoverable_tooltip" => doc(
+            "OVERLAY",
+            ".hoverable_tooltip(...)",
+            "Attaches an interactive tooltip that stays open when the pointer moves onto the tooltip itself.",
+            palette::ACCENT_CYAN,
+        ),
+        "ScrollHandle" => doc(
+            "SCROLL",
+            "ScrollHandle",
+            "Imperative handle to read scroll offsets, scroll to an item index, or track viewport bounds.",
+            palette::ACCENT_SKY,
+        ),
+        "list" => doc(
+            "SCALE",
+            "list(state, render_item)",
+            "Virtualized variable-height list backed by ListState—only measures and paints visible rows.",
+            palette::ACCENT_CYAN,
+        ),
+        "ListState" => doc(
+            "SCALE",
+            "ListState",
+            "Retained scroll and item-height state for variable-height virtualized list() views.",
+            palette::ACCENT_SKY,
+        ),
+        ".container_query" | "container_query" => doc(
+            "LAYOUT",
+            ".container_query(...)",
+            "Adapts layout or styling based on the parent container's measured width rather than the whole window.",
+            palette::ACCENT_EMERALD,
+        ),
+        ".grid" | "grid" => doc(
+            "LAYOUT",
+            ".grid()",
+            "Switches a div from Flexbox to CSS Grid layout for 2D rows and columns.",
+            palette::ACCENT_EMERALD,
+        ),
+        ".grid_cols" | "grid_cols" => doc(
+            "LAYOUT",
+            ".grid_cols(n)",
+            "Defines n equal-width columns in a .grid() container.",
+            palette::ACCENT_EMERALD,
+        ),
+        ".col_span" | "col_span" => doc(
+            "LAYOUT",
+            ".col_span(n)",
+            "Makes a grid child span across n columns.",
+            palette::ACCENT_EMERALD,
+        ),
+        "ShapedLine" => doc(
+            "TEXT",
+            "ShapedLine",
+            "Pre-shaped line of glyphs with metrics, ready for fast GPU text painting and hit-testing.",
+            palette::ACCENT_SKY,
+        ),
+        "ClipboardItem" => doc(
+            "CLIPBOARD",
+            "ClipboardItem",
+            "Structured payload (plain text or rich metadata) written to or read from the OS clipboard.",
+            palette::ACCENT_SKY,
+        ),
+        "cx.write_to_clipboard" | ".write_to_clipboard" | "write_to_clipboard" => doc(
+            "CLIPBOARD",
+            "cx.write_to_clipboard(...)",
+            "Copies a ClipboardItem onto the system clipboard.",
+            palette::ACCENT_CYAN,
+        ),
+        "StyledText" => doc(
+            "TEXT",
+            "StyledText",
+            "Rich text element supporting inline highlight spans (syntax, search matches, bold/color runs).",
+            palette::ACCENT_SKY,
+        ),
+        "InteractiveText" => doc(
+            "TEXT",
+            "InteractiveText",
+            "Wraps StyledText with clickable byte-range links and hover cursor feedback.",
+            palette::ACCENT_CYAN,
+        ),
+        "TextLayout" => doc(
+            "TEXT",
+            "TextLayout",
+            "Measured text layout handle exposing character index <-> pixel position mapping.",
+            palette::ACCENT_SKY,
+        ),
+        ".on_scroll" | "on_scroll" | "on_scroll_wheel" => doc(
+            "EVENT",
+            ".on_scroll(...)",
+            "Handles mouse wheel or trackpad scroll deltas for custom zoom, pan, or canvas navigation.",
+            palette::ACCENT_PINK,
+        ),
+        "ScrollEvent" | "ScrollWheelEvent" => doc(
+            "EVENT",
+            "ScrollEvent",
+            "Scroll delta payload (pixels or lines + modifiers) delivered to scroll handlers.",
+            palette::ACCENT_PINK,
+        ),
+        "ExternalPaths" => doc(
+            "DND",
+            "ExternalPaths",
+            "OS file-drop payload containing the list of filesystem PathBufs dragged from Finder/Explorer.",
+            palette::ACCENT_SKY,
+        ),
+        "cx.prompt_for_paths" | ".prompt_for_paths" | "prompt_for_paths" => doc(
+            "OS",
+            "cx.prompt_for_paths(...)",
+            "Opens the native OS file-picker dialog asynchronously and returns selected paths.",
+            palette::ACCENT_CYAN,
+        ),
+        "CursorStyle" => doc(
+            "INTERACTION",
+            "CursorStyle",
+            "Selects the OS pointer shape (Arrow, PointingHand, ResizeColumn, IBeam, Grab).",
+            palette::ACCENT_INDIGO,
+        ),
+        "SpringConfig" => doc(
+            "MOTION",
+            "SpringConfig",
+            "Configures spring stiffness, damping, and mass for natural physics-based UI motion.",
+            palette::ACCENT_SKY,
+        ),
+        "SpringAnimation" => doc(
+            "MOTION",
+            "SpringAnimation",
+            "Evaluates damped harmonic spring physics frame-by-frame toward a target value.",
+            palette::ACCENT_PINK,
+        ),
+        ".with_spring" | "with_spring" => doc(
+            "MOTION",
+            ".with_spring(...)",
+            "Animates an element using a spring physics curve instead of a fixed-duration easing curve.",
+            palette::ACCENT_PINK,
+        ),
+        "cx.reduce_motion" | "window.reduce_motion" | ".reduce_motion" | "reduce_motion" => doc(
+            "A11Y",
+            "reduce_motion()",
+            "Checks the OS reduced-motion accessibility preference so animations can snap cleanly.",
+            palette::ACCENT_EMERALD,
+        ),
+        "request_layout" | "window.request_layout" => doc(
+            "ELEMENT",
+            "fn request_layout(...)",
+            "Element lifecycle phase 1: registers a Taffy layout node and returns its LayoutId.",
+            palette::ACCENT_PURPLE,
+        ),
+        "prepaint" => doc(
+            "ELEMENT",
+            "fn prepaint(...)",
+            "Element lifecycle phase 2: receives computed Bounds<Pixels> and registers hitboxes/shapes.",
+            palette::ACCENT_PURPLE,
+        ),
+        "paint" => doc(
+            "ELEMENT",
+            "fn paint(...)",
+            "Element lifecycle phase 3: submits quads, paths, and text to GPUI's GPU command list.",
+            palette::ACCENT_PURPLE,
+        ),
+        "window.with_element_state" | "with_element_state" => doc(
+            "ELEMENT",
+            "window.with_element_state(...)",
+            "Reads or initializes per-GlobalElementId retained state across frames inside a custom Element.",
+            palette::ACCENT_CYAN,
+        ),
+        "SystemNotification" => doc(
+            "OS",
+            "SystemNotification",
+            "Sends a native desktop notification banner through the OS notification center.",
+            palette::ACCENT_SKY,
+        ),
+        "window.with_content_mask" | "with_content_mask" => doc(
+            "GPU",
+            "window.with_content_mask(...)",
+            "Clips all GPU paint commands inside a closure to a rectangular ContentMask.",
+            palette::ACCENT_AMBER,
+        ),
+        "LeakDetectorSnapshot" => doc(
+            "TEST",
+            "LeakDetectorSnapshot",
+            "Captures live entity/window counts under GPUI_LEAK_DETECTION to assert zero leaks on close.",
+            palette::ACCENT_EMERALD,
+        ),
+        "ObjectFit" => doc(
+            "MEDIA",
+            "ObjectFit",
+            "Controls how an img() scales inside its box (Contain, Cover, Fill, ScaleDown).",
+            palette::ACCENT_INDIGO,
+        ),
+        "ImageCache" => doc(
+            "MEDIA",
+            "ImageCache",
+            "Caches decoded image textures across renders to avoid re-decoding bitmaps every frame.",
+            palette::ACCENT_SKY,
+        ),
+        ".group" | "group" => doc(
+            "STYLE",
+            ".group(name)",
+            "Marks a parent container as a named hover group so children can react via .group_hover().",
+            palette::ACCENT_CYAN,
+        ),
+        ".group_hover" | "group_hover" => doc(
+            "STYLE",
+            ".group_hover(name, |s| ...)",
+            "Applies styles to a child element whenever its named .group() ancestor is hovered.",
+            palette::ACCENT_CYAN,
         ),
 
         // -------------------------------------------------------------------
@@ -1331,5 +1635,67 @@ mod tests {
         assert!(parsed[1].spans[0].text == "actions!" && parsed[1].spans[0].doc.is_some());
         assert!(parsed[2].spans[0].text == "cx.listener" && parsed[2].spans[0].doc.is_some());
         assert!(parsed[2].spans.iter().any(|s| s.text == "cx.notify" && s.doc.is_some()));
+    }
+
+    #[test]
+    fn covers_all_seasons_1_to_7_glossary_tokens() {
+        let required = [
+            "anchored",
+            "on_aux_click",
+            "on_mouse_down_out",
+            "tooltip",
+            "hoverable_tooltip",
+            "ScrollHandle",
+            "overflow_y_scroll",
+            "overflow_x_scroll",
+            "overflow_hidden",
+            "list",
+            "ListState",
+            "container_query",
+            "grid",
+            "grid_cols",
+            "col_span",
+            "EntityInputHandler",
+            "ShapedLine",
+            "ClipboardItem",
+            "write_to_clipboard",
+            "StyledText",
+            "InteractiveText",
+            "TextLayout",
+            "on_scroll",
+            "ScrollEvent",
+            "ExternalPaths",
+            "prompt_for_paths",
+            "on_drag",
+            "on_drop",
+            "drag_over",
+            "CursorStyle",
+            "SpringConfig",
+            "SpringAnimation",
+            "with_spring",
+            "reduce_motion",
+            "Element",
+            "request_layout",
+            "prepaint",
+            "paint",
+            "with_element_state",
+            "SystemNotification",
+            "tab_stop",
+            "tab_index",
+            "with_content_mask",
+            "TestAppContext",
+            "LeakDetectorSnapshot",
+            "ObjectFit",
+            "ImageCache",
+            "group",
+            "group_hover",
+        ];
+
+        for tok in required {
+            assert!(
+                lookup_doc(tok).is_some(),
+                "missing glossary entry for {tok}"
+            );
+        }
     }
 }

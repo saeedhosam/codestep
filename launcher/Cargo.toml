@@ -4,6 +4,9 @@ edition.workspace = true
 version.workspace = true
 publish.workspace = true
 
+[features]
+hot-reload = ["gpui/hot-reload"]
+
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true

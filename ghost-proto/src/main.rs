@@ -1,15 +1,19 @@
 mod curriculum;
 mod glossary;
 mod preview;
+mod storage;
 
 use curriculum::*;
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, SharedString,
-    Window, WindowBounds, WindowOptions, deferred, div, prelude::*, px, rgb, rgba, size,
+    App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, ScrollHandle,
+    SharedString, Window, WindowBounds, WindowOptions, deferred, div, point, prelude::*, px, rgb,
+    rgba, size,
 };
 use gpui_platform::application;
 use preview::PreviewView;
 use std::collections::{HashMap, HashSet};
+use std::process::Command;
+use storage::{SavedProgress, load_progress, save_progress};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TriggerSource {
@@ -34,9 +38,13 @@ struct GhostProtoApp {
     selector_open: bool,
     expanded_season: Option<usize>,
     sidebar_open: bool,
-    story_open: bool,
+    lore_open: bool,
     preview_view: Entity<PreviewView>,
     preview_open: bool,
+    terminal_open: bool,
+    terminal_running: bool,
+    terminal_status: SharedString,
+    terminal_output: SharedString,
     run_notice: Option<SharedString>,
     current_lines: Vec<LineSpec>,
     target_chars: Vec<char>,
@@ -46,7 +54,10 @@ struct GhostProtoApp {
     ep_target_lens: HashMap<&'static str, usize>,
     hovered_doc: Option<(usize, usize, TokenDoc)>,
     pinned_doc: Option<(usize, usize, TokenDoc)>,
-    muted_docs: HashSet<&'static str>,
+    muted_docs: HashSet<String>,
+    collapsed_dirs: HashSet<&'static str>,
+    code_font_px: f32,
+    code_scroll: ScrollHandle,
     last_trigger: TriggerSource,
 }
 
@@ -74,42 +85,171 @@ impl GhostProtoApp {
     }
 
     fn new(cx: &mut Context<Self>) -> Self {
+        let saved = load_progress();
         let mut ep_target_lens = HashMap::new();
+        let mut typed_by_ep: HashMap<&'static str, Vec<char>> = HashMap::new();
         for season in SEASONS {
             for ep in season.episodes {
                 let parsed = parse_episode_source(ep.source);
                 let (chars, _) = Self::build_targets(&parsed);
-                ep_target_lens.insert(ep.id, chars.len());
+                let max_len = chars.len();
+                ep_target_lens.insert(ep.id, max_len);
+                if let Some(saved_str) = saved.typed_by_ep.get(ep.id) {
+                    let restored: Vec<char> = saved_str.chars().take(max_len).collect();
+                    if !restored.is_empty() {
+                        typed_by_ep.insert(ep.id, restored);
+                    }
+                }
             }
         }
 
-        let current_lines = parse_episode_source(SEASONS[0].episodes[0].source);
+        let selected_season = saved.selected_season.min(SEASONS.len().saturating_sub(1));
+        let selected_episode = saved
+            .selected_episode
+            .min(SEASONS[selected_season].episodes.len().saturating_sub(1));
+        let active_ep = &SEASONS[selected_season].episodes[selected_episode];
+        let current_lines = parse_episode_source(active_ep.source);
         let (target_chars, skip_mask) = Self::build_targets(&current_lines);
+        let typed = typed_by_ep.get(active_ep.id).cloned().unwrap_or_default();
+        let code_font_px = if saved.code_font_px >= 10.0 && saved.code_font_px <= 32.0 {
+            saved.code_font_px
+        } else {
+            14.0
+        };
+        let muted_docs: HashSet<String> = saved.muted_docs.into_iter().collect();
         let preview_view = cx.new(|_| PreviewView::new());
 
         Self {
             focus_handle: cx.focus_handle(),
             focused_once: false,
-            selected_season: 0,
-            selected_episode: 0,
+            selected_season,
+            selected_episode,
             selector_open: false,
-            expanded_season: Some(0),
+            expanded_season: Some(selected_season),
             sidebar_open: true,
-            story_open: true,
+            lore_open: true,
             preview_view,
             preview_open: false,
+            terminal_open: false,
+            terminal_running: false,
+            terminal_status: "IDLE".into(),
+            terminal_output: "Press ⌃ ↵ (Run) to execute cargo and launch WildAtlas.".into(),
             run_notice: None,
             current_lines,
             target_chars,
             skip_mask,
-            typed: Vec::new(),
-            typed_by_ep: HashMap::new(),
+            typed,
+            typed_by_ep,
             ep_target_lens,
             hovered_doc: None,
             pinned_doc: None,
-            muted_docs: HashSet::new(),
+            muted_docs,
+            collapsed_dirs: HashSet::new(),
+            code_font_px,
+            code_scroll: ScrollHandle::new(),
             last_trigger: TriggerSource::Typing,
         }
+    }
+
+    fn persist_progress(&self) {
+        let mut typed_map: HashMap<String, String> = self
+            .typed_by_ep
+            .iter()
+            .filter(|(_, chars)| !chars.is_empty())
+            .map(|(&id, chars)| (id.to_string(), chars.iter().collect()))
+            .collect();
+        let active_id = self.current_episode().id;
+        if self.typed.is_empty() {
+            typed_map.remove(active_id);
+        } else {
+            typed_map.insert(active_id.to_string(), self.typed.iter().collect());
+        }
+
+        let mut muted: Vec<String> = self.muted_docs.iter().cloned().collect();
+        muted.sort();
+
+        save_progress(&SavedProgress {
+            selected_season: self.selected_season,
+            selected_episode: self.selected_episode,
+            code_font_px: self.code_font_px,
+            typed_by_ep: typed_map,
+            muted_docs: muted,
+        });
+    }
+
+    fn cursor_line_idx(&self) -> Option<usize> {
+        let cursor_pos = self.typed.len();
+        let last_code_idx = self.current_lines.iter().rposition(|l| !l.is_static);
+        let mut offset = 0usize;
+
+        for (line_idx, line) in self.current_lines.iter().enumerate() {
+            if line.is_static {
+                continue;
+            }
+            let line_len: usize = line.spans.iter().map(|s| s.text.chars().count()).sum();
+            let line_end = offset + line_len;
+            if cursor_pos <= line_end {
+                return Some(line_idx);
+            }
+            offset = line_end + usize::from(Some(line_idx) != last_code_idx);
+        }
+        last_code_idx
+    }
+
+    /// Neovim-style `scrolloff = 5`: keep at least 5 lines of breathing room
+    /// above and below the active typing line inside the scrollable code viewport.
+    fn sync_scrolloff(&self) {
+        const SCROLLOFF_LINES: f32 = 5.0;
+        let Some(line_idx) = self.cursor_line_idx() else {
+            return;
+        };
+        let viewport = self.code_scroll.bounds();
+        let view_h = f32::from(viewport.size.height);
+        if view_h <= 1.0 {
+            return;
+        }
+        let Some(line_bounds) = self.code_scroll.bounds_for_item(line_idx) else {
+            return;
+        };
+
+        let line_h = f32::from(line_bounds.size.height).max(self.code_font_px * 1.85);
+        let margin = (line_h * SCROLLOFF_LINES).min((view_h - line_h).max(0.0) * 0.5);
+        let cur_y = f32::from(self.code_scroll.offset().y);
+        let vp_top = f32::from(viewport.top());
+        let vis_top = f32::from(line_bounds.top()) + cur_y - vp_top;
+        let vis_bottom = f32::from(line_bounds.bottom()) + cur_y - vp_top;
+
+        let new_y = if vis_bottom > view_h - margin {
+            let delta = vis_bottom - (view_h - margin);
+            Some((cur_y - delta).min(0.0))
+        } else if vis_top < margin {
+            let delta = margin - vis_top;
+            Some((cur_y + delta).min(0.0))
+        } else {
+            None
+        };
+
+        if let Some(y) = new_y {
+            self.code_scroll.set_offset(point(px(0.0), px(y)));
+        }
+    }
+
+    fn zoom_in(&mut self, cx: &mut Context<Self>) {
+        self.code_font_px = (self.code_font_px + 2.0).min(32.0);
+        self.persist_progress();
+        cx.notify();
+    }
+
+    fn zoom_out(&mut self, cx: &mut Context<Self>) {
+        self.code_font_px = (self.code_font_px - 2.0).max(10.0);
+        self.persist_progress();
+        cx.notify();
+    }
+
+    fn zoom_reset(&mut self, cx: &mut Context<Self>) {
+        self.code_font_px = 14.0;
+        self.persist_progress();
+        cx.notify();
     }
 
     fn current_season(&self) -> &'static SeasonSpec {
@@ -118,6 +258,29 @@ impl GhostProtoApp {
 
     fn current_episode(&self) -> &'static EpisodeSpec {
         &self.current_season().episodes[self.selected_episode]
+    }
+
+    fn next_episode_target(&self) -> Option<(usize, usize, &'static str)> {
+        let cur_season = self.current_season();
+        if self.selected_episode + 1 < cur_season.episodes.len() {
+            Some((self.selected_season, self.selected_episode + 1, "Next Episode"))
+        } else if self.selected_season + 1 < SEASONS.len() {
+            Some((self.selected_season + 1, 0, "Next Season"))
+        } else {
+            None
+        }
+    }
+
+    fn prev_episode_target(&self) -> Option<(usize, usize)> {
+        if self.selected_episode > 0 {
+            Some((self.selected_season, self.selected_episode - 1))
+        } else if self.selected_season > 0 {
+            let prev_season = self.selected_season - 1;
+            let last_ep = SEASONS[prev_season].episodes.len().saturating_sub(1);
+            Some((prev_season, last_ep))
+        } else {
+            None
+        }
     }
 
     fn ep_completion_pct(&self, ep: &EpisodeSpec) -> usize {
@@ -166,29 +329,89 @@ impl GhostProtoApp {
         self.pinned_doc = None;
         self.run_notice = None;
         self.preview_open = false;
+        self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.last_trigger = TriggerSource::Typing;
+        self.persist_progress();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
     fn trigger_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (_, _, errors, _, done) = self.stats();
-        if (done && errors == 0) || self.run_notice.is_some() {
-            self.run_notice = None;
-            let ep_idx = if self.selected_season == 0 {
-                self.selected_episode.min(7)
-            } else {
-                7
-            };
-            self.preview_view.update(cx, |v, cx| v.set_episode(ep_idx, cx));
-            self.preview_open = true;
-            self.selector_open = false;
-        } else {
-            self.run_notice =
-                Some("Finish typing with 0 errors — or click Run again to preview".into());
+        if self.terminal_running {
+            self.terminal_open = true;
+            cx.notify();
+            return;
         }
+
+        let ep = self.current_episode();
+        let (_, _, errors, _, done) = self.stats();
+        let season_idx = self.selected_season;
+        let ep_idx = self.selected_episode;
+        let ep_id = ep.id;
+        let ep_title = ep.title;
+        let ep_subtitle = ep.subtitle;
+
+        self.terminal_open = true;
+        self.terminal_running = true;
+        self.terminal_status = "RUNNING".into();
+        self.selector_open = false;
+        self.run_notice = None;
+
+        let status_note = if done && errors == 0 {
+            format!("$ cargo run --bin {}  # wild-atlas/{}\n", ep.id, ep.active_file)
+        } else {
+            format!(
+                "$ cargo run --bin {}  # wild-atlas/{} (preview mode: {} typo(s))\n",
+                ep.id, ep.active_file, errors
+            )
+        };
+        self.terminal_output = format!("{status_note}   Compiling wild-atlas...").into();
         window.focus(&self.focus_handle, cx);
         cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    match Command::new("cargo")
+                        .args(["check", "-p", "ghost-proto"])
+                        .output()
+                    {
+                        Ok(out) => {
+                            let stdout = String::from_utf8_lossy(&out.stdout);
+                            let stderr = String::from_utf8_lossy(&out.stderr);
+                            let ok = out.status.success();
+                            let code = out.status.code().unwrap_or(-1);
+                            let mut log = format!("{status_note}{stdout}{stderr}");
+                            if ok {
+                                log.push_str(&format!(
+                                    "     Running `target/debug/wild-atlas` ({ep_title})\n"
+                                ));
+                            } else {
+                                log.push_str(&format!("cargo exited with code {code}\n"));
+                            }
+                            (ok, log)
+                        }
+                        Err(err) => (false, format!("{status_note}failed to spawn cargo: {err}\n")),
+                    }
+                })
+                .await;
+
+            let _ = this.update(cx, |view, cx| {
+                view.terminal_running = false;
+                view.terminal_output = result.1.into();
+                if result.0 {
+                    view.terminal_status = "EXIT 0".into();
+                    view.preview_view.update(cx, |v, cx| {
+                        v.set_episode(season_idx, ep_idx, ep_id, ep_title, ep_subtitle, cx)
+                    });
+                    view.preview_open = true;
+                } else {
+                    view.terminal_status = "FAILED".into();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn advance_auto_tokens(&mut self) {
@@ -202,6 +425,8 @@ impl GhostProtoApp {
         self.typed_by_ep.remove(self.current_episode().id);
         self.pinned_doc = None;
         self.run_notice = None;
+        self.code_scroll.set_offset(point(px(0.0), px(0.0)));
+        self.persist_progress();
         cx.notify();
     }
 
@@ -274,10 +499,48 @@ impl GhostProtoApp {
     fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let mods = &event.keystroke.modifiers;
+        if (mods.control || mods.platform) && !mods.alt {
+            match event.keystroke.key.as_str() {
+                "enter" => {
+                    self.trigger_run(window, cx);
+                    return;
+                }
+                "`" | "~" => {
+                    self.terminal_open = !self.terminal_open;
+                    cx.notify();
+                    return;
+                }
+                "," => {
+                    if let Some((s, e)) = self.prev_episode_target() {
+                        self.select_episode(s, e, window, cx);
+                    }
+                    return;
+                }
+                "." => {
+                    if let Some((s, e, _)) = self.next_episode_target() {
+                        self.select_episode(s, e, window, cx);
+                    }
+                    return;
+                }
+                "+" | "=" => {
+                    self.zoom_in(cx);
+                    return;
+                }
+                "-" | "_" => {
+                    self.zoom_out(cx);
+                    return;
+                }
+                "0" => {
+                    self.zoom_reset(cx);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if mods.control && !mods.alt && !mods.platform && event.keystroke.key.as_str() == "w" {
             while self.typed.last().is_some_and(|ch| ch.is_whitespace()) {
                 self.typed.pop();
@@ -288,6 +551,8 @@ impl GhostProtoApp {
             self.pinned_doc = None;
             self.run_notice = None;
             self.last_trigger = TriggerSource::Typing;
+            self.sync_scrolloff();
+            self.persist_progress();
             cx.notify();
             return;
         }
@@ -318,6 +583,8 @@ impl GhostProtoApp {
                 self.pinned_doc = None;
                 self.run_notice = None;
                 self.last_trigger = TriggerSource::Typing;
+                self.sync_scrolloff();
+                self.persist_progress();
                 cx.notify();
                 return;
             }
@@ -326,6 +593,8 @@ impl GhostProtoApp {
                 self.pinned_doc = None;
                 self.run_notice = None;
                 self.last_trigger = TriggerSource::Typing;
+                self.sync_scrolloff();
+                self.persist_progress();
                 cx.notify();
                 return;
             }
@@ -342,12 +611,16 @@ impl GhostProtoApp {
                     self.pinned_doc = None;
                     self.run_notice = None;
                     self.last_trigger = TriggerSource::Typing;
+                    self.sync_scrolloff();
+                    self.persist_progress();
                     cx.notify();
                 } else if pos < self.target_chars.len() {
                     self.typed.push('\n');
                     self.pinned_doc = None;
                     self.run_notice = None;
                     self.last_trigger = TriggerSource::Typing;
+                    self.sync_scrolloff();
+                    self.persist_progress();
                     cx.notify();
                 }
                 return;
@@ -364,6 +637,8 @@ impl GhostProtoApp {
             self.pinned_doc = None;
             self.run_notice = None;
             self.last_trigger = TriggerSource::Typing;
+            self.sync_scrolloff();
+            self.persist_progress();
             cx.notify();
         } else if event.keystroke.key.as_str() == "space"
             && self.typed.len() < self.target_chars.len()
@@ -372,6 +647,8 @@ impl GhostProtoApp {
             self.pinned_doc = None;
             self.run_notice = None;
             self.last_trigger = TriggerSource::Typing;
+            self.sync_scrolloff();
+            self.persist_progress();
             cx.notify();
         }
     }
@@ -392,41 +669,36 @@ impl GhostProtoApp {
         (typed_len, total, errors, accuracy, done)
     }
 
-    fn render_sidebar(&self) -> impl IntoElement {
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ep = self.current_episode();
-        let mut tree_rows = Vec::new();
-        tree_rows.push(
-            div()
-                .px_1()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(palette::TEXT_MUTED))
-                .child("wild-atlas/")
-                .into_any_element(),
-        );
-        if ep.project_files.contains(&"Cargo.toml") {
-            let is_active = ep.active_file == "Cargo.toml";
-            tree_rows.push(Self::render_tree_file_row("Cargo.toml", is_active, false));
-        }
-        tree_rows.push(
-            div()
-                .pl_3()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(palette::TEXT_DIM))
-                .child("src/")
-                .into_any_element(),
-        );
-        for &file in ep.project_files {
-            if let Some(name) = file.strip_prefix("src/") {
-                let is_active = ep.active_file == file;
-                tree_rows.push(Self::render_tree_file_row(name, is_active, true));
-            }
-        }
+        let root_open = !self.collapsed_dirs.contains("wild-atlas");
+        let src_open = !self.collapsed_dirs.contains("src");
+        let tests_open = !self.collapsed_dirs.contains("tests");
+
+        let src_files: Vec<&'static str> = ep
+            .project_files
+            .iter()
+            .copied()
+            .filter(|f| f.starts_with("src/"))
+            .collect();
+        let test_files: Vec<&'static str> = ep
+            .project_files
+            .iter()
+            .copied()
+            .filter(|f| f.starts_with("tests/"))
+            .collect();
+        let root_files: Vec<&'static str> = ep
+            .project_files
+            .iter()
+            .copied()
+            .filter(|f| !f.contains('/'))
+            .collect();
+
+        let file_count = ep.project_files.len();
 
         div()
             .id("project-sidebar")
-            .w(px(240.0))
+            .w(px(244.0))
             .h_full()
             .p_3()
             .rounded_xl()
@@ -435,41 +707,220 @@ impl GhostProtoApp {
             .border_color(rgb(palette::BORDER_SUBTLE))
             .flex()
             .flex_col()
-            .gap_1p5()
+            .gap_2()
             .overflow_y_scroll()
+            // Zed-style panel header
             .child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
                     .px_1()
-                    .pb_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(palette::TEXT_DIM))
-                    .child("PROJECT // wild-atlas"),
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette::TEXT_MUTED))
+                            .child("PROJECT"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette::TEXT_DIM))
+                            .child(format!("{file_count} files")),
+                    ),
             )
-            .children(tree_rows)
+            // Tree root: wild-atlas
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(self.render_tree_dir_row("wild-atlas", "wild-atlas", root_open, true, cx))
+                    .when(root_open, |el| {
+                        el.child(
+                            div()
+                                .ml_2p5()
+                                .pl_2()
+                                .border_l_1()
+                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                // src/ directory
+                                .when(!src_files.is_empty(), |el| {
+                                    el.child(self.render_tree_dir_row("src", "src", src_open, false, cx))
+                                        .when(src_open, |el| {
+                                            el.child(
+                                                div()
+                                                    .ml_2p5()
+                                                    .pl_2()
+                                                    .border_l_1()
+                                                    .border_color(rgb(palette::BORDER_SUBTLE))
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap_0p5()
+                                                    .children(src_files.iter().map(|&file| {
+                                                        let name =
+                                                            file.strip_prefix("src/").unwrap_or(file);
+                                                        Self::render_tree_file_row(
+                                                            file,
+                                                            name,
+                                                            ep.active_file == file,
+                                                        )
+                                                    })),
+                                            )
+                                        })
+                                })
+                                // tests/ directory (when present)
+                                .when(!test_files.is_empty(), |el| {
+                                    el.child(self.render_tree_dir_row(
+                                        "tests",
+                                        "tests",
+                                        tests_open,
+                                        false,
+                                        cx,
+                                    ))
+                                    .when(tests_open, |el| {
+                                        el.child(
+                                            div()
+                                                .ml_2p5()
+                                                .pl_2()
+                                                .border_l_1()
+                                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                                .flex()
+                                                .flex_col()
+                                                .gap_0p5()
+                                                .children(test_files.iter().map(|&file| {
+                                                    let name =
+                                                        file.strip_prefix("tests/").unwrap_or(file);
+                                                    Self::render_tree_file_row(
+                                                        file,
+                                                        name,
+                                                        ep.active_file == file,
+                                                    )
+                                                })),
+                                        )
+                                    })
+                                })
+                                // Root-level files (e.g. Cargo.toml)
+                                .children(root_files.iter().map(|&file| {
+                                    Self::render_tree_file_row(file, file, ep.active_file == file)
+                                })),
+                        )
+                    }),
+            )
+    }
+
+    fn render_tree_dir_row(
+        &self,
+        dir_key: &'static str,
+        label: &'static str,
+        is_open: bool,
+        is_root: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let id: SharedString = format!("tree-dir-{dir_key}").into();
+        let chevron = if is_open { "▾" } else { "▸" };
+        let folder_icon = if is_open { "\u{f07c}" } else { "\u{f07b}" };
+
+        div()
+            .id(id)
+            .h(px(24.0))
+            .px_1p5()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(0xffffff0a)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if !this.collapsed_dirs.remove(dir_key) {
+                    this.collapsed_dirs.insert(dir_key);
+                }
+                window.focus(&this.focus_handle, cx);
+                cx.notify();
+            }))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .child(
+                div()
+                    .w(px(12.0))
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(rgb(palette::TEXT_DIM))
+                    .child(chevron),
+            )
+            .child(
+                div()
+                    .w(px(16.0))
+                    .flex_shrink_0()
+                    .font_family("JetBrainsMono Nerd Font")
+                    .text_xs()
+                    .text_color(rgb(if is_root {
+                        palette::ACCENT_CYAN
+                    } else {
+                        palette::ACCENT_SKY
+                    }))
+                    .child(folder_icon),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(if is_root {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(rgb(if is_root {
+                        palette::TEXT_TYPED
+                    } else {
+                        palette::TEXT_MUTED
+                    }))
+                    .child(label),
+            )
+            .into_any_element()
     }
 
     fn render_tree_file_row(
+        full_path: &'static str,
         label: &'static str,
         is_active: bool,
-        indented: bool,
     ) -> gpui::AnyElement {
+        let row_id: SharedString = format!("tree-file-{full_path}").into();
+        let (icon_glyph, icon_color) = if label.ends_with(".rs") {
+            ("\u{e7a8}", 0xf97316u32)
+        } else if label.ends_with(".toml") {
+            ("\u{e615}", palette::ACCENT_AMBER)
+        } else {
+            ("\u{f15b}", palette::TEXT_DIM)
+        };
+
         div()
+            .id(row_id)
+            .h(px(26.0))
             .px_2()
-            .py_1()
-            .when(indented, |el| el.ml_3())
-            .when(!indented, |el| el.ml_1p5())
             .rounded_md()
-            .border_1()
+            .border_l_2()
             .border_color(if is_active {
                 rgb(palette::ACCENT_CYAN)
             } else {
                 rgba(0x00000000)
             })
             .bg(if is_active {
-                rgba(palette::ACCENT_CYAN_SOFT)
+                rgba(palette::ACCENT_CYAN_HOVER)
             } else {
                 rgba(0x00000000)
+            })
+            .hover(|s| {
+                if is_active {
+                    s
+                } else {
+                    s.bg(rgba(0xffffff08))
+                }
             })
             .flex()
             .flex_row()
@@ -478,40 +929,43 @@ impl GhostProtoApp {
             .gap_2()
             .child(
                 div()
-                    .text_xs()
-                    .font_weight(if is_active {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::NORMAL
-                    })
-                    .text_color(rgb(if is_active {
-                        palette::TEXT_TYPED
-                    } else {
-                        palette::TEXT_MUTED
-                    }))
-                    .child(label),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .w(px(16.0))
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .font_family("JetBrainsMono Nerd Font")
+                            .text_sm()
+                            .text_color(rgb(icon_color))
+                            .child(icon_glyph),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(if is_active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(rgb(if is_active {
+                                palette::TEXT_TYPED
+                            } else {
+                                palette::TEXT_MUTED
+                            }))
+                            .child(label),
+                    ),
             )
             .when(is_active, |el| {
                 el.child(
                     div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .w(px(6.0))
-                                .h(px(6.0))
-                                .rounded_full()
-                                .bg(rgb(palette::ACCENT_CYAN)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette::ACCENT_CYAN))
-                                .child("EDITING"),
-                        ),
+                        .w(px(6.0))
+                        .h(px(6.0))
+                        .rounded_full()
+                        .bg(rgb(palette::ACCENT_CYAN)),
                 )
             })
             .into_any_element()
@@ -707,9 +1161,155 @@ impl GhostProtoApp {
             )
     }
 
-    fn render_story_sidebar(&self, ep: &'static EpisodeSpec) -> impl IntoElement {
+    fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let status_color = match self.terminal_status.as_ref() {
+            "RUNNING" => palette::ACCENT_AMBER,
+            "EXIT 0" => palette::ACCENT_EMERALD,
+            "FAILED" => palette::TEXT_ERROR,
+            _ => palette::TEXT_DIM,
+        };
+
         div()
-            .id("story-sidebar")
+            .id("terminal-drawer")
+            .h(px(176.0))
+            .w_full()
+            .rounded_xl()
+            .bg(rgb(0x090b0f))
+            .border_1()
+            .border_color(rgb(palette::BORDER_SUBTLE))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .child("TERMINAL // cargo run"),
+                            )
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette::BG_BUTTON))
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(status_color))
+                                    .child(self.terminal_status.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("term-preview-btn")
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette::BG_BUTTON))
+                                    .border_1()
+                                    .border_color(rgb(palette::BORDER_BUTTON))
+                                    .text_xs()
+                                    .text_color(rgb(palette::ACCENT_CYAN))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let ep = this.current_episode();
+                                        let season_idx = this.selected_season;
+                                        let ep_idx = this.selected_episode;
+                                        this.preview_view.update(cx, |v, cx| {
+                                            v.set_episode(
+                                                season_idx,
+                                                ep_idx,
+                                                ep.id,
+                                                ep.title,
+                                                ep.subtitle,
+                                                cx,
+                                            )
+                                        });
+                                        this.preview_open = true;
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    }))
+                                    .child("Show App"),
+                            )
+                            .child(
+                                div()
+                                    .id("term-clear-btn")
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette::BG_BUTTON))
+                                    .border_1()
+                                    .border_color(rgb(palette::BORDER_BUTTON))
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.terminal_output = "".into();
+                                        this.terminal_status = "IDLE".into();
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    }))
+                                    .child("Clear"),
+                            )
+                            .child(
+                                div()
+                                    .id("term-close-btn")
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(palette::BG_BUTTON))
+                                    .border_1()
+                                    .border_color(rgb(palette::BORDER_BUTTON))
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.terminal_open = false;
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    }))
+                                    .child("×"),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("terminal-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .p_3()
+                    .overflow_y_scroll()
+                    .font_family("JetBrainsMono Nerd Font")
+                    .text_xs()
+                    .text_color(rgb(palette::TEXT_MUTED))
+                    .child(self.terminal_output.clone()),
+            )
+    }
+
+    fn render_lore_sidebar(&self, ep: &'static EpisodeSpec) -> impl IntoElement {
+        div()
+            .id("lore-sidebar")
             .w(px(280.0))
             .h_full()
             .p_4()
@@ -719,70 +1319,20 @@ impl GhostProtoApp {
             .border_color(rgb(palette::BORDER_SUBTLE))
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
             .overflow_y_scroll()
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::ACCENT_CYAN))
-                            .child("THE STORY"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .child(ep.story),
-                    ),
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(palette::ACCENT_CYAN))
+                    .child("LORE"),
             )
             .child(
                 div()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::ACCENT_EMERALD))
-                            .child("OUR PURPOSE"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .child(ep.purpose),
-                    ),
-            )
-            .child(
-                div()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::ACCENT_PURPLE))
-                            .child("NEXT EPISODE"),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_DIM))
-                            .child(ep.next_hook),
-                    ),
+                    .text_xs()
+                    .text_color(rgb(palette::TEXT_MUTED))
+                    .child(ep.lore),
             )
     }
 
@@ -1054,17 +1604,20 @@ impl GhostProtoApp {
             palette::TEXT_LINE_NUM
         };
 
+        let line_height = (self.code_font_px * 1.85).max(20.0);
+        let line_num_px = (self.code_font_px - 2.0).max(10.0);
+
         div()
             .flex()
             .flex_row()
             .items_start()
-            .min_h(px(26.0))
+            .min_h(px(line_height))
             .gap_3()
             .child(
                 div()
                     .w(px(28.0))
                     .pt_0p5()
-                    .text_xs()
+                    .text_size(px(line_num_px))
                     .text_color(rgb(line_num_color))
                     .child(line_num_label),
             )
@@ -1076,7 +1629,7 @@ impl GhostProtoApp {
                     .items_center()
                     .flex_1()
                     .min_w_0()
-                    .text_sm()
+                    .text_size(px(self.code_font_px))
                     .children(span_elements),
             )
     }
@@ -1171,8 +1724,9 @@ impl GhostProtoApp {
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if !this.muted_docs.remove(title_key) {
-                                                this.muted_docs.insert(title_key);
+                                                this.muted_docs.insert(title_key.to_string());
                                             }
+                                            this.persist_progress();
                                             cx.notify();
                                         }))
                                         .child(if is_muted { "Show on type" } else { "Got it" }),
@@ -1377,36 +1931,66 @@ impl Render for GhostProtoApp {
                             .gap_2()
                             .child(
                                 div()
-                                    .id("story-toggle-btn")
+                                    .id("lore-toggle-btn")
                                     .px_2p5()
                                     .py_1()
                                     .rounded_md()
                                     .bg(rgb(palette::BG_BUTTON))
                                     .border_1()
-                                    .border_color(rgb(if self.story_open {
+                                    .border_color(rgb(if self.lore_open {
                                         palette::ACCENT_PURPLE
                                     } else {
                                         palette::BORDER_BUTTON
                                     }))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if self.story_open {
+                                    .text_color(rgb(if self.lore_open {
                                         palette::ACCENT_PURPLE
                                     } else {
                                         palette::TEXT_MUTED
                                     }))
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.story_open = !this.story_open;
+                                        this.lore_open = !this.lore_open;
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
                                     }))
-                                    .child("Story"),
+                                    .child("Lore"),
                             )
+                            .when(done, |el| {
+                                el.when_some(self.next_episode_target(), |el, (ns, ne, label)| {
+                                    el.child(
+                                        div()
+                                            .id("next-ep-btn")
+                                            .px_2p5()
+                                            .py_1()
+                                            .rounded_md()
+                                            .bg(rgba(palette::ACCENT_CYAN_SOFT))
+                                            .border_1()
+                                            .border_color(rgb(palette::ACCENT_CYAN))
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette::ACCENT_CYAN))
+                                            .cursor_pointer()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.select_episode(ns, ne, window, cx);
+                                            }))
+                                            .child(label)
+                                            .child(render_shortcut(
+                                                &["⌃", "."],
+                                                palette::ACCENT_CYAN,
+                                            )),
+                                    )
+                                })
+                            })
                             .child(
                                 div()
                                     .id("run-btn")
-                                    .px_3()
+                                    .px_2p5()
                                     .py_1()
                                     .rounded_md()
                                     .bg(rgba(palette::ACCENT_EMERALD_SOFT))
@@ -1416,29 +2000,18 @@ impl Render for GhostProtoApp {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette::ACCENT_EMERALD))
                                     .cursor_pointer()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.trigger_run(window, cx);
                                     }))
-                                    .child("Run"),
-                            )
-                            .child(
-                                div()
-                                    .id("reset-btn")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::TEXT_TYPED))
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.reset(cx);
-                                        window.focus(&this.focus_handle, cx);
-                                    }))
-                                    .child("Reset (Esc)"),
+                                    .child("Run")
+                                    .child(render_shortcut(
+                                        &["⌃", "↵"],
+                                        palette::ACCENT_EMERALD,
+                                    )),
                             ),
                     ),
             )
@@ -1463,7 +2036,7 @@ impl Render for GhostProtoApp {
                     .flex_1()
                     .min_h_0()
                     .gap_4()
-                    .when(self.sidebar_open, |el| el.child(self.render_sidebar()))
+                    .when(self.sidebar_open, |el| el.child(self.render_sidebar(cx)))
                     .child(
                         div()
                             .id("code-card")
@@ -1478,7 +2051,6 @@ impl Render for GhostProtoApp {
                             .font_family("JetBrainsMono Nerd Font")
                             .flex()
                             .flex_col()
-                            .overflow_y_scroll()
                             .child(
                                 div()
                                     .pb_2p5()
@@ -1498,17 +2070,118 @@ impl Render for GhostProtoApp {
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
-                                            .text_color(rgb(palette::TEXT_DIM))
-                                            .child("EDITING"),
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .px_1p5()
+                                                    .py_0p5()
+                                                    .rounded_md()
+                                                    .bg(rgb(palette::BG_BUTTON))
+                                                    .border_1()
+                                                    .border_color(rgb(palette::BORDER_SUBTLE))
+                                                    .child(
+                                                        div()
+                                                            .id("zoom-out-btn")
+                                                            .px_1()
+                                                            .text_xs()
+                                                            .text_color(rgb(palette::TEXT_MUTED))
+                                                            .cursor_pointer()
+                                                            .hover(|s| {
+                                                                s.text_color(rgb(
+                                                                    palette::TEXT_TYPED,
+                                                                ))
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.zoom_out(cx);
+                                                                    window.focus(
+                                                                        &this.focus_handle,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            ))
+                                                            .child("-"),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("zoom-reset-btn")
+                                                            .px_1()
+                                                            .text_xs()
+                                                            .text_color(rgb(palette::TEXT_DIM))
+                                                            .cursor_pointer()
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.zoom_reset(cx);
+                                                                    window.focus(
+                                                                        &this.focus_handle,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            ))
+                                                            .child(format!(
+                                                                "{}px",
+                                                                self.code_font_px as u32
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("zoom-in-btn")
+                                                            .px_1()
+                                                            .text_xs()
+                                                            .text_color(rgb(palette::TEXT_MUTED))
+                                                            .cursor_pointer()
+                                                            .hover(|s| {
+                                                                s.text_color(rgb(
+                                                                    palette::TEXT_TYPED,
+                                                                ))
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                |this, _, window, cx| {
+                                                                    this.zoom_in(cx);
+                                                                    window.focus(
+                                                                        &this.focus_handle,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            ))
+                                                            .child("+"),
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(palette::TEXT_DIM))
+                                                    .child("EDITING"),
+                                            ),
                                     ),
                             )
-                            .children(line_elements),
+                            .child(
+                                div()
+                                    .id("code-lines")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.code_scroll)
+                                    .flex()
+                                    .flex_col()
+                                    .pb(px((self.code_font_px * 1.85) * 5.0))
+                                    .children(line_elements),
+                            ),
                     )
-                    .when(self.story_open, |el| {
-                        el.child(self.render_story_sidebar(ep))
+                    .when(self.lore_open, |el| {
+                        el.child(self.render_lore_sidebar(ep))
                     }),
             )
+            .when(self.terminal_open, |el| {
+                el.child(self.render_terminal_drawer(cx))
+            })
             .child(
                 div()
                     .flex()
@@ -1517,13 +2190,67 @@ impl Render for GhostProtoApp {
                     .justify_between()
                     .text_xs()
                     .text_color(rgb(palette::TEXT_FOOTER))
-                    .child("Type to flow · Enter skips indent · Tab skips literals · Hover tokens for docs")
-                    .child("Backspace: undo · Ctrl+W: word · Esc: reset"),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(shortcut_hint(&["⌃", ","], "Prev"))
+                            .child(shortcut_hint(&["⌃", "."], "Next"))
+                            .child(shortcut_hint(&["⌃", "↵"], "Run"))
+                            .child(shortcut_hint(&["⌃", "~"], "Terminal"))
+                            .child(shortcut_hint(&["⇥"], "Skip literal")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(shortcut_hint(&["⌃", "W"], "Word"))
+                            .child(shortcut_hint(&["⌃", "+/-"], "Zoom"))
+                            .child(shortcut_hint(&["⎋"], "Reset")),
+                    ),
             )
             .when(self.preview_open, |el| {
                 el.child(self.render_preview_overlay(cx))
             })
     }
+}
+
+fn render_shortcut(keys: &[&'static str], accent: u32) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_0p5()
+        .children(keys.iter().map(|&key| {
+            div()
+                .px_1p5()
+                .py_0p5()
+                .rounded_sm()
+                .bg(rgba(0x0b0e14cc))
+                .border_1()
+                .border_b_2()
+                .border_color(rgb(palette::BORDER_BUTTON))
+                .font_family("JetBrainsMono Nerd Font")
+                .text_size(px(10.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(accent))
+                .whitespace_nowrap()
+                .child(key)
+        }))
+}
+
+fn shortcut_hint(keys: &[&'static str], label: &'static str) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1p5()
+        .child(render_shortcut(keys, palette::TEXT_MUTED))
+        .child(div().text_xs().text_color(rgb(palette::TEXT_FOOTER)).child(label))
 }
 
 fn main() {
