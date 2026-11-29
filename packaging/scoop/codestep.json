@@ -1,0 +1,32 @@
+{
+  "version": "0.1.0",
+  "description": "Interactive step-by-step coding courses built with Rust and GPUI",
+  "homepage": "https://github.com/saeedhosam/codestep",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-v0.1.0-x86_64-windows.zip",
+      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "bin": "codestep.exe",
+  "shortcuts": [
+    [
+      "codestep.exe",
+      "CodeStep"
+    ]
+  ],
+  "checkver": {
+    "github": "https://github.com/saeedhosam/codestep"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/saeedhosam/codestep/releases/download/v$version/codestep-v$version-x86_64-windows.zip",
+        "hash": {
+          "url": "$url.sha256"
+        }
+      }
+    }
+  }
+}

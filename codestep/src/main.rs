@@ -1,5 +1,8 @@
+mod courses;
 mod curriculum;
 mod glossary;
+mod home;
+mod layout;
 mod preview;
 mod sandbox;
 mod shortcuts;
@@ -8,17 +11,28 @@ mod storage;
 mod terminal;
 mod topbar;
 
+use courses::{CourseSummary, delete_installed_course, download_course, fetch_catalog, list_installed_courses};
 use curriculum::*;
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, ScrollHandle,
-    SharedString, Window, WindowBounds, WindowOptions, deferred, div, point, prelude::*, px, rgb,
-    rgba, size,
+    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, ScrollHandle,
+    SharedString, TitlebarOptions, Window, WindowBounds, WindowOptions, deferred, div, point,
+    prelude::*, px, rgb, rgba,
 };
 use gpui_platform::application;
+use layout::{
+    LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
+    SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
+};
 use preview::PreviewView;
 use shortcuts::{render_shortcut, shortcut_hint};
 use std::collections::{HashMap, HashSet};
-use storage::{SavedProgress, load_progress, save_progress};
+use storage::{CourseProgress, SavedProgress, load_progress, save_progress};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AppScreen {
+    Home,
+    Workspace,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TriggerSource {
@@ -27,7 +41,7 @@ enum TriggerSource {
     Pinned,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct ActiveDoc {
     source: TriggerSource,
     line_idx: usize,
@@ -35,7 +49,15 @@ struct ActiveDoc {
     doc: TokenDoc,
 }
 
-pub(crate) struct GhostProtoApp {
+pub(crate) struct CodeStepApp {
+    pub(crate) screen: AppScreen,
+    pub(crate) installed_courses: Vec<CourseBundle>,
+    pub(crate) remote_catalog: Vec<CourseSummary>,
+    pub(crate) catalog_loading: bool,
+    pub(crate) catalog_error: Option<SharedString>,
+    pub(crate) downloading_slugs: HashSet<String>,
+    pub(crate) active_course: Option<CourseBundle>,
+    pub(crate) all_progress: SavedProgress,
     pub(crate) focus_handle: FocusHandle,
     focused_once: bool,
     pub(crate) selected_season: usize,
@@ -57,17 +79,18 @@ pub(crate) struct GhostProtoApp {
     line_buffers: Vec<String>,
     cursor_line: usize,
     cursor_col: usize,
-    saved_buffers_by_ep: HashMap<&'static str, Vec<String>>,
-    ep_target_lens: HashMap<&'static str, usize>,
+    saved_buffers_by_ep: HashMap<String, Vec<String>>,
+    ep_target_lens: HashMap<String, usize>,
     hovered_doc: Option<(usize, usize, TokenDoc)>,
     pinned_doc: Option<(usize, usize, TokenDoc)>,
     muted_docs: HashSet<String>,
-    pub(crate) collapsed_dirs: HashSet<&'static str>,
-    pub(crate) viewing_file: Option<&'static str>,
+    pub(crate) collapsed_dirs: HashSet<String>,
+    pub(crate) viewing_file: Option<String>,
     code_font_px: f32,
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
     last_trigger: TriggerSource,
+    last_viewport_width: f32,
 }
 
 fn char_to_byte_idx(s: &str, char_col: usize) -> usize {
@@ -162,54 +185,34 @@ fn leading_spaces(s: &str) -> String {
     s.chars().take_while(|&c| c == ' ').collect()
 }
 
-impl GhostProtoApp {
+impl CodeStepApp {
     fn new(cx: &mut Context<Self>) -> Self {
-        let saved = load_progress();
-        let mut ep_target_lens = HashMap::new();
-        let mut saved_buffers_by_ep: HashMap<&'static str, Vec<String>> = HashMap::new();
-
-        for season in SEASONS {
-            for ep in season.episodes {
-                let parsed = parse_episode_source(ep.source);
-                let targets = build_target_lines(&parsed);
-                let max_len = count_target_chars(&parsed, &targets);
-                ep_target_lens.insert(ep.id, max_len);
-                if let Some(saved_str) = saved.typed_by_ep.get(ep.id)
-                    && !saved_str.is_empty()
-                {
-                    saved_buffers_by_ep.insert(ep.id, restore_buffers(&parsed, &targets, saved_str));
-                }
-            }
-        }
-
-        let selected_season = saved.selected_season.min(SEASONS.len().saturating_sub(1));
-        let selected_episode = saved
-            .selected_episode
-            .min(SEASONS[selected_season].episodes.len().saturating_sub(1));
-        let active_ep = &SEASONS[selected_season].episodes[selected_episode];
-        let current_lines = parse_episode_source(active_ep.source);
-        let target_lines = build_target_lines(&current_lines);
-        let line_buffers = saved_buffers_by_ep
-            .get(active_ep.id)
-            .cloned()
-            .unwrap_or_else(|| build_empty_buffers(&current_lines, &target_lines));
-
-        let (cursor_line, cursor_col) = Self::initial_cursor(&current_lines, &line_buffers);
-        let code_font_px = if saved.code_font_px >= 10.0 && saved.code_font_px <= 32.0 {
-            saved.code_font_px
+        let all_progress = load_progress();
+        let installed_courses = list_installed_courses();
+        let code_font_px = if all_progress.code_font_px >= 10.0 && all_progress.code_font_px <= 32.0
+        {
+            all_progress.code_font_px
         } else {
             14.0
         };
-        let muted_docs: HashSet<String> = saved.muted_docs.into_iter().collect();
+        let muted_docs: HashSet<String> = all_progress.muted_docs.iter().cloned().collect();
         let preview_view = cx.new(|_| PreviewView::new());
 
-        Self {
+        let mut app = Self {
+            screen: AppScreen::Home,
+            installed_courses,
+            remote_catalog: Vec::new(),
+            catalog_loading: false,
+            catalog_error: None,
+            downloading_slugs: HashSet::new(),
+            active_course: None,
+            all_progress,
             focus_handle: cx.focus_handle(),
             focused_once: false,
-            selected_season,
-            selected_episode,
+            selected_season: 0,
+            selected_episode: 0,
             selector_open: false,
-            expanded_season: Some(selected_season),
+            expanded_season: Some(0),
             sidebar_open: true,
             lore_open: true,
             preview_view,
@@ -217,16 +220,16 @@ impl GhostProtoApp {
             terminal_open: false,
             terminal_running: false,
             terminal_status: "IDLE".into(),
-            terminal_output: "Press ⌃ ↵ (Run) to compile your code with cargo.".into(),
+            terminal_output: "Press ⌃ ↵ (Run) to compile your code.".into(),
             terminal_scroll: ScrollHandle::new(),
             compiler_error_lines: HashSet::new(),
-            current_lines,
-            target_lines,
-            line_buffers,
-            cursor_line,
-            cursor_col,
-            saved_buffers_by_ep,
-            ep_target_lens,
+            current_lines: Vec::new(),
+            target_lines: Vec::new(),
+            line_buffers: Vec::new(),
+            cursor_line: 0,
+            cursor_col: 0,
+            saved_buffers_by_ep: HashMap::new(),
+            ep_target_lens: HashMap::new(),
             hovered_doc: None,
             pinned_doc: None,
             muted_docs,
@@ -236,7 +239,219 @@ impl GhostProtoApp {
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
             last_trigger: TriggerSource::Typing,
+            last_viewport_width: 0.0,
+        };
+        app.refresh_catalog(cx);
+        app
+    }
+
+    pub(crate) fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        if self.catalog_loading {
+            return;
         }
+        self.catalog_loading = true;
+        self.catalog_error = None;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_spawn(async move { fetch_catalog() }).await;
+            let _ = this.update(cx, |view, cx| {
+                view.catalog_loading = false;
+                match res {
+                    Ok(catalog) => {
+                        view.remote_catalog = catalog;
+                        view.catalog_error = None;
+                    }
+                    Err(err) => {
+                        view.catalog_error = Some(err.into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn start_course_download(&mut self, slug: String, cx: &mut Context<Self>) {
+        if !self.downloading_slugs.insert(slug.clone()) {
+            return;
+        }
+        self.catalog_error = None;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let slug_bg = slug.clone();
+            let res = cx
+                .background_spawn(async move { download_course(&slug_bg) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.downloading_slugs.remove(&slug);
+                match res {
+                    Ok(bundle) => {
+                        if let Some(existing) = view
+                            .installed_courses
+                            .iter_mut()
+                            .find(|c| c.slug == bundle.slug)
+                        {
+                            *existing = bundle;
+                        } else {
+                            view.installed_courses.push(bundle);
+                            view.installed_courses.sort_by(|a, b| a.title.cmp(&b.title));
+                        }
+                    }
+                    Err(err) => {
+                        view.catalog_error = Some(err.into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn remove_installed_course(&mut self, slug: &str, cx: &mut Context<Self>) {
+        if let Err(err) = delete_installed_course(slug) {
+            self.catalog_error = Some(err.into());
+        } else {
+            self.installed_courses.retain(|c| c.slug != slug);
+            if self.active_course.as_ref().is_some_and(|c| c.slug == slug) {
+                self.active_course = None;
+                self.screen = AppScreen::Home;
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn course_episode_progress(&self, course: &CourseBundle) -> (usize, usize) {
+        let total_eps = course.total_episodes();
+        let saved = self.all_progress.courses.get(&course.slug);
+        let Some(cp) = saved else {
+            return (0, total_eps);
+        };
+        let mut completed = 0usize;
+        for season in &course.seasons {
+            for ep in &season.episodes {
+                if let Some(saved_str) = cp.typed_by_ep.get(&ep.id)
+                    && !saved_str.is_empty()
+                {
+                    let parsed = parse_episode_source_with_glossary(&ep.source, &course.glossary);
+                    let targets = build_target_lines(&parsed);
+                    let total = count_target_chars(&parsed, &targets);
+                    let bufs = restore_buffers(&parsed, &targets, saved_str);
+                    let matched = count_matched_chars(&parsed, &bufs, &targets);
+                    if total > 0 && matched >= total {
+                        completed += 1;
+                    }
+                }
+            }
+        }
+        (completed, total_eps)
+    }
+
+    pub(crate) fn open_course(
+        &mut self,
+        slug: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(course) = self
+            .installed_courses
+            .iter()
+            .find(|c| c.slug == slug)
+            .cloned()
+        else {
+            return;
+        };
+        if course.seasons.is_empty() || course.seasons[0].episodes.is_empty() {
+            return;
+        }
+
+        let saved_course = self
+            .all_progress
+            .courses
+            .get(&course.slug)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut ep_target_lens = HashMap::new();
+        let mut saved_buffers_by_ep: HashMap<String, Vec<String>> = HashMap::new();
+        for season in &course.seasons {
+            for ep in &season.episodes {
+                let parsed = parse_episode_source_with_glossary(&ep.source, &course.glossary);
+                let targets = build_target_lines(&parsed);
+                let max_len = count_target_chars(&parsed, &targets);
+                ep_target_lens.insert(ep.id.clone(), max_len);
+                if let Some(saved_str) = saved_course.typed_by_ep.get(&ep.id)
+                    && !saved_str.is_empty()
+                {
+                    saved_buffers_by_ep
+                        .insert(ep.id.clone(), restore_buffers(&parsed, &targets, saved_str));
+                }
+            }
+        }
+
+        let selected_season = saved_course
+            .selected_season
+            .min(course.seasons.len().saturating_sub(1));
+        let selected_episode = saved_course
+            .selected_episode
+            .min(course.seasons[selected_season].episodes.len().saturating_sub(1));
+        let active_ep = &course.seasons[selected_season].episodes[selected_episode];
+        let current_lines = parse_episode_source_with_glossary(&active_ep.source, &course.glossary);
+        let target_lines = build_target_lines(&current_lines);
+        let line_buffers = saved_buffers_by_ep
+            .get(&active_ep.id)
+            .cloned()
+            .unwrap_or_else(|| build_empty_buffers(&current_lines, &target_lines));
+        let (cursor_line, cursor_col) = Self::initial_cursor(&current_lines, &line_buffers);
+
+        self.all_progress.last_course = Some(course.slug.clone());
+        self.active_course = Some(course);
+        self.screen = AppScreen::Workspace;
+        self.selected_season = selected_season;
+        self.selected_episode = selected_episode;
+        self.expanded_season = Some(selected_season);
+        self.selector_open = false;
+        self.preview_open = false;
+        self.terminal_open = false;
+        self.terminal_running = false;
+        self.terminal_status = "IDLE".into();
+        self.terminal_output = "Press ⌃ ↵ (Run) to compile your code.".into();
+        self.compiler_error_lines.clear();
+        self.current_lines = current_lines;
+        self.target_lines = target_lines;
+        self.line_buffers = line_buffers;
+        self.cursor_line = cursor_line;
+        self.cursor_col = cursor_col;
+        self.saved_buffers_by_ep = saved_buffers_by_ep;
+        self.ep_target_lens = ep_target_lens;
+        self.hovered_doc = None;
+        self.pinned_doc = None;
+        self.collapsed_dirs.clear();
+        self.viewing_file = None;
+        self.code_scroll.set_offset(point(px(0.0), px(0.0)));
+        self.pending_scroll_sync = true;
+        self.last_trigger = TriggerSource::Typing;
+        self.persist_progress();
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn return_to_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.persist_progress();
+        self.selector_open = false;
+        self.preview_open = false;
+        self.hovered_doc = None;
+        self.pinned_doc = None;
+        self.screen = AppScreen::Home;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn active_course(&self) -> &CourseBundle {
+        self.active_course
+            .as_ref()
+            .expect("workspace accessed without an active course")
     }
 
     fn initial_cursor(lines: &[LineSpec], buffers: &[String]) -> (usize, usize) {
@@ -251,35 +466,43 @@ impl GhostProtoApp {
         (ln, col)
     }
 
-    fn persist_progress(&self) {
-        let mut typed_map: HashMap<String, String> = HashMap::new();
-        for season in SEASONS {
-            for ep in season.episodes {
-                if ep.id == self.current_episode().id {
-                    let s = serialize_buffers(&self.current_lines, &self.line_buffers);
-                    if !s.is_empty() {
-                        typed_map.insert(ep.id.to_string(), s);
-                    }
-                } else if let Some(bufs) = self.saved_buffers_by_ep.get(ep.id) {
-                    let parsed = parse_episode_source(ep.source);
-                    let s = serialize_buffers(&parsed, bufs);
-                    if !s.is_empty() {
-                        typed_map.insert(ep.id.to_string(), s);
+    fn persist_progress(&mut self) {
+        if let Some(course) = self.active_course.clone() {
+            let mut typed_map: HashMap<String, String> = HashMap::new();
+            let active_ep_id = self.current_episode().id.clone();
+            for season in &course.seasons {
+                for ep in &season.episodes {
+                    if ep.id == active_ep_id {
+                        let s = serialize_buffers(&self.current_lines, &self.line_buffers);
+                        if !s.is_empty() {
+                            typed_map.insert(ep.id.clone(), s);
+                        }
+                    } else if let Some(bufs) = self.saved_buffers_by_ep.get(&ep.id) {
+                        let parsed =
+                            parse_episode_source_with_glossary(&ep.source, &course.glossary);
+                        let s = serialize_buffers(&parsed, bufs);
+                        if !s.is_empty() {
+                            typed_map.insert(ep.id.clone(), s);
+                        }
                     }
                 }
             }
+            self.all_progress.last_course = Some(course.slug.clone());
+            self.all_progress.courses.insert(
+                course.slug,
+                CourseProgress {
+                    selected_season: self.selected_season,
+                    selected_episode: self.selected_episode,
+                    typed_by_ep: typed_map,
+                },
+            );
         }
 
         let mut muted: Vec<String> = self.muted_docs.iter().cloned().collect();
         muted.sort();
-
-        save_progress(&SavedProgress {
-            selected_season: self.selected_season,
-            selected_episode: self.selected_episode,
-            code_font_px: self.code_font_px,
-            typed_by_ep: typed_map,
-            muted_docs: muted,
-        });
+        self.all_progress.code_font_px = self.code_font_px;
+        self.all_progress.muted_docs = muted;
+        save_progress(&self.all_progress);
     }
 
     /// Neovim-style `scrolloff = 5` (vertical) and `6` chars (horizontal):
@@ -327,7 +550,7 @@ impl GhostProtoApp {
 
         // Horizontal scroll follow so zooming or long lines never hide the cursor.
         let char_w = self.code_font_px * 0.6;
-        let gutter_w = 64.0;
+        let (_, _, gutter_w) = editor_gutter_metrics(self.code_font_px);
         let cursor_x = gutter_w + self.cursor_col as f32 * char_w;
         let margin_x = (SCROLLOFF_COLS * char_w).min(viewport_w * 0.35);
         let mut next_scroll_x = cur_scroll_x;
@@ -350,7 +573,7 @@ impl GhostProtoApp {
 
     pub(crate) fn open_project_file(
         &mut self,
-        path: &'static str,
+        path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -358,7 +581,7 @@ impl GhostProtoApp {
             self.viewing_file = None;
             self.pending_scroll_sync = true;
         } else {
-            self.viewing_file = Some(path);
+            self.viewing_file = Some(path.to_string());
             self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         }
         self.hovered_doc = None;
@@ -367,33 +590,17 @@ impl GhostProtoApp {
         cx.notify();
     }
 
-    fn readonly_file_lines(&self, path: &'static str) -> Vec<LineSpec> {
-        let raw_source: String = if path == "Cargo.toml" {
-            r#"[package]
-name = "helio-os"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-gpui = { git = "https://github.com/zed-industries/zed" }
-gpui_platform = { git = "https://github.com/zed-industries/zed" }
-"#
-            .to_string()
-        } else if path == "src/theme.rs" {
-            r#"use gpui::Global;
-
-pub struct AlertTheme {
-    pub badge_bg: u32,
-    pub accent: u32,
-}
-
-impl Global for AlertTheme {}
-"#
-            .to_string()
+    fn readonly_file_lines(&self, path: &str) -> Vec<LineSpec> {
+        let course = self.active_course();
+        let raw_source: String = if let Some(extra) = course.runner_config.extra_files.get(path) {
+            extra.clone()
+        } else if path == "Cargo.toml"
+            && let Some(toml) = &course.runner_config.cargo_toml
+        {
+            toml.clone()
         } else {
-            // Find the latest episode up to current that authored `path`.
-            let mut found: Option<&'static EpisodeSpec> = None;
-            'outer: for (s_idx, season) in SEASONS.iter().enumerate() {
+            let mut found: Option<&EpisodeData> = None;
+            'outer: for (s_idx, season) in course.seasons.iter().enumerate() {
                 for (e_idx, ep) in season.episodes.iter().enumerate() {
                     if ep.active_file == path {
                         found = Some(ep);
@@ -404,22 +611,25 @@ impl Global for AlertTheme {}
                 }
             }
             if let Some(ep) = found {
-                if let Some(saved_bufs) = self.saved_buffers_by_ep.get(ep.id) {
+                if let Some(saved_bufs) = self.saved_buffers_by_ep.get(&ep.id) {
                     let has_any_typed = saved_bufs.iter().any(|l| !l.trim().is_empty());
                     if has_any_typed {
                         saved_bufs.join("\n")
                     } else {
-                        ep.source.to_string()
+                        ep.source.clone()
                     }
                 } else {
-                    ep.source.to_string()
+                    ep.source.clone()
                 }
             } else {
-                format!("// {path}\n// Part of the helio-os workspace.\n")
+                format!(
+                    "// {path}\n// Part of the {} workspace.\n",
+                    course.project_root_name()
+                )
             }
         };
 
-        let mut parsed = parse_episode_source(&raw_source);
+        let mut parsed = parse_episode_source_with_glossary(&raw_source, &course.glossary);
         for line in &mut parsed {
             line.is_static = true;
         }
@@ -452,19 +662,20 @@ impl Global for AlertTheme {}
         cx.notify();
     }
 
-    pub(crate) fn current_season(&self) -> &'static SeasonSpec {
-        &SEASONS[self.selected_season]
+    pub(crate) fn current_season(&self) -> &SeasonData {
+        &self.active_course().seasons[self.selected_season]
     }
 
-    pub(crate) fn current_episode(&self) -> &'static EpisodeSpec {
+    pub(crate) fn current_episode(&self) -> &EpisodeData {
         &self.current_season().episodes[self.selected_episode]
     }
 
     pub(crate) fn next_episode_target(&self) -> Option<(usize, usize, &'static str)> {
+        let course = self.active_course();
         let cur_season = self.current_season();
         if self.selected_episode + 1 < cur_season.episodes.len() {
             Some((self.selected_season, self.selected_episode + 1, "Next Episode"))
-        } else if self.selected_season + 1 < SEASONS.len() {
+        } else if self.selected_season + 1 < course.seasons.len() {
             Some((self.selected_season + 1, 0, "Next Season"))
         } else {
             None
@@ -472,26 +683,28 @@ impl Global for AlertTheme {}
     }
 
     fn prev_episode_target(&self) -> Option<(usize, usize)> {
+        let course = self.active_course();
         if self.selected_episode > 0 {
             Some((self.selected_season, self.selected_episode - 1))
         } else if self.selected_season > 0 {
             let prev_season = self.selected_season - 1;
-            let last_ep = SEASONS[prev_season].episodes.len().saturating_sub(1);
+            let last_ep = course.seasons[prev_season].episodes.len().saturating_sub(1);
             Some((prev_season, last_ep))
         } else {
             None
         }
     }
 
-    pub(crate) fn ep_completion_pct(&self, ep: &EpisodeSpec) -> usize {
-        let total = self.ep_target_lens.get(ep.id).copied().unwrap_or(0);
+    pub(crate) fn ep_completion_pct(&self, ep: &EpisodeData) -> usize {
+        let total = self.ep_target_lens.get(&ep.id).copied().unwrap_or(0);
         if total == 0 {
             return 0;
         }
         let matched = if ep.id == self.current_episode().id {
             count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines)
-        } else if let Some(bufs) = self.saved_buffers_by_ep.get(ep.id) {
-            let parsed = parse_episode_source(ep.source);
+        } else if let Some(bufs) = self.saved_buffers_by_ep.get(&ep.id) {
+            let parsed =
+                parse_episode_source_with_glossary(&ep.source, &self.active_course().glossary);
             let targets = build_target_lines(&parsed);
             count_matched_chars(&parsed, bufs, &targets)
         } else {
@@ -507,14 +720,23 @@ impl Global for AlertTheme {}
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(season) = SEASONS.get(season_idx) else {
-            return;
-        };
-        let Some(ep) = season.episodes.get(ep_idx) else {
+        let Some((ep_id, ep_source, glossary)) = self
+            .active_course
+            .as_ref()
+            .and_then(|c| c.seasons.get(season_idx))
+            .and_then(|s| s.episodes.get(ep_idx))
+            .map(|ep| {
+                (
+                    ep.id.clone(),
+                    ep.source.clone(),
+                    self.active_course().glossary.clone(),
+                )
+            })
+        else {
             return;
         };
 
-        let prev_id = self.current_episode().id;
+        let prev_id = self.current_episode().id.clone();
         let prev_bufs = std::mem::take(&mut self.line_buffers);
         self.saved_buffers_by_ep.insert(prev_id, prev_bufs);
 
@@ -523,11 +745,11 @@ impl Global for AlertTheme {}
         self.expanded_season = Some(season_idx);
         self.selector_open = false;
 
-        self.current_lines = parse_episode_source(ep.source);
+        self.current_lines = parse_episode_source_with_glossary(&ep_source, &glossary);
         self.target_lines = build_target_lines(&self.current_lines);
         self.line_buffers = self
             .saved_buffers_by_ep
-            .get(ep.id)
+            .get(&ep_id)
             .cloned()
             .unwrap_or_else(|| build_empty_buffers(&self.current_lines, &self.target_lines));
         let (ln, col) = Self::initial_cursor(&self.current_lines, &self.line_buffers);
@@ -558,12 +780,22 @@ impl Global for AlertTheme {}
             return;
         }
 
+        let course = self.active_course();
+        let course_slug = course.slug.clone();
+        let runner_kind = course.runner_kind;
+        let runner_config = course.runner_config.clone();
+        let project_name = course.project_root_name().to_string();
+        let bin_name = runner_config
+            .bin_name
+            .clone()
+            .unwrap_or_else(|| project_name.clone());
+
         let ep = self.current_episode();
         let season_idx = self.selected_season;
         let ep_idx = self.selected_episode;
-        let ep_id = ep.id;
-        let ep_title = ep.title;
-        let ep_subtitle = ep.subtitle;
+        let ep_id = ep.id.clone();
+        let ep_title = ep.title.clone();
+        let ep_subtitle = ep.subtitle.clone();
         let is_bin = ep.source.contains("fn main()");
         let learner_source = self.assemble_learner_source();
 
@@ -574,21 +806,29 @@ impl Global for AlertTheme {}
         self.preview_open = false;
         self.compiler_error_lines.clear();
 
-        let cmd_label = if is_bin {
-            "cargo run --bin helio-os"
-        } else {
-            "cargo check --lib"
+        let cmd_label = match (runner_kind, is_bin) {
+            (RunnerKind::None, _) => format!("codestep verify {ep_id}"),
+            (_, true) => format!("cargo run --bin {bin_name}"),
+            (_, false) => "cargo check --lib".to_string(),
         };
-        self.terminal_output = format!("$ {cmd_label}\n   Checking helio-os v0.1.0...").into();
+        self.terminal_output = format!("$ {cmd_label}\n   Checking {project_name} v0.1.0...").into();
         self.pending_scroll_sync = true;
         self.scroll_terminal_to_bottom();
         window.focus(&self.focus_handle, cx);
         cx.notify();
 
         cx.spawn(async move |this, cx| {
+            let ep_title_bg = ep_title.clone();
             let result = cx
                 .background_spawn(async move {
-                    sandbox::run_real_cargo_check(&learner_source, is_bin, ep_title)
+                    sandbox::run_course_check(
+                        &course_slug,
+                        runner_kind,
+                        &runner_config,
+                        &learner_source,
+                        is_bin,
+                        &ep_title_bg,
+                    )
                 })
                 .await;
 
@@ -604,14 +844,16 @@ impl Global for AlertTheme {}
                 if result.ok && done && errors == 0 {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = result.output.into();
-                    view.preview_view.update(cx, |v, cx| {
-                        v.set_episode(season_idx, ep_idx, ep_id, ep_title, ep_subtitle, cx)
-                    });
-                    view.preview_open = true;
+                    if runner_kind == RunnerKind::RustGpui {
+                        view.preview_view.update(cx, |v, cx| {
+                            v.set_episode(season_idx, ep_idx, ep_id, ep_title, ep_subtitle, cx)
+                        });
+                        view.preview_open = true;
+                    }
                 } else if result.ok {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = format!(
-                        "{}note: cargo check passed — finish the remaining episode lines to launch the preview.\n",
+                        "{}note: check passed — finish the remaining episode lines to complete this episode.\n",
                         result.output
                     )
                     .into();
@@ -803,7 +1045,8 @@ impl Global for AlertTheme {}
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.line_buffers = build_empty_buffers(&self.current_lines, &self.target_lines);
-        self.saved_buffers_by_ep.remove(self.current_episode().id);
+        let ep_id = self.current_episode().id.clone();
+        self.saved_buffers_by_ep.remove(&ep_id);
         let (ln, col) = Self::initial_cursor(&self.current_lines, &self.line_buffers);
         self.cursor_line = ln;
         self.cursor_col = col;
@@ -823,7 +1066,10 @@ impl Global for AlertTheme {}
         for (span_idx, span) in line.spans.iter().enumerate() {
             let len = span.text.chars().count();
             if self.cursor_col >= offset && self.cursor_col < offset + len {
-                return span.doc.map(|doc| (self.cursor_line, span_idx, doc));
+                return span
+                    .doc
+                    .as_ref()
+                    .map(|doc| (self.cursor_line, span_idx, doc.clone()));
             }
             offset += len;
         }
@@ -832,7 +1078,7 @@ impl Global for AlertTheme {}
 
     fn typing_doc(&self) -> Option<ActiveDoc> {
         let (line_idx, span_idx, doc) = self.cursor_doc()?;
-        if self.muted_docs.contains(doc.title) {
+        if self.muted_docs.contains(doc.title.as_ref()) {
             return None;
         }
         Some(ActiveDoc {
@@ -844,22 +1090,22 @@ impl Global for AlertTheme {}
     }
 
     fn inspect_doc(&self) -> Option<ActiveDoc> {
-        if let Some((line_idx, span_idx, doc)) = self.pinned_doc {
+        if let Some((line_idx, span_idx, doc)) = &self.pinned_doc {
             return Some(ActiveDoc {
                 source: TriggerSource::Pinned,
-                line_idx,
-                span_idx,
-                doc,
+                line_idx: *line_idx,
+                span_idx: *span_idx,
+                doc: doc.clone(),
             });
         }
-        if let Some((line_idx, span_idx, doc)) = self.hovered_doc
-            && !self.muted_docs.contains(doc.title)
+        if let Some((line_idx, span_idx, doc)) = &self.hovered_doc
+            && !self.muted_docs.contains(doc.title.as_ref())
         {
             return Some(ActiveDoc {
                 source: TriggerSource::Hover,
-                line_idx,
-                span_idx,
-                doc,
+                line_idx: *line_idx,
+                span_idx: *span_idx,
+                doc: doc.clone(),
             });
         }
         None
@@ -1115,8 +1361,22 @@ impl Global for AlertTheme {}
             .any(|(i, &a)| target_chars.get(i) != Some(&a))
     }
 
-    fn render_preview_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_preview_overlay(
+        &self,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let ep = self.current_episode();
+        let backdrop_pad = if metrics.tier == ScreenTier::Compact {
+            px(12.0)
+        } else {
+            px(24.0)
+        };
+        let card_pad = if metrics.tier == ScreenTier::Compact {
+            px(12.0)
+        } else {
+            px(16.0)
+        };
 
         deferred(
             div()
@@ -1128,7 +1388,7 @@ impl Global for AlertTheme {}
                 .flex()
                 .items_center()
                 .justify_center()
-                .p_6()
+                .p(backdrop_pad)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
@@ -1141,9 +1401,9 @@ impl Global for AlertTheme {}
                     div()
                         .id("preview-modal-card")
                         .occlude()
-                        .w(px(920.0))
-                        .h(px(620.0))
-                        .p_4()
+                        .w(px(metrics.preview_modal_w))
+                        .h(px(metrics.preview_modal_h))
+                        .p(card_pad)
                         .rounded_xl()
                         .bg(rgb(palette::BG_WINDOW))
                         .border_1()
@@ -1164,17 +1424,23 @@ impl Global for AlertTheme {}
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
+                                .gap_2()
                                 .pb_2()
                                 .border_b_1()
                                 .border_color(rgb(palette::BORDER_SUBTLE))
+                                .flex_shrink_0()
                                 .child(
                                     div()
                                         .flex()
                                         .flex_row()
                                         .items_center()
+                                        .min_w_0()
+                                        .flex_1()
                                         .gap_2()
                                         .child(
                                             div()
+                                                .flex_shrink_0()
+                                                .whitespace_nowrap()
                                                 .px_2()
                                                 .py_0p5()
                                                 .rounded_sm()
@@ -1186,6 +1452,8 @@ impl Global for AlertTheme {}
                                         )
                                         .child(
                                             div()
+                                                .min_w_0()
+                                                .truncate()
                                                 .text_sm()
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(palette::TEXT_TYPED))
@@ -1198,6 +1466,8 @@ impl Global for AlertTheme {}
                                 .child(
                                     div()
                                         .id("preview-close-btn")
+                                        .flex_shrink_0()
+                                        .whitespace_nowrap()
                                         .px_3()
                                         .py_1()
                                         .rounded_md()
@@ -1216,19 +1486,21 @@ impl Global for AlertTheme {}
                                         .child("Close (Esc)"),
                                 ),
                         )
-                        .child(div().flex_1().min_h_0().child(self.preview_view.clone())),
+                        .child(div().flex_1().min_h_0().min_w_0().child(self.preview_view.clone())),
                 ),
         )
         .with_priority(10)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_line(
         &self,
         line_idx: usize,
         line: &LineSpec,
         is_readonly_view: bool,
-        typing_doc: Option<ActiveDoc>,
-        hover_doc: Option<ActiveDoc>,
+        typing_doc: Option<&ActiveDoc>,
+        hover_doc: Option<&ActiveDoc>,
+        metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let is_active_line = !line.is_static && !is_readonly_view && line_idx == self.cursor_line;
@@ -1335,10 +1607,10 @@ impl Global for AlertTheme {}
                 );
             }
 
-            if let Some(doc) = span.doc {
+            if let Some(doc) = &span.doc {
                 let span_id: SharedString = format!("tok-{line_idx}-{span_idx}").into();
-                let is_hovered = self.hovered_doc.is_some_and(|(h_line, h_span, _)| {
-                    h_line == line_idx && h_span == span_idx
+                let is_hovered = self.hovered_doc.as_ref().is_some_and(|(h_line, h_span, _)| {
+                    *h_line == line_idx && *h_span == span_idx
                 });
                 let hover_for_span =
                     hover_doc.filter(|a| a.line_idx == line_idx && a.span_idx == span_idx);
@@ -1347,6 +1619,8 @@ impl Global for AlertTheme {}
                         && a.span_idx == span_idx
                         && hover_for_span.is_none()
                 });
+                let hover_doc_clone = doc.clone();
+                let pin_doc_clone = doc.clone();
 
                 let token_el = div()
                     .id(span_id)
@@ -1358,13 +1632,17 @@ impl Global for AlertTheme {}
                     .when(is_hovered, |el| el.bg(rgba(palette::ACCENT_CYAN_HOVER)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
-                            if !this.muted_docs.contains(doc.title) {
-                                this.hovered_doc = Some((line_idx, span_idx, doc));
+                            if !this.muted_docs.contains(hover_doc_clone.title.as_ref()) {
+                                this.hovered_doc =
+                                    Some((line_idx, span_idx, hover_doc_clone.clone()));
                                 this.last_trigger = TriggerSource::Hover;
                             }
                         } else if this
                             .hovered_doc
-                            .is_some_and(|(h_line, h_span, _)| h_line == line_idx && h_span == span_idx)
+                            .as_ref()
+                            .is_some_and(|(h_line, h_span, _)| {
+                                *h_line == line_idx && *h_span == span_idx
+                            })
                         {
                             this.hovered_doc = None;
                         }
@@ -1374,17 +1652,17 @@ impl Global for AlertTheme {}
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.pinned_doc = Some((line_idx, span_idx, doc));
+                            this.pinned_doc = Some((line_idx, span_idx, pin_doc_clone.clone()));
                             this.last_trigger = TriggerSource::Pinned;
                             cx.notify();
                         }),
                     )
                     .children(char_elements)
                     .when_some(typing_for_span, |el, active| {
-                        el.child(self.render_tooltip(active, cx))
+                        el.child(self.render_tooltip(active, metrics, cx))
                     })
                     .when_some(hover_for_span, |el, active| {
-                        el.child(self.render_tooltip(active, cx))
+                        el.child(self.render_tooltip(active, metrics, cx))
                     });
 
                 span_elements.push(token_el.into_any_element());
@@ -1458,6 +1736,7 @@ impl Global for AlertTheme {}
 
         let line_height = (self.code_font_px * 1.85).max(20.0);
         let line_num_px = (self.code_font_px - 2.0).max(10.0);
+        let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
 
         div()
@@ -1492,7 +1771,7 @@ impl Global for AlertTheme {}
             .gap_2()
             .child(
                 div()
-                    .w(px(14.0))
+                    .w(px(err_col_w))
                     .flex_shrink_0()
                     .pt_0p5()
                     .text_size(px(line_num_px))
@@ -1502,7 +1781,7 @@ impl Global for AlertTheme {}
             )
             .child(
                 div()
-                    .w(px(26.0))
+                    .w(px(line_num_w))
                     .flex_shrink_0()
                     .pt_0p5()
                     .text_size(px(line_num_px))
@@ -1522,15 +1801,23 @@ impl Global for AlertTheme {}
             )
     }
 
-    fn render_tooltip(&self, active: ActiveDoc, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_tooltip(
+        &self,
+        active: &ActiveDoc,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let (trigger_label, trigger_color) = match active.source {
             TriggerSource::Typing => ("[TYPING]", palette::ACCENT_CYAN),
             TriggerSource::Hover => ("[HOVER]", palette::ACCENT_PURPLE),
             TriggerSource::Pinned => ("[PINNED]", palette::ACCENT_EMERALD),
         };
         let is_typing = active.source == TriggerSource::Typing;
-        let is_muted = self.muted_docs.contains(active.doc.title);
-        let title_key = active.doc.title;
+        let is_muted = self.muted_docs.contains(active.doc.title.as_ref());
+        let title_key = active.doc.title.to_string();
+        let badge_text = active.doc.badge.to_string();
+        let title_text = active.doc.title.to_string();
+        let summary_text = active.doc.summary.to_string();
         let priority = match active.source {
             TriggerSource::Typing => 1,
             TriggerSource::Hover => 3,
@@ -1563,7 +1850,8 @@ impl Global for AlertTheme {}
                                 cx.stop_propagation();
                             }),
                         )
-                        .w(px(330.0))
+                        .w(px(metrics.tooltip_w))
+                        .max_w(px(metrics.tooltip_w))
                         .p_3()
                         .rounded_lg()
                         .bg(rgba(palette::BG_POPUP))
@@ -1594,7 +1882,7 @@ impl Global for AlertTheme {}
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(active.doc.accent))
-                                                .child(active.doc.badge),
+                                                .child(badge_text),
                                         )
                                         .child(
                                             div()
@@ -1621,8 +1909,8 @@ impl Global for AlertTheme {}
                                         }))
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.muted_docs.remove(title_key) {
-                                                this.muted_docs.insert(title_key.to_string());
+                                            if !this.muted_docs.remove(&title_key) {
+                                                this.muted_docs.insert(title_key.clone());
                                             }
                                             this.persist_progress();
                                             cx.notify();
@@ -1635,13 +1923,13 @@ impl Global for AlertTheme {}
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette::TEXT_TYPED))
-                                .child(active.doc.title),
+                                .child(title_text),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(rgb(palette::TEXT_MUTED))
-                                .child(active.doc.summary),
+                                .child(summary_text),
                         ),
                 )
                 .with_priority(priority),
@@ -1649,8 +1937,41 @@ impl Global for AlertTheme {}
     }
 }
 
-impl Render for GhostProtoApp {
+impl Render for CodeStepApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let metrics = LayoutMetrics::from_viewport(window.viewport_size());
+        if (f32::from(window.rem_size()) - metrics.rem_px).abs() > 0.01 {
+            window.set_rem_size(px(metrics.rem_px));
+        }
+
+        if !self.focused_once {
+            self.focused_once = true;
+            window.focus(&self.focus_handle, cx);
+            if let Ok(slug) = std::env::var("CODESTEP_OPEN_COURSE")
+                && self.installed_courses.iter().any(|c| c.slug == slug)
+            {
+                self.open_course(&slug, window, cx);
+            }
+        }
+
+        if self.screen == AppScreen::Home || self.active_course.is_none() {
+            return self.render_home(&metrics, cx).into_any_element();
+        }
+
+        // Smart auto-collapse when opening or resizing across narrow breakpoints,
+        // without overriding manual user toggles within the same width band.
+        let prev_w = self.last_viewport_width;
+        let cur_w = metrics.vp_w;
+        if (prev_w == 0.0 || prev_w >= LORE_AUTOCOLLAPSE_WIDTH) && cur_w < LORE_AUTOCOLLAPSE_WIDTH {
+            self.lore_open = false;
+        }
+        if (prev_w == 0.0 || prev_w >= PROJECT_AUTOCOLLAPSE_WIDTH)
+            && cur_w < PROJECT_AUTOCOLLAPSE_WIDTH
+        {
+            self.sidebar_open = false;
+        }
+        self.last_viewport_width = cur_w;
+
         if !self.focused_once {
             self.focused_once = true;
             window.focus(&self.focus_handle, cx);
@@ -1664,14 +1985,22 @@ impl Render for GhostProtoApp {
             });
         }
 
-        let ep = self.current_episode();
+        let project_root = self.active_course().project_root_name().to_string();
+        let ep_number = self.current_episode().number.clone();
+        let ep_active_file = self.current_episode().active_file.clone();
         let (_typed_len, _total, errors, _accuracy, done) = self.stats();
         let is_readonly = self.viewing_file.is_some();
-        let displayed_file = self.viewing_file.unwrap_or(ep.active_file);
+        let displayed_file = self
+            .viewing_file
+            .clone()
+            .unwrap_or_else(|| ep_active_file.clone());
         let typing_doc = if is_readonly { None } else { self.typing_doc() };
         let inspect_doc = self.inspect_doc();
 
-        let readonly_lines = self.viewing_file.map(|p| self.readonly_file_lines(p));
+        let readonly_lines = self
+            .viewing_file
+            .as_deref()
+            .map(|p| self.readonly_file_lines(p));
         let rendered_lines: &[LineSpec] = readonly_lines
             .as_deref()
             .unwrap_or(self.current_lines.as_slice());
@@ -1682,11 +2011,14 @@ impl Render for GhostProtoApp {
                 line_idx,
                 line,
                 is_readonly,
-                typing_doc,
-                inspect_doc,
+                typing_doc.as_ref(),
+                inspect_doc.as_ref(),
+                &metrics,
                 cx,
             ));
         }
+
+        let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
 
         div()
             .id("ghost-proto-root")
@@ -1712,22 +2044,24 @@ impl Render for GhostProtoApp {
             .flex()
             .flex_col()
             .size_full()
-            .p_6()
-            .gap_4()
+            .p(px(metrics.root_pad))
+            .gap(px(metrics.root_gap))
             .bg(rgb(palette::BG_WINDOW))
             .text_color(rgb(palette::TEXT_TYPED))
-            .child(self.render_topbar(cx))
+            .child(self.render_topbar(&metrics, cx))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .gap_3()
+                    .min_w_0()
+                    .gap(px(metrics.panel_gap))
                     .child(
                         div()
                             .id("left-dock-rail")
                             .h_full()
+                            .flex_shrink_0()
                             .flex()
                             .flex_col()
                             .items_center()
@@ -1735,7 +2069,7 @@ impl Render for GhostProtoApp {
                             .child(
                                 div()
                                     .id("sidebar-dock-tab")
-                                    .w(px(30.0))
+                                    .w(px(metrics.dock_tab_w))
                                     .py_3()
                                     .rounded_lg()
                                     .bg(rgb(if self.sidebar_open {
@@ -1754,8 +2088,11 @@ impl Render for GhostProtoApp {
                                     .flex_col()
                                     .items_center()
                                     .gap_1p5()
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.sidebar_open = !this.sidebar_open;
+                                        if this.sidebar_open && narrow_exclusive {
+                                            this.lore_open = false;
+                                        }
                                         this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
@@ -1790,14 +2127,17 @@ impl Render for GhostProtoApp {
                                     ),
                             ),
                     )
-                    .when(self.sidebar_open, |el| el.child(self.render_sidebar(cx)))
+                    .when(self.sidebar_open, |el| {
+                        el.child(self.render_sidebar(&metrics, cx))
+                    })
                     .child(
                         div()
                             .id("code-card")
                             .flex_1()
                             .h_full()
                             .min_h_0()
-                            .p_5()
+                            .min_w_0()
+                            .p(px(metrics.code_card_pad))
                             .rounded_xl()
                             .bg(rgb(palette::BG_CARD))
                             .border_1()
@@ -1815,14 +2155,20 @@ impl Render for GhostProtoApp {
                                     .flex_row()
                                     .items_center()
                                     .justify_between()
+                                    .gap_2()
+                                    .flex_shrink_0()
                                     .child(
                                         div()
                                             .flex()
                                             .flex_row()
                                             .items_center()
+                                            .min_w_0()
+                                            .flex_1()
                                             .gap_2()
                                             .child(
                                                 div()
+                                                    .min_w_0()
+                                                    .truncate()
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(if is_readonly {
@@ -1830,13 +2176,15 @@ impl Render for GhostProtoApp {
                                                     } else {
                                                         palette::ACCENT_CYAN
                                                     }))
-                                                    .child(format!("helio-os/{displayed_file}")),
+                                                    .child(format!("{project_root}/{displayed_file}")),
                                             )
                                             .when(is_readonly, |row| {
-                                                let active = ep.active_file;
+                                                let active = ep_active_file.clone();
                                                 row.child(
                                                     div()
                                                         .id("back-to-active-file-btn")
+                                                        .flex_shrink_0()
+                                                        .whitespace_nowrap()
                                                         .px_2()
                                                         .py_0p5()
                                                         .rounded_sm()
@@ -1849,11 +2197,11 @@ impl Render for GhostProtoApp {
                                                         .on_click(cx.listener(
                                                             move |this, _, window, cx| {
                                                                 this.open_project_file(
-                                                                    active, window, cx,
+                                                                    &active, window, cx,
                                                                 );
                                                             },
                                                         ))
-                                                        .child(format!("← Back to {active}")),
+                                                        .child(format!("← Back to {ep_active_file}")),
                                                 )
                                             }),
                                     )
@@ -1862,6 +2210,7 @@ impl Render for GhostProtoApp {
                                             .flex()
                                             .flex_row()
                                             .items_center()
+                                            .flex_shrink_0()
                                             .gap_2()
                                             .child(
                                                 div()
@@ -1981,8 +2330,11 @@ impl Render for GhostProtoApp {
                                         .border_color(rgb(palette::BORDER_SUBTLE))
                                         .flex()
                                         .flex_row()
+                                        .flex_wrap()
                                         .items_center()
                                         .justify_between()
+                                        .gap_2()
+                                        .flex_shrink_0()
                                         .child(
                                             div()
                                                 .text_xs()
@@ -1990,7 +2342,7 @@ impl Render for GhostProtoApp {
                                                 .text_color(rgb(palette::ACCENT_EMERALD))
                                                 .child(format!(
                                                     "Episode {} complete · 100% accuracy",
-                                                    ep.number
+                                                    ep_number
                                                 )),
                                         )
                                         .child(
@@ -2011,6 +2363,7 @@ impl Render for GhostProtoApp {
                                                         .text_xs()
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_color(rgb(palette::ACCENT_EMERALD))
+                                                        .whitespace_nowrap()
                                                         .cursor_pointer()
                                                         .flex()
                                                         .flex_row()
@@ -2044,6 +2397,7 @@ impl Render for GhostProtoApp {
                                                                 .text_color(rgb(
                                                                     palette::ACCENT_CYAN,
                                                                 ))
+                                                                .whitespace_nowrap()
                                                                 .cursor_pointer()
                                                                 .flex()
                                                                 .flex_row()
@@ -2069,12 +2423,13 @@ impl Render for GhostProtoApp {
                             }),
                     )
                     .when(self.lore_open, |el| {
-                        el.child(self.render_lore_sidebar(ep))
+                        el.child(self.render_lore_sidebar(self.current_episode(), &metrics))
                     })
                     .child(
                         div()
                             .id("right-dock-rail")
                             .h_full()
+                            .flex_shrink_0()
                             .flex()
                             .flex_col()
                             .items_center()
@@ -2082,7 +2437,7 @@ impl Render for GhostProtoApp {
                             .child(
                                 div()
                                     .id("lore-dock-tab")
-                                    .w(px(30.0))
+                                    .w(px(metrics.dock_tab_w))
                                     .py_3()
                                     .rounded_lg()
                                     .bg(rgb(if self.lore_open {
@@ -2101,8 +2456,11 @@ impl Render for GhostProtoApp {
                                     .flex_col()
                                     .items_center()
                                     .gap_1p5()
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.lore_open = !this.lore_open;
+                                        if this.lore_open && narrow_exclusive {
+                                            this.sidebar_open = false;
+                                        }
                                         this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
@@ -2135,54 +2493,94 @@ impl Render for GhostProtoApp {
                     ),
             )
             .when(self.terminal_open, |el| {
-                el.child(self.render_terminal_drawer(cx))
+                el.child(self.render_terminal_drawer(&metrics, cx))
             })
             .child(
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap_x_3()
+                    .gap_y_1()
+                    .flex_shrink_0()
                     .text_xs()
                     .text_color(rgb(palette::TEXT_FOOTER))
                     .child(
                         div()
                             .flex()
                             .flex_row()
+                            .flex_wrap()
                             .items_center()
-                            .gap_3()
+                            .gap_x_3()
+                            .gap_y_1()
                             .child(shortcut_hint(&["⌃", ","], "Prev"))
                             .child(shortcut_hint(&["⌃", "."], "Next"))
                             .child(shortcut_hint(&["⌃", "↵"], "Run"))
                             .child(shortcut_hint(&["⌃", "~"], "Terminal"))
-                            .child(shortcut_hint(&["⇥"], "Skip literal")),
+                            .when(!metrics.compact_footer, |row| {
+                                row.child(shortcut_hint(&["⇥"], "Skip literal"))
+                            }),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_row()
+                            .flex_wrap()
                             .items_center()
-                            .gap_3()
-                            .child(shortcut_hint(&["⌃", "W"], "Word"))
+                            .gap_x_3()
+                            .gap_y_1()
+                            .when(!metrics.compact_footer, |row| {
+                                row.child(shortcut_hint(&["⌃", "W"], "Word"))
+                            })
                             .child(shortcut_hint(&["⌃", "+/-"], "Zoom"))
                             .child(shortcut_hint(&["⎋"], "Reset")),
                     ),
             )
             .when(self.preview_open, |el| {
-                el.child(self.render_preview_overlay(cx))
+                el.child(self.render_preview_overlay(&metrics, cx))
             })
+            .into_any_element()
     }
 }
 
 fn main() {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--download")
+        && let Some(slug) = args.next()
+    {
+        match download_course(&slug) {
+            Ok(course) => {
+                println!(
+                    "Downloaded '{}' ({} seasons, {} episodes)",
+                    course.title,
+                    course.seasons.len(),
+                    course.total_episodes()
+                );
+                return;
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     application().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1360.0), px(720.0)), cx);
+        let bounds = initial_window_bounds(cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(MIN_WINDOW_SIZE),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("CodeStep".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("codestep".into()),
                 ..Default::default()
             },
-            |_, cx| cx.new(GhostProtoApp::new),
+            |_, cx| cx.new(CodeStepApp::new),
         )
         .unwrap();
         cx.activate(true);

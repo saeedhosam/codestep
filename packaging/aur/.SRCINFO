@@ -1,0 +1,21 @@
+pkgbase = codestep-bin
+	pkgdesc = Interactive step-by-step coding courses built with Rust and GPUI
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/saeedhosam/codestep
+	arch = x86_64
+	license = MIT
+	depends = fontconfig
+	depends = libxkbcommon
+	depends = libxkbcommon-x11
+	depends = vulkan-icd-loader
+	depends = wayland
+	depends = xcb-util-keysyms
+	optdepends = rust: compile and run Rust/GPUI course episodes locally
+	optdepends = ttf-jetbrains-mono-nerd: recommended monospace font for the editor
+	provides = codestep
+	conflicts = codestep
+	source = codestep-v0.1.0-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-v0.1.0-x86_64-linux.tar.gz
+	sha256sums = SKIP
+
+pkgname = codestep-bin

@@ -6,6 +6,10 @@
 //! automatic syntax highlighting, [`TokenDoc`] tooltips, and `auto_skip`
 //! masks for string literals and hex colors.
 
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 pub mod palette {
     pub const BG_WINDOW: u32 = 0x0b0e14;
     pub const BG_CARD: u32 = 0x0f131b;
@@ -36,11 +40,11 @@ pub mod palette {
 }
 
 /// Interactive documentation card attached to a syntax token.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenDoc {
-    pub badge: &'static str,
-    pub title: &'static str,
-    pub summary: &'static str,
+    pub badge: Cow<'static, str>,
+    pub title: Cow<'static, str>,
+    pub summary: Cow<'static, str>,
     pub accent: u32,
 }
 
@@ -62,17 +66,17 @@ pub struct LineSpec {
 
 /// Auto-skipped documentation for string literals (`"..."`).
 pub const DOC_STR_LITERAL: TokenDoc = TokenDoc {
-    badge: "STRING",
-    title: "String Literal",
-    summary: "Display text literal—auto-skipped so you can focus on Rust & GPUI structure.",
+    badge: Cow::Borrowed("STRING"),
+    title: Cow::Borrowed("String Literal"),
+    summary: Cow::Borrowed("Display text literal—auto-skipped so you can focus on code structure."),
     accent: palette::ACCENT_EMERALD,
 };
 
 /// Auto-skipped documentation for 24-bit/32-bit hex color literals (`0x...`).
 pub const DOC_HEX_SKIP: TokenDoc = TokenDoc {
-    badge: "COLOR",
-    title: "Hex Color Literal",
-    summary: "A hex color literal (RRGGBB or RRGGBBAA)—auto-skipped so you stay in flow.",
+    badge: Cow::Borrowed("COLOR"),
+    title: Cow::Borrowed("Hex Color Literal"),
+    summary: Cow::Borrowed("A hex color literal (RRGGBB or RRGGBBAA)—auto-skipped so you stay in flow."),
     accent: palette::ACCENT_AMBER,
 };
 
@@ -83,9 +87,9 @@ const fn doc(
     accent: u32,
 ) -> TokenDoc {
     TokenDoc {
-        badge,
-        title,
-        summary,
+        badge: Cow::Borrowed(badge),
+        title: Cow::Borrowed(title),
+        summary: Cow::Borrowed(summary),
         accent,
     }
 }
@@ -1369,19 +1373,33 @@ fn is_ident_cont(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// Parses an annotated Rust episode source string into [`LineSpec`]s.
-///
-/// - Lines whose trimmed prefix is `/// @static` become `is_static: true`
-///   (stripping `/// @static` and an optional single separator space).
-/// - An empty `/// @static` line becomes a spacer (`spans: vec![]`, `is_static: true`).
-/// - String literals (`"..."`) and hex literals (`0x...`) are marked `auto_skip: true`.
-/// - Keywords, types, attributes (`#[...]`), macros (`actions!`), `.method`s, and
-///   `cx.method` / `window.method` pairs are enriched via [`lookup_doc`].
-pub fn parse_episode_source(source: &str) -> Vec<LineSpec> {
-    source.lines().map(parse_line).collect()
+pub fn lookup_doc_with_extra(
+    token: &str,
+    extra: &HashMap<String, TokenDoc>,
+) -> Option<(u32, TokenDoc)> {
+    if let Some(d) = extra.get(token) {
+        return Some((d.accent, d.clone()));
+    }
+    lookup_doc(token)
 }
 
-fn parse_line(raw_line: &str) -> LineSpec {
+/// Parses an annotated source string into [`LineSpec`]s using built-in docs.
+#[cfg(test)]
+pub fn parse_episode_source(source: &str) -> Vec<LineSpec> {
+    let empty = HashMap::new();
+    parse_episode_source_with_glossary(source, &empty)
+}
+
+/// Parses an annotated source string into [`LineSpec`]s, merging course-specific glossary docs
+/// over the built-in Rust/GPUI glossary.
+pub fn parse_episode_source_with_glossary(
+    source: &str,
+    extra: &HashMap<String, TokenDoc>,
+) -> Vec<LineSpec> {
+    source.lines().map(|l| parse_line(l, extra)).collect()
+}
+
+fn parse_line(raw_line: &str, extra: &HashMap<String, TokenDoc>) -> LineSpec {
     let trimmed = raw_line.trim_start();
     let (is_static, code) = if let Some(rest) = trimmed.strip_prefix("/// @static") {
         let stripped = rest.strip_prefix(' ').unwrap_or(rest);
@@ -1398,12 +1416,12 @@ fn parse_line(raw_line: &str) -> LineSpec {
     }
 
     LineSpec {
-        spans: tokenize_rust_line(code),
+        spans: tokenize_rust_line(code, extra),
         is_static,
     }
 }
 
-fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
+fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<TokenSpan> {
     let bytes = line.as_bytes();
     let len = bytes.len();
     let mut i = 0;
@@ -1467,7 +1485,7 @@ fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
                 i += 1;
             }
             let text = line[start..i].to_string();
-            if let Some((accent, doc)) = lookup_doc(&text) {
+            if let Some((accent, doc)) = lookup_doc_with_extra(&text, extra) {
                 spans.push(doc_span(text, accent, doc));
             } else {
                 spans.push(plain_span(text));
@@ -1520,12 +1538,12 @@ fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
                 i += 1;
             }
             let dot_ident = &line[start..i];
-            if let Some((accent, doc)) = lookup_doc(dot_ident) {
+            if let Some((accent, doc)) = lookup_doc_with_extra(dot_ident, extra) {
                 spans.push(doc_span(dot_ident.to_string(), accent, doc));
             } else {
                 spans.push(plain_span(".".to_string()));
                 let ident = &dot_ident[1..];
-                if let Some((accent, doc)) = lookup_doc(ident) {
+                if let Some((accent, doc)) = lookup_doc_with_extra(ident, extra) {
                     spans.push(doc_span(ident.to_string(), accent, doc));
                 } else {
                     spans.push(plain_span(ident.to_string()));
@@ -1549,7 +1567,7 @@ fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
                     j += 1;
                 }
                 let compound = &line[start..j];
-                if let Some((accent, doc)) = lookup_doc(compound) {
+                if let Some((accent, doc)) = lookup_doc_with_extra(compound, extra) {
                     spans.push(doc_span(compound.to_string(), accent, doc));
                     i = j;
                     continue;
@@ -1560,7 +1578,7 @@ fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
             if ident == "prelude" && line[i..].starts_with("::*") {
                 let end = i + 3;
                 let compound = &line[start..end];
-                if let Some((accent, doc)) = lookup_doc(compound) {
+                if let Some((accent, doc)) = lookup_doc_with_extra(compound, extra) {
                     spans.push(doc_span(compound.to_string(), accent, doc));
                     i = end;
                     continue;
@@ -1570,14 +1588,14 @@ fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
             // Check macro `ident!` (e.g. `actions!`)
             if i < len && bytes[i] == b'!' {
                 let macro_tok = &line[start..=i];
-                if let Some((accent, doc)) = lookup_doc(macro_tok) {
+                if let Some((accent, doc)) = lookup_doc_with_extra(macro_tok, extra) {
                     spans.push(doc_span(macro_tok.to_string(), accent, doc));
                     i += 1;
                     continue;
                 }
             }
 
-            if let Some((accent, doc)) = lookup_doc(ident) {
+            if let Some((accent, doc)) = lookup_doc_with_extra(ident, extra) {
                 spans.push(doc_span(ident.to_string(), accent, doc));
             } else {
                 spans.push(plain_span(ident.to_string()));

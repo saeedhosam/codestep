@@ -1,1 +1,8 @@
 /target
+.env
+.env.*
+supabase/.temp/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

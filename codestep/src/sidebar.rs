@@ -1,32 +1,39 @@
-use crate::GhostProtoApp;
-use crate::curriculum::EpisodeSpec;
+use crate::CodeStepApp;
+use crate::curriculum::EpisodeData;
 use crate::glossary::palette;
+use crate::layout::{LayoutMetrics, ScreenTier};
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 
-impl GhostProtoApp {
-    pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+impl CodeStepApp {
+    pub(crate) fn render_sidebar(
+        &self,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let course = self.active_course();
+        let project_root = course.project_root_name().to_string();
         let ep = self.current_episode();
-        let viewed_file = self.viewing_file.unwrap_or(ep.active_file);
-        let root_open = !self.collapsed_dirs.contains("helio-os");
+        let viewed_file = self.viewing_file.as_deref().unwrap_or(&ep.active_file);
+        let root_open = !self.collapsed_dirs.contains(&project_root);
         let src_open = !self.collapsed_dirs.contains("src");
         let tests_open = !self.collapsed_dirs.contains("tests");
 
-        let src_files: Vec<&'static str> = ep
+        let src_files: Vec<&str> = ep
             .project_files
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|f| f.starts_with("src/"))
             .collect();
-        let test_files: Vec<&'static str> = ep
+        let test_files: Vec<&str> = ep
             .project_files
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|f| f.starts_with("tests/"))
             .collect();
-        let root_files: Vec<&'static str> = ep
+        let root_files: Vec<&str> = ep
             .project_files
             .iter()
-            .copied()
+            .map(String::as_str)
             .filter(|f| !f.contains('/'))
             .collect();
 
@@ -34,7 +41,8 @@ impl GhostProtoApp {
 
         div()
             .id("project-sidebar")
-            .w(px(244.0))
+            .w(px(metrics.project_sidebar_w))
+            .flex_shrink_0()
             .h_full()
             .p_3()
             .rounded_xl()
@@ -74,7 +82,13 @@ impl GhostProtoApp {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(self.render_tree_dir_row("helio-os", "helio-os", root_open, true, cx))
+                    .child(self.render_tree_dir_row(
+                        &project_root,
+                        &project_root,
+                        root_open,
+                        true,
+                        cx,
+                    ))
                     .when(root_open, |el| {
                         el.child(
                             div()
@@ -161,13 +175,15 @@ impl GhostProtoApp {
 
     fn render_tree_dir_row(
         &self,
-        dir_key: &'static str,
-        label: &'static str,
+        dir_key: &str,
+        label: &str,
         is_open: bool,
         is_root: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let id: SharedString = format!("tree-dir-{dir_key}").into();
+        let dir_key_owned = dir_key.to_string();
+        let label_owned = label.to_string();
         let chevron = if is_open { "▾" } else { "▸" };
         let folder_icon = if is_open { "\u{f07c}" } else { "\u{f07b}" };
 
@@ -179,8 +195,8 @@ impl GhostProtoApp {
             .cursor_pointer()
             .hover(|s| s.bg(rgba(0xffffff0a)))
             .on_click(cx.listener(move |this, _, window, cx| {
-                if !this.collapsed_dirs.remove(dir_key) {
-                    this.collapsed_dirs.insert(dir_key);
+                if !this.collapsed_dirs.remove(&dir_key_owned) {
+                    this.collapsed_dirs.insert(dir_key_owned.clone());
                 }
                 window.focus(&this.focus_handle, cx);
                 cx.notify();
@@ -214,6 +230,9 @@ impl GhostProtoApp {
             )
             .child(
                 div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
                     .text_xs()
                     .font_weight(if is_root {
                         FontWeight::SEMIBOLD
@@ -225,20 +244,22 @@ impl GhostProtoApp {
                     } else {
                         palette::TEXT_MUTED
                     }))
-                    .child(label),
+                    .child(label_owned),
             )
             .into_any_element()
     }
 
     fn render_tree_file_row(
         &self,
-        full_path: &'static str,
-        label: &'static str,
+        full_path: &str,
+        label: &str,
         is_viewed: bool,
         is_active_lesson: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let row_id: SharedString = format!("tree-file-{full_path}").into();
+        let full_path_owned = full_path.to_string();
+        let label_owned = label.to_string();
         let (icon_glyph, icon_color) = if label.ends_with(".rs") {
             ("\u{e7a8}", 0xf97316u32)
         } else if label.ends_with(".toml") {
@@ -276,7 +297,7 @@ impl GhostProtoApp {
                 }
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_project_file(full_path, window, cx);
+                this.open_project_file(&full_path_owned, window, cx);
             }))
             .flex()
             .flex_row()
@@ -288,6 +309,8 @@ impl GhostProtoApp {
                     .flex()
                     .flex_row()
                     .items_center()
+                    .min_w_0()
+                    .flex_1()
                     .gap_2()
                     .child(
                         div()
@@ -301,6 +324,9 @@ impl GhostProtoApp {
                     )
                     .child(
                         div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
                             .text_xs()
                             .font_weight(if is_viewed {
                                 FontWeight::SEMIBOLD
@@ -312,7 +338,7 @@ impl GhostProtoApp {
                             } else {
                                 palette::TEXT_MUTED
                             }))
-                            .child(label),
+                            .child(label_owned),
                     ),
             )
             .when(is_active_lesson, |el| {
@@ -320,6 +346,7 @@ impl GhostProtoApp {
                     div()
                         .w(px(6.0))
                         .h(px(6.0))
+                        .flex_shrink_0()
                         .rounded_full()
                         .bg(rgb(palette::ACCENT_CYAN)),
                 )
@@ -327,12 +354,22 @@ impl GhostProtoApp {
             .into_any_element()
     }
 
-    pub(crate) fn render_lore_sidebar(&self, ep: &'static EpisodeSpec) -> impl IntoElement {
+    pub(crate) fn render_lore_sidebar(
+        &self,
+        ep: &EpisodeData,
+        metrics: &LayoutMetrics,
+    ) -> impl IntoElement {
+        let lore_pad = if metrics.tier == ScreenTier::Compact {
+            px(12.0)
+        } else {
+            px(16.0)
+        };
         div()
             .id("lore-sidebar")
-            .w(px(280.0))
+            .w(px(metrics.lore_sidebar_w))
+            .flex_shrink_0()
             .h_full()
-            .p_4()
+            .p(lore_pad)
             .rounded_xl()
             .bg(rgb(palette::BG_CARD))
             .border_1()

@@ -1,0 +1,31 @@
+# Maintainer: Saeed Hosam <saeed@codestep.dev>
+pkgname=codestep-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Interactive step-by-step coding courses built with Rust and GPUI"
+arch=('x86_64')
+url="https://github.com/saeedhosam/codestep"
+license=('MIT')
+depends=(
+    'fontconfig'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'vulkan-icd-loader'
+    'wayland'
+    'xcb-util-keysyms'
+)
+optdepends=(
+    'rust: compile and run Rust/GPUI course episodes locally'
+    'ttf-jetbrains-mono-nerd: recommended monospace font for the editor'
+)
+provides=('codestep')
+conflicts=('codestep')
+source=("codestep-v${pkgver}-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v${pkgver}/codestep-v${pkgver}-x86_64-linux.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    cd "${srcdir}/codestep-v${pkgver}-x86_64-linux"
+    install -Dm755 codestep "${pkgdir}/usr/bin/codestep"
+    install -Dm644 codestep.desktop "${pkgdir}/usr/share/applications/codestep.desktop"
+    install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

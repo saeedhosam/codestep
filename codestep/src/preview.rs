@@ -110,9 +110,9 @@ impl Default for PreviewView {
 pub struct PreviewView {
     season_idx: usize,
     ep_idx: usize,
-    ep_id: &'static str,
-    ep_title: &'static str,
-    ep_subtitle: &'static str,
+    ep_id: String,
+    ep_title: String,
+    ep_subtitle: String,
     systems: Vec<Subsystem>,
     selected_idx: usize,
     theme: AlertTheme,
@@ -142,9 +142,9 @@ impl PreviewView {
         Self {
             season_idx: 0,
             ep_idx: 0,
-            ep_id: "s1e01",
-            ep_title: "Cold Boot Shell",
-            ep_subtitle: "fn main(), open_window, Render, & Subsystem Card",
+            ep_id: "s1e01".to_string(),
+            ep_title: "Cold Boot Shell".to_string(),
+            ep_subtitle: "fn main(), open_window, Render, & Subsystem Card".to_string(),
             systems: default_subsystems(),
             selected_idx: 0,
             theme: AlertTheme::Nominal,
@@ -173,9 +173,9 @@ impl PreviewView {
         &mut self,
         season_idx: usize,
         ep_idx: usize,
-        ep_id: &'static str,
-        ep_title: &'static str,
-        ep_subtitle: &'static str,
+        ep_id: String,
+        ep_title: String,
+        ep_subtitle: String,
         cx: &mut Context<Self>,
     ) {
         self.season_idx = season_idx;
@@ -265,6 +265,7 @@ impl PreviewView {
         div()
             .flex()
             .flex_col()
+            .flex_shrink_0()
             .gap_2()
             .pb_3()
             .border_b_1()
@@ -272,9 +273,10 @@ impl PreviewView {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap_3()
+                    .gap_2()
                     .child(
                         div()
                             .flex()
@@ -402,6 +404,7 @@ impl PreviewView {
                 el.child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
                         .gap_2()
@@ -753,7 +756,7 @@ impl PreviewView {
         .border_color(rgba((accent << 8) | 0x33))
     }
 
-    fn render_split_inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_split_inspector(&self, list_w: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let accent = self.theme.accent();
         let card_bg = self.theme.card_tint();
         let spec = &self.systems[self.selected_idx];
@@ -762,9 +765,11 @@ impl PreviewView {
             .flex()
             .gap_3()
             .flex_1()
+            .min_w_0()
             .child(
                 div()
-                    .w(px(190.0))
+                    .w(px(list_w))
+                    .flex_shrink_0()
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -819,6 +824,7 @@ impl PreviewView {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .p_3()
                     .rounded_md()
                     .bg(rgb(card_bg))
@@ -891,6 +897,7 @@ impl PreviewView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap_3()
                             .text_xs()
                             .text_color(rgb(0x94A3B8))
@@ -925,6 +932,7 @@ impl PreviewView {
             1 => div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
@@ -1009,6 +1017,7 @@ impl PreviewView {
             2 => div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
@@ -1067,6 +1076,7 @@ impl PreviewView {
             3 => div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
@@ -1143,6 +1153,7 @@ impl PreviewView {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(
@@ -1199,6 +1210,7 @@ impl PreviewView {
             5 => div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
@@ -1255,6 +1267,7 @@ impl PreviewView {
             _ => div()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
@@ -1301,11 +1314,13 @@ impl PreviewView {
             .border_color(rgba((accent << 8) | 0x44))
             .flex()
             .flex_col()
+            .flex_shrink_0()
             .gap_2()
             .child(
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -1320,7 +1335,7 @@ impl PreviewView {
                         div()
                             .text_xs()
                             .text_color(rgb(0xCBD5E1))
-                            .child(self.ep_subtitle),
+                            .child(self.ep_subtitle.clone()),
                     ),
             )
             .child(controls)
@@ -1459,6 +1474,8 @@ impl Render for PreviewView {
         };
         let split_mode = stage >= 5;
         let visible_count = if stage < 3 { 1 } else { self.systems.len() };
+        let vp_w = f32::from(window.viewport_size().width);
+        let split_list_w = (vp_w * 0.16).clamp(150.0, 220.0);
 
         div()
             .relative()
@@ -1474,6 +1491,7 @@ impl Render for PreviewView {
             .when(stage == 0 || stage == 1, |el| {
                 el.child(
                     div()
+                        .flex_shrink_0()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(0xF1F5F9))
@@ -1482,14 +1500,26 @@ impl Render for PreviewView {
             })
             .when(stage >= 2, |el| el.child(self.render_header(cx)))
             .when(stage >= 7, |el| el.child(self.render_season_module(cx)))
-            .when(!split_mode, |el| {
-                let mut cards = Vec::with_capacity(visible_count);
-                for idx in 0..visible_count {
-                    cards.push(self.render_specimen_card(idx, &self.systems[idx], cx));
-                }
-                el.child(div().flex().flex_col().gap_2().children(cards))
-            })
-            .when(split_mode, |el| el.child(self.render_split_inspector(cx)))
+            .child(
+                div()
+                    .id("preview-body-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .when(!split_mode, |el| {
+                        let mut cards = Vec::with_capacity(visible_count);
+                        for idx in 0..visible_count {
+                            cards.push(self.render_specimen_card(idx, &self.systems[idx], cx));
+                        }
+                        el.child(div().flex().flex_col().gap_2().children(cards))
+                    })
+                    .when(split_mode, |el| {
+                        el.child(self.render_split_inspector(split_list_w, cx))
+                    }),
+            )
             .when(stage >= 7 && self.quick_note_open, |el| {
                 el.child(self.render_quick_note_overlay(cx))
             })

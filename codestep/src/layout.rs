@@ -1,0 +1,218 @@
+use gpui::{App, Bounds, Pixels, Size, px, size};
+
+/// Minimum window dimensions that keep the editor, topbar, and overlays usable.
+pub const MIN_WINDOW_SIZE: Size<Pixels> = size(px(760.0), px(520.0));
+
+/// Width below which the right Lore sidebar automatically collapses on resize.
+pub const LORE_AUTOCOLLAPSE_WIDTH: f32 = 1120.0;
+/// Width below which opening one sidebar automatically closes the other.
+pub const SINGLE_SIDEBAR_WIDTH: f32 = 960.0;
+/// Width below which the left Project sidebar automatically collapses on resize.
+pub const PROJECT_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenTier {
+    Compact,
+    Standard,
+    Large,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct LayoutMetrics {
+    pub vp_w: f32,
+    pub tier: ScreenTier,
+    pub rem_px: f32,
+    pub root_pad: f32,
+    pub root_gap: f32,
+    pub panel_gap: f32,
+    pub code_card_pad: f32,
+    pub dock_tab_w: f32,
+    pub project_sidebar_w: f32,
+    pub lore_sidebar_w: f32,
+    pub terminal_h: f32,
+    pub selector_w: f32,
+    pub selector_max_h: f32,
+    pub tooltip_w: f32,
+    pub preview_modal_w: f32,
+    pub preview_modal_h: f32,
+    pub show_topbar_subtitle: bool,
+    pub compact_footer: bool,
+}
+
+impl LayoutMetrics {
+    pub fn from_viewport(viewport: Size<Pixels>) -> Self {
+        let vp_w = f32::from(viewport.width).max(320.0);
+        let vp_h = f32::from(viewport.height).max(240.0);
+
+        let tier = if vp_w < 1080.0 || vp_h < 660.0 {
+            ScreenTier::Compact
+        } else if vp_w >= 1640.0 && vp_h >= 920.0 {
+            ScreenTier::Large
+        } else {
+            ScreenTier::Standard
+        };
+
+        let (rem_px, root_pad, root_gap, panel_gap, code_card_pad, dock_tab_w) = match tier {
+            ScreenTier::Compact => (14.5, 12.0, 10.0, 8.0, 12.0, 26.0),
+            ScreenTier::Standard => (16.0, 18.0, 12.0, 12.0, 16.0, 30.0),
+            ScreenTier::Large => (17.0, 24.0, 16.0, 14.0, 20.0, 30.0),
+        };
+
+        let project_sidebar_w = (vp_w * 0.165).clamp(184.0, 268.0);
+        let lore_sidebar_w = (vp_w * 0.215).clamp(220.0, 340.0);
+        let terminal_h = (vp_h * 0.27).clamp(140.0, 300.0);
+
+        let max_selector_w = (vp_w - 48.0).max(220.0);
+        let selector_w = max_selector_w.min(400.0);
+        let max_selector_h = (vp_h - 110.0).max(180.0);
+        let selector_max_h = max_selector_h.min(520.0);
+
+        let tooltip_w = (vp_w * 0.34).clamp(240.0, 360.0).min((vp_w - 48.0).max(200.0));
+
+        let modal_max_w = (vp_w - 24.0).max(320.0);
+        let preview_modal_w = (vp_w - 48.0).clamp(480.0, 1080.0).min(modal_max_w);
+        let modal_max_h = (vp_h - 24.0).max(280.0);
+        let preview_modal_h = (vp_h - 48.0).clamp(360.0, 760.0).min(modal_max_h);
+
+        Self {
+            vp_w,
+            tier,
+            rem_px,
+            root_pad,
+            root_gap,
+            panel_gap,
+            code_card_pad,
+            dock_tab_w,
+            project_sidebar_w,
+            lore_sidebar_w,
+            terminal_h,
+            selector_w,
+            selector_max_h,
+            tooltip_w,
+            preview_modal_w,
+            preview_modal_h,
+            show_topbar_subtitle: vp_w >= 1120.0,
+            compact_footer: vp_w < 920.0,
+        }
+    }
+}
+
+/// Computes `(err_col_w, line_num_w, total_gutter_w)` scaled proportionally to the editor font size.
+pub fn editor_gutter_metrics(code_font_px: f32) -> (f32, f32, f32) {
+    let line_num_px = (code_font_px - 2.0).max(10.0);
+    let err_col_w = (line_num_px * 1.15).max(14.0);
+    let line_num_w = (line_num_px * 2.1).max(26.0);
+    // Accounts for row padding + two gaps (8px each) between error icon, line number, and code text.
+    let total_gutter_w = err_col_w + line_num_w + 24.0;
+    (err_col_w, line_num_w, total_gutter_w)
+}
+
+/// Computes a balanced initial window size for the given display's visible area.
+pub fn compute_initial_window_size(visible: Option<Size<Pixels>>) -> Size<Pixels> {
+    let Some(vis) = visible else {
+        return size(px(1280.0), px(780.0));
+    };
+    let vis_w = f32::from(vis.width);
+    let vis_h = f32::from(vis.height);
+
+    let max_w = (vis_w - 32.0).max(f32::from(MIN_WINDOW_SIZE.width));
+    let max_h = (vis_h - 32.0).max(f32::from(MIN_WINDOW_SIZE.height));
+
+    let target_w = (vis_w * 0.86).clamp(960.0, 1680.0).min(max_w);
+    let target_h = (vis_h * 0.86).clamp(640.0, 1020.0).min(max_h);
+
+    size(px(target_w.round()), px(target_h.round()))
+}
+
+/// Returns centered initial window bounds sized proportionally to the primary display.
+pub fn initial_window_bounds(cx: &App) -> Bounds<Pixels> {
+    let visible = cx.primary_display().map(|d| d.visible_bounds().size);
+    let win_size = compute_initial_window_size(visible);
+    Bounds::centered(None, win_size, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metrics_fit_inside_all_common_screen_sizes() {
+        let viewports = [
+            (760.0, 520.0, ScreenTier::Compact),
+            (800.0, 600.0, ScreenTier::Compact),
+            (1024.0, 640.0, ScreenTier::Compact),
+            (1280.0, 720.0, ScreenTier::Standard),
+            (1366.0, 768.0, ScreenTier::Standard),
+            (1440.0, 900.0, ScreenTier::Standard),
+            (1920.0, 1080.0, ScreenTier::Large),
+            (2560.0, 1440.0, ScreenTier::Large),
+            (3440.0, 1440.0, ScreenTier::Large),
+        ];
+
+        for (w, h, expected_tier) in viewports {
+            let m = LayoutMetrics::from_viewport(size(px(w), px(h)));
+            assert_eq!(m.tier, expected_tier, "viewport {w}x{h}");
+            assert!(
+                m.preview_modal_w <= w - 24.0,
+                "modal width {} overflows {w}",
+                m.preview_modal_w
+            );
+            assert!(
+                m.preview_modal_h <= h - 24.0,
+                "modal height {} overflows {h}",
+                m.preview_modal_h
+            );
+            assert!(
+                m.selector_w <= w - 48.0,
+                "selector width {} overflows {w}",
+                m.selector_w
+            );
+            assert!(
+                m.selector_max_h <= h - 110.0,
+                "selector height {} overflows {h}",
+                m.selector_max_h
+            );
+            assert!(
+                m.terminal_h < h * 0.5,
+                "terminal height {} dominates {h}",
+                m.terminal_h
+            );
+            assert!(
+                m.tooltip_w <= w - 48.0,
+                "tooltip width {} overflows {w}",
+                m.tooltip_w
+            );
+        }
+    }
+
+    #[test]
+    fn initial_window_size_fits_display_bounds() {
+        let displays = [
+            (1280.0, 720.0),
+            (1366.0, 768.0),
+            (1440.0, 900.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ];
+
+        for (dw, dh) in displays {
+            let sz = compute_initial_window_size(Some(size(px(dw), px(dh))));
+            let w = f32::from(sz.width);
+            let h = f32::from(sz.height);
+            assert!(w <= dw - 32.0, "win width {w} exceeds display {dw}");
+            assert!(h <= dh - 32.0, "win height {h} exceeds display {dh}");
+            assert!(w >= f32::from(MIN_WINDOW_SIZE.width));
+            assert!(h >= f32::from(MIN_WINDOW_SIZE.height));
+        }
+    }
+
+    #[test]
+    fn gutter_scales_monotonically_with_font_size() {
+        let (e10, n10, t10) = editor_gutter_metrics(10.0);
+        let (e14, n14, t14) = editor_gutter_metrics(14.0);
+        let (e28, n28, t28) = editor_gutter_metrics(28.0);
+        assert!(e10 >= 14.0 && n10 >= 26.0);
+        assert!(e14 <= e28 && n14 < n28 && t10 <= t14 && t14 < t28);
+    }
+}

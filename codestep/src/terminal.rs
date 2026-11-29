@@ -1,10 +1,12 @@
-use crate::GhostProtoApp;
+use crate::CodeStepApp;
+use crate::curriculum::RunnerKind;
 use crate::glossary::palette;
+use crate::layout::LayoutMetrics;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
 };
 
-impl GhostProtoApp {
+impl CodeStepApp {
     pub(crate) fn scroll_terminal_to_bottom(&self) {
         let max_y = f32::from(self.terminal_scroll.max_offset().y);
         if max_y > 0.0 {
@@ -12,7 +14,11 @@ impl GhostProtoApp {
         }
     }
 
-    pub(crate) fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_terminal_drawer(
+        &self,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let status_color = match self.terminal_status.as_ref() {
             "EXIT 0" => palette::ACCENT_EMERALD,
             "FAILED" => palette::TEXT_ERROR,
@@ -78,12 +84,15 @@ impl GhostProtoApp {
             .collect();
 
         let (_, _, errors, _, done) = self.stats();
-        let can_show_app = done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
+        let is_gpui = self.active_course().runner_kind == RunnerKind::RustGpui;
+        let can_show_app =
+            is_gpui && done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
 
         div()
             .id("terminal-drawer")
-            .h(px(204.0))
+            .h(px(metrics.terminal_h))
             .w_full()
+            .flex_shrink_0()
             .rounded_xl()
             .bg(rgb(0x090b0f))
             .border_1()
@@ -148,13 +157,16 @@ impl GhostProtoApp {
                                             let ep = this.current_episode();
                                             let season_idx = this.selected_season;
                                             let ep_idx = this.selected_episode;
+                                            let ep_id = ep.id.clone();
+                                            let ep_title = ep.title.clone();
+                                            let ep_subtitle = ep.subtitle.clone();
                                             this.preview_view.update(cx, |v, cx| {
                                                 v.set_episode(
                                                     season_idx,
                                                     ep_idx,
-                                                    ep.id,
-                                                    ep.title,
-                                                    ep.subtitle,
+                                                    ep_id,
+                                                    ep_title,
+                                                    ep_subtitle,
                                                     cx,
                                                 )
                                             });
@@ -213,8 +225,9 @@ impl GhostProtoApp {
                     .id("terminal-scroll")
                     .flex_1()
                     .min_h_0()
+                    .min_w_0()
                     .p_3()
-                    .overflow_y_scroll()
+                    .overflow_scroll()
                     .track_scroll(&self.terminal_scroll)
                     .font_family("JetBrainsMono Nerd Font")
                     .flex()

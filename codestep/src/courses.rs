@@ -1,0 +1,395 @@
+use crate::curriculum::{
+    CourseBundle, EpisodeData, RunnerConfig, RunnerKind, SeasonData, TokenDoc, parse_hex_color,
+};
+use crate::glossary::palette;
+use crate::storage::courses_dir;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co";
+pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnPDw_109Hk1iJ";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CourseSummary {
+    pub slug: String,
+    pub title: String,
+    pub tagline: String,
+    pub description: String,
+    pub language: String,
+    pub difficulty: String,
+    pub accent_color: u32,
+    pub version: u32,
+    pub runner_kind: RunnerKind,
+    pub season_count: usize,
+    pub episode_count: usize,
+}
+
+#[derive(Deserialize)]
+struct CatalogEpisodeRef {
+    #[allow(dead_code)]
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct CatalogSeasonRef {
+    #[serde(default)]
+    episodes: Vec<CatalogEpisodeRef>,
+}
+
+#[derive(Deserialize)]
+struct CatalogCourseRow {
+    slug: String,
+    title: String,
+    #[serde(default)]
+    tagline: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "default_lang")]
+    language: String,
+    #[serde(default = "default_diff")]
+    difficulty: String,
+    #[serde(default = "default_accent_str")]
+    accent_color: String,
+    #[serde(default = "default_version")]
+    version: u32,
+    #[serde(default)]
+    runner_kind: RunnerKind,
+    #[serde(default)]
+    seasons: Vec<CatalogSeasonRef>,
+}
+
+#[derive(Deserialize)]
+struct RemoteEpisodeRow {
+    #[serde(default)]
+    sort_order: i32,
+    slug: String,
+    number: String,
+    title: String,
+    #[serde(default)]
+    subtitle: String,
+    #[serde(default = "default_active_file")]
+    active_file: String,
+    #[serde(default)]
+    project_files: Vec<String>,
+    #[serde(default)]
+    lore: String,
+    #[serde(default)]
+    source: String,
+}
+
+#[derive(Deserialize)]
+struct RemoteSeasonRow {
+    #[serde(default)]
+    sort_order: i32,
+    number: String,
+    title: String,
+    #[serde(default)]
+    episodes: Vec<RemoteEpisodeRow>,
+}
+
+#[derive(Deserialize)]
+struct RemoteCourseRow {
+    slug: String,
+    title: String,
+    #[serde(default)]
+    tagline: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "default_lang")]
+    language: String,
+    #[serde(default = "default_diff")]
+    difficulty: String,
+    #[serde(default = "default_accent_str")]
+    accent_color: String,
+    #[serde(default = "default_version")]
+    version: u32,
+    #[serde(default)]
+    runner_kind: RunnerKind,
+    #[serde(default)]
+    runner_config: RunnerConfig,
+    #[serde(default)]
+    glossary: HashMap<String, TokenDoc>,
+    #[serde(default)]
+    seasons: Vec<RemoteSeasonRow>,
+}
+
+fn default_lang() -> String {
+    "Rust".to_string()
+}
+
+fn default_diff() -> String {
+    "Intermediate".to_string()
+}
+
+fn default_accent_str() -> String {
+    "#22d3ee".to_string()
+}
+
+fn default_version() -> u32 {
+    1
+}
+
+fn default_active_file() -> String {
+    "src/main.rs".to_string()
+}
+
+fn supabase_config() -> (String, String) {
+    let url = std::env::var("CODESTEP_SUPABASE_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_SUPABASE_URL.to_string());
+    let key = std::env::var("CODESTEP_SUPABASE_ANON_KEY")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_SUPABASE_ANON_KEY.to_string());
+    (url.trim_end_matches('/').to_string(), key)
+}
+
+fn http_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(8))
+        .timeout_read(Duration::from_secs(15))
+        .build()
+}
+
+pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
+    let (base_url, api_key) = supabase_config();
+    let endpoint = format!(
+        "{base_url}/rest/v1/courses?published=eq.true&order=title.asc&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,seasons(episodes(id))"
+    );
+
+    let resp = http_agent()
+        .get(&endpoint)
+        .set("apikey", &api_key)
+        .set("Authorization", &format!("Bearer {api_key}"))
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| format!("Could not reach CodeStep catalog: {e}"))?;
+
+    let rows: Vec<CatalogCourseRow> = resp
+        .into_json()
+        .map_err(|e| format!("Invalid catalog response: {e}"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let season_count = row.seasons.len();
+            let episode_count = row.seasons.iter().map(|s| s.episodes.len()).sum();
+            CourseSummary {
+                slug: row.slug,
+                title: row.title,
+                tagline: row.tagline,
+                description: row.description,
+                language: row.language,
+                difficulty: row.difficulty,
+                accent_color: parse_hex_color(&row.accent_color, palette::ACCENT_CYAN),
+                version: row.version,
+                runner_kind: row.runner_kind,
+                season_count,
+                episode_count,
+            }
+        })
+        .collect())
+}
+
+pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
+    let (base_url, api_key) = supabase_config();
+    let endpoint = format!(
+        "{base_url}/rest/v1/courses?slug=eq.{slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
+    );
+
+    let resp = http_agent()
+        .get(&endpoint)
+        .set("apikey", &api_key)
+        .set("Authorization", &format!("Bearer {api_key}"))
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| format!("Failed to download course '{slug}': {e}"))?;
+
+    let mut rows: Vec<RemoteCourseRow> = resp
+        .into_json()
+        .map_err(|e| format!("Invalid course payload for '{slug}': {e}"))?;
+
+    let Some(row) = rows.pop() else {
+        return Err(format!("Course '{slug}' was not found on Supabase."));
+    };
+
+    let bundle = convert_remote_course(row);
+    if bundle.seasons.is_empty() || bundle.total_episodes() == 0 {
+        return Err(format!("Course '{slug}' has no episodes yet."));
+    }
+    save_installed_course(&bundle)?;
+    Ok(bundle)
+}
+
+fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
+    row.seasons.sort_by_key(|s| s.sort_order);
+    let seasons = row
+        .seasons
+        .into_iter()
+        .map(|mut s| {
+            s.episodes.sort_by_key(|e| e.sort_order);
+            SeasonData {
+                number: s.number,
+                title: s.title,
+                episodes: s
+                    .episodes
+                    .into_iter()
+                    .map(|e| EpisodeData {
+                        id: e.slug,
+                        number: e.number,
+                        title: e.title,
+                        subtitle: e.subtitle,
+                        active_file: e.active_file,
+                        project_files: e.project_files,
+                        lore: e.lore,
+                        source: e.source,
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+
+    CourseBundle {
+        slug: row.slug,
+        title: row.title,
+        tagline: row.tagline,
+        description: row.description,
+        language: row.language,
+        difficulty: row.difficulty,
+        accent_color: parse_hex_color(&row.accent_color, palette::ACCENT_CYAN),
+        version: row.version,
+        runner_kind: row.runner_kind,
+        runner_config: row.runner_config,
+        glossary: row.glossary,
+        seasons,
+    }
+}
+
+fn course_file_path(slug: &str) -> Option<PathBuf> {
+    let safe_slug: String = slug
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    courses_dir().map(|dir| dir.join(format!("{safe_slug}.json")))
+}
+
+pub fn save_installed_course(bundle: &CourseBundle) -> Result<(), String> {
+    let Some(path) = course_file_path(&bundle.slug) else {
+        return Err("Unable to locate OS user-data directory.".to_string());
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create courses directory: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(bundle)
+        .map_err(|e| format!("Failed to serialize course bundle: {e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| format!("Failed to write course cache: {e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("Failed to finalize course cache: {e}"))?;
+    Ok(())
+}
+
+pub fn list_installed_courses() -> Vec<CourseBundle> {
+    let Some(dir) = courses_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut courses = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = std::fs::read_to_string(&path)
+            && let Ok(bundle) = serde_json::from_str::<CourseBundle>(&raw)
+            && !bundle.seasons.is_empty()
+        {
+            courses.push(bundle);
+        }
+    }
+    courses.sort_by(|a, b| a.title.cmp(&b.title));
+    courses
+}
+
+pub fn delete_installed_course(slug: &str) -> Result<(), String> {
+    let Some(path) = course_file_path(slug) else {
+        return Ok(());
+    };
+    if path.exists() {
+        std::fs::remove_file(path)
+            .map_err(|e| format!("Failed to remove cached course '{slug}': {e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_course_row_sorts_seasons_and_episodes() {
+        let json = r##"{
+            "slug": "rust-cli",
+            "title": "Rust CLI",
+            "tagline": "Build tools",
+            "description": "Learn Rust CLI.",
+            "language": "Rust",
+            "difficulty": "Beginner",
+            "accent_color": "#34d399",
+            "version": 2,
+            "runner_kind": "rust_cli",
+            "runner_config": {},
+            "glossary": {},
+            "seasons": [
+                {
+                    "sort_order": 2,
+                    "number": "02",
+                    "title": "Second",
+                    "episodes": [
+                        {
+                            "sort_order": 2,
+                            "slug": "s2e02",
+                            "number": "02",
+                            "title": "B",
+                            "subtitle": "",
+                            "active_file": "src/main.rs",
+                            "project_files": ["src/main.rs"],
+                            "lore": "",
+                            "source": "fn main() {}"
+                        },
+                        {
+                            "sort_order": 1,
+                            "slug": "s2e01",
+                            "number": "01",
+                            "title": "A",
+                            "subtitle": "",
+                            "active_file": "src/main.rs",
+                            "project_files": ["src/main.rs"],
+                            "lore": "",
+                            "source": "fn main() {}"
+                        }
+                    ]
+                },
+                {
+                    "sort_order": 1,
+                    "number": "01",
+                    "title": "First",
+                    "episodes": []
+                }
+            ]
+        }"##;
+
+        let row: RemoteCourseRow = serde_json::from_str(json).unwrap();
+        let bundle = convert_remote_course(row);
+        assert_eq!(bundle.accent_color, 0x34d399);
+        assert_eq!(bundle.seasons[0].number, "01");
+        assert_eq!(bundle.seasons[1].number, "02");
+        assert_eq!(bundle.seasons[1].episodes[0].id, "s2e01");
+        assert_eq!(bundle.seasons[1].episodes[1].id, "s2e02");
+    }
+}

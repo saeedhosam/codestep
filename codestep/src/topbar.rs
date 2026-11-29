@@ -1,14 +1,18 @@
-use crate::GhostProtoApp;
-use crate::curriculum::SEASONS;
+use crate::CodeStepApp;
 use crate::glossary::palette;
+use crate::layout::LayoutMetrics;
 use crate::shortcuts::render_shortcut;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, deferred, div, prelude::*, px,
     rgb, rgba,
 };
 
-impl GhostProtoApp {
-    pub(crate) fn render_topbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+impl CodeStepApp {
+    pub(crate) fn render_topbar(
+        &self,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let season = self.current_season();
         let ep = self.current_episode();
         let (typed_len, total, _errors, accuracy, done) = self.stats();
@@ -17,18 +21,47 @@ impl GhostProtoApp {
             .flex_row()
             .items_center()
             .justify_between()
-            .pb_3()
+            .gap_3()
+            .pb_2p5()
             .border_b_1()
             .border_color(rgb(palette::BORDER_SUBTLE))
+            .flex_shrink_0()
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_3()
+                    .gap_2p5()
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        div()
+                            .id("back-to-home-btn")
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(palette::BG_BUTTON))
+                            .border_1()
+                            .border_color(rgb(palette::BORDER_SUBTLE))
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette::TEXT_MUTED))
+                            .cursor_pointer()
+                            .hover(|s| {
+                                s.text_color(rgb(palette::TEXT_TYPED))
+                                    .border_color(rgb(palette::BORDER_BUTTON))
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.return_to_home(window, cx);
+                            }))
+                            .child("← Courses"),
+                    )
                     .child(
                         div()
                             .relative()
+                            .flex_shrink_0()
                             .child(
                                 div()
                                     .id("episode-selector-pill")
@@ -45,6 +78,7 @@ impl GhostProtoApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette::ACCENT_CYAN))
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -66,17 +100,23 @@ impl GhostProtoApp {
                                     )),
                             )
                             .when(self.selector_open, |el| {
-                                el.child(self.render_selector_dropdown(cx))
+                                el.child(self.render_selector_dropdown(metrics, cx))
                             }),
                     )
+                    .when(metrics.show_topbar_subtitle, |el| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(palette::TEXT_MUTED))
+                                .child(ep.subtitle.clone()),
+                        )
+                    })
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .child(ep.subtitle),
-                    )
-                    .child(
-                        div()
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
                             .text_xs()
                             .text_color(rgb(palette::TEXT_DIM))
                             .child(format!("{typed_len}/{total} chars · {accuracy}% acc")),
@@ -84,6 +124,8 @@ impl GhostProtoApp {
                     .when(done, |el| {
                         el.child(
                             div()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
                                 .px_2()
                                 .py_0p5()
                                 .rounded_sm()
@@ -100,6 +142,7 @@ impl GhostProtoApp {
                     .flex()
                     .flex_row()
                     .items_center()
+                    .flex_shrink_0()
                     .gap_2()
                     .when(done, |el| {
                         el.when_some(self.next_episode_target(), |el, (ns, ne, label)| {
@@ -115,6 +158,7 @@ impl GhostProtoApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette::ACCENT_CYAN))
+                                    .whitespace_nowrap()
                                     .cursor_pointer()
                                     .flex()
                                     .flex_row()
@@ -140,6 +184,7 @@ impl GhostProtoApp {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette::ACCENT_EMERALD))
+                            .whitespace_nowrap()
                             .cursor_pointer()
                             .flex()
                             .flex_row()
@@ -154,10 +199,15 @@ impl GhostProtoApp {
             )
     }
 
-    pub(crate) fn render_selector_dropdown(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_selector_dropdown(
+        &self,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let mut season_blocks = Vec::new();
+        let seasons = &self.active_course().seasons;
 
-        for (season_idx, season) in SEASONS.iter().enumerate() {
+        for (season_idx, season) in seasons.iter().enumerate() {
             let is_expanded = self.expanded_season == Some(season_idx);
             let is_current_season = self.selected_season == season_idx;
             let season_id: SharedString = format!("season-hdr-{}", season.number).into();
@@ -222,7 +272,7 @@ impl GhostProtoApp {
                                             } else {
                                                 palette::TEXT_DIM
                                             }))
-                                            .child(ep.number),
+                                            .child(ep.number.clone()),
                                     )
                                     .child(
                                         div()
@@ -233,7 +283,7 @@ impl GhostProtoApp {
                                             } else {
                                                 palette::TEXT_MUTED
                                             }))
-                                            .child(ep.title),
+                                            .child(ep.title.clone()),
                                     ),
                             )
                             .child(
@@ -326,8 +376,8 @@ impl GhostProtoApp {
                                 cx.stop_propagation();
                             }),
                         )
-                        .w(px(380.0))
-                        .max_h(px(460.0))
+                        .w(px(metrics.selector_w))
+                        .max_h(px(metrics.selector_max_h))
                         .p_3()
                         .rounded_xl()
                         .bg(rgba(palette::BG_POPUP))

@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
-    "ghost-proto",
+    "codestep",
 ]
-default-members = ["ghost-proto"]
+default-members = ["codestep"]
 
 [workspace.package]
 edition = "2024"
@@ -15,3 +15,4 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "ed8dc1b6ca115f3ce
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "ed8dc1b6ca115f3ce70117ebb448dfb61ea030bf", features = ["font-kit", "wayland", "x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ureq = { version = "2", features = ["json"] }
