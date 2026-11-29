@@ -36,11 +36,10 @@
 
 ## Install
 
-> Prebuilt packages become available as soon as the first tagged release (`v0.1.0`) is published. Until then, build from source below.
-
-**Arch Linux (AUR / `yay`)**
+**macOS / Linux (Homebrew)**
 ```bash
-yay -S codestep-bin
+brew tap saeedhosam/tap
+brew install codestep
 ```
 
 **Windows (Scoop)**
@@ -48,6 +47,23 @@ yay -S codestep-bin
 scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
 scoop install codestep
 ```
+
+**Arch Linux (AUR / `yay`)**
+```bash
+yay -S codestep-bin
+```
+
+**Quick Script (Linux / macOS / Windows)**
+```bash
+# Linux & macOS
+curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
+```
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
+```
+
+**Debian / Ubuntu (`.deb`)** — download `codestep-v*-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases).
 
 **From Source**
 ```bash

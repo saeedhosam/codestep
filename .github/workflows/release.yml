@@ -23,11 +23,12 @@ jobs:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             artifact: linux
-            ext: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: windows
-            ext: zip
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact: macos-arm64
 
     steps:
       - name: Checkout repository
@@ -60,11 +61,12 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked --bin codestep
 
-      - name: Package Linux archive
+      - name: Package Linux archive and .deb
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
           TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
           STAGE="codestep-${TAG}-x86_64-linux"
           mkdir -p "$STAGE"
           cp target/release/codestep "$STAGE/codestep"
@@ -72,6 +74,38 @@ jobs:
           cp README.md "$STAGE/README.md"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+
+          # Build Debian/Ubuntu .deb package
+          DEB_DIR="codestep_${VERSION}_amd64"
+          mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/bin" "${DEB_DIR}/usr/share/applications"
+          cp target/release/codestep "${DEB_DIR}/usr/bin/codestep"
+          chmod 755 "${DEB_DIR}/usr/bin/codestep"
+          cp packaging/linux/codestep.desktop "${DEB_DIR}/usr/share/applications/codestep.desktop"
+          cat > "${DEB_DIR}/DEBIAN/control" <<EOF
+          Package: codestep
+          Version: ${VERSION}
+          Section: devel
+          Priority: optional
+          Architecture: amd64
+          Depends: libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libwayland-client0
+          Maintainer: Saeed Hosam <saeed@codestep.dev>
+          Description: Interactive GPU-accelerated coding courses (pre-alpha)
+           Learn Rust, GPUI, and more by typing and running real code.
+          EOF
+          dpkg-deb --build "${DEB_DIR}" "codestep-${TAG}-amd64.deb"
+          sha256sum "codestep-${TAG}-amd64.deb" > "codestep-${TAG}-amd64.deb.sha256"
+
+      - name: Package macOS archive
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          STAGE="codestep-${TAG}-aarch64-macos"
+          mkdir -p "$STAGE"
+          cp target/release/codestep "$STAGE/codestep"
+          cp README.md "$STAGE/README.md"
+          tar -czf "${STAGE}.tar.gz" "$STAGE"
+          shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
 
       - name: Package Windows archive
         if: matrix.os == 'windows-latest'
@@ -93,11 +127,13 @@ jobs:
           path: |
             codestep-*.tar.gz
             codestep-*.tar.gz.sha256
+            codestep-*.deb
+            codestep-*.deb.sha256
             codestep-*.zip
             codestep-*.zip.sha256
 
   release:
-    name: Publish GitHub Release & Update Scoop Bucket
+    name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/v')
@@ -114,58 +150,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: true
           generate_release_notes: true
           files: dist/*
-
-      - name: Update Scoop bucket (saeedhosam/scoop-bucket)
-        if: env.SCOOP_BUCKET_TOKEN != ''
-        env:
-          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
-          WIN_ZIP="codestep-${TAG}-x86_64-windows.zip"
-          WIN_HASH="$(awk '{print $1}' "dist/${WIN_ZIP}.sha256")"
-          WIN_URL="https://github.com/saeedhosam/codestep/releases/download/${TAG}/${WIN_ZIP}"
-
-          git clone "https://x-access-token:${SCOOP_BUCKET_TOKEN}@github.com/saeedhosam/scoop-bucket.git" scoop-bucket
-          cd scoop-bucket
-          mkdir -p bucket
-          cat > bucket/codestep.json <<EOF
-          {
-            "version": "${VERSION}",
-            "description": "Interactive step-by-step coding courses built with Rust and GPUI",
-            "homepage": "https://github.com/saeedhosam/codestep",
-            "license": "MIT",
-            "architecture": {
-              "64bit": {
-                "url": "${WIN_URL}",
-                "hash": "${WIN_HASH}"
-              }
-            },
-            "bin": "codestep.exe",
-            "shortcuts": [
-              [
-                "codestep.exe",
-                "CodeStep"
-              ]
-            ],
-            "checkver": {
-              "github": "https://github.com/saeedhosam/codestep"
-            },
-            "autoupdate": {
-              "architecture": {
-                "64bit": {
-                  "url": "https://github.com/saeedhosam/codestep/releases/download/v\$version/codestep-v\$version-x86_64-windows.zip",
-                  "hash": {
-                    "url": "\$url.sha256"
-                  }
-                }
-              }
-            }
-          }
-          EOF
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add bucket/codestep.json
-          git diff --cached --quiet || (git commit -m "codestep: update to v${VERSION}" && git push)

@@ -1,0 +1,33 @@
+$ErrorActionPreference = "Stop"
+
+$Repo = "saeedhosam/codestep"
+$InstallDir = if ($env:CODESTEP_INSTALL_DIR) { $env:CODESTEP_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "CodeStep\bin" }
+
+$Releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases"
+$Tag = if ($env:CODESTEP_VERSION) { $env:CODESTEP_VERSION } else { $Releases[0].tag_name }
+if (-not $Tag) { throw "Could not determine latest CodeStep release tag." }
+
+$Archive = "codestep-$Tag-x86_64-windows.zip"
+$Url = "https://github.com/$Repo/releases/download/$Tag/$Archive"
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("codestep-" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
+
+try {
+    Write-Host "Downloading CodeStep $Tag ($Archive)..."
+    $ZipPath = Join-Path $TmpDir $Archive
+    Invoke-WebRequest -Uri $Url -OutFile $ZipPath
+    Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
+
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    $Exe = Get-ChildItem -Path $TmpDir -Recurse -Filter "codestep.exe" | Select-Object -First 1
+    Copy-Item $Exe.FullName (Join-Path $InstallDir "codestep.exe") -Force
+
+    $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($UserPath -notlike "*$InstallDir*") {
+        [Environment]::SetEnvironmentVariable("Path", "$UserPath;$InstallDir", "User")
+        Write-Host "Added $InstallDir to your user PATH (restart your terminal to use 'codestep')."
+    }
+    Write-Host "Installed codestep.exe to $InstallDir\codestep.exe"
+} finally {
+    Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue
+}
