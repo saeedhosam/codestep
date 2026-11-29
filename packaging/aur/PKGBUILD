@@ -21,7 +21,7 @@ optdepends=(
 provides=('codestep')
 conflicts=('codestep')
 source=("codestep-v${pkgver}-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v${pkgver}/codestep-v${pkgver}-x86_64-linux.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('3bfa0f00f9afd97162720122b49b04be8a3defd64d99a43e9b74db5af126d23f')
 
 package() {
     cd "${srcdir}/codestep-v${pkgver}-x86_64-linux"

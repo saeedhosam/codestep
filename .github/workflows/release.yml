@@ -46,6 +46,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             pkg-config \
+            zstd \
             libasound2-dev \
             libfontconfig1-dev \
             libssl-dev \
@@ -95,6 +96,38 @@ jobs:
           dpkg-deb --build "${DEB_DIR}" "codestep-${TAG}-amd64.deb"
           sha256sum "codestep-${TAG}-amd64.deb" > "codestep-${TAG}-amd64.deb.sha256"
 
+          # Build Arch Linux .pkg.tar.zst package (installable directly via `pacman -U`)
+          PKG_DIR="codestep-arch-pkg"
+          mkdir -p "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications"
+          cp target/release/codestep "${PKG_DIR}/usr/bin/codestep"
+          chmod 755 "${PKG_DIR}/usr/bin/codestep"
+          cp packaging/linux/codestep.desktop "${PKG_DIR}/usr/share/applications/codestep.desktop"
+          INSTALLED_SIZE="$(du -sb "${PKG_DIR}" | awk '{print $1}')"
+          BUILD_DATE="$(date +%s)"
+          cat > "${PKG_DIR}/.PKGINFO" <<EOF
+          pkgname = codestep
+          pkgbase = codestep
+          pkgver = ${VERSION}-1
+          pkgdesc = Interactive step-by-step coding courses built with Rust and GPUI
+          url = https://github.com/saeedhosam/codestep
+          builddate = ${BUILD_DATE}
+          packager = CodeStep CI <ci@codestep.dev>
+          size = ${INSTALLED_SIZE}
+          arch = x86_64
+          license = MIT
+          depend = fontconfig
+          depend = libxkbcommon
+          depend = libxkbcommon-x11
+          depend = vulkan-icd-loader
+          depend = wayland
+          depend = xcb-util-keysyms
+          optdepend = rust: compile and run Rust/GPUI course episodes locally
+          optdepend = ttf-jetbrains-mono-nerd: recommended monospace font for the editor
+          EOF
+          PKG_FILE="codestep-${VERSION}-1-x86_64.pkg.tar.zst"
+          tar -C "${PKG_DIR}" --zstd -cf "${PKG_FILE}" .PKGINFO usr
+          sha256sum "${PKG_FILE}" > "${PKG_FILE}.sha256"
+
       - name: Package macOS archive
         if: matrix.os == 'macos-latest'
         shell: bash
@@ -129,6 +162,8 @@ jobs:
             codestep-*.tar.gz.sha256
             codestep-*.deb
             codestep-*.deb.sha256
+            codestep-*.pkg.tar.zst
+            codestep-*.pkg.tar.zst.sha256
             codestep-*.zip
             codestep-*.zip.sha256
 

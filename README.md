@@ -48,9 +48,11 @@ scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
 scoop install codestep
 ```
 
-**Arch Linux (AUR / `yay`)**
+**Arch Linux (AUR / `yay` or direct `pacman -U`)**
 ```bash
 yay -S codestep-bin
+# or install the .pkg.tar.zst directly from GitHub Releases:
+# sudo pacman -U https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
 **Quick Script (Linux / macOS / Windows)**

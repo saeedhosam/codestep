@@ -16,6 +16,6 @@ pkgbase = codestep-bin
 	provides = codestep
 	conflicts = codestep
 	source = codestep-v0.1.0-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-v0.1.0-x86_64-linux.tar.gz
-	sha256sums = SKIP
+	sha256sums = 3bfa0f00f9afd97162720122b49b04be8a3defd64d99a43e9b74db5af126d23f
 
 pkgname = codestep-bin

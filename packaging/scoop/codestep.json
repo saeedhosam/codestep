@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-v0.1.0-x86_64-windows.zip",
-      "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+      "hash": "c318b4475ad488db73644b10ba480d3efe38e288376ad0e1e1e2dfb6195a72e9"
     }
   },
   "bin": "codestep.exe",
