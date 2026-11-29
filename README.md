@@ -36,42 +36,37 @@
 
 ## Install
 
-**macOS / Linux (Homebrew)**
+**Quick Install (Linux & macOS)**
+```bash
+curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
+```
+
+**Windows (PowerShell or Scoop)**
+```powershell
+# One-line installer
+irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
+
+# Or via Scoop
+scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
+scoop install codestep
+```
+
+**macOS & Linux (Homebrew)**
 ```bash
 brew tap saeedhosam/tap
 brew install codestep
 ```
 
-**Windows (Scoop)**
-```powershell
-scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
-scoop install codestep
-```
-
-**Arch Linux (AUR / `yay` or direct `pacman -U`)**
+**Arch Linux (`pacman`)**
 ```bash
-yay -S codestep-bin
-# or install the .pkg.tar.zst directly from GitHub Releases:
-# sudo pacman -U https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
-**Quick Script (Linux / macOS / Windows)**
+**Debian / Ubuntu (`.deb`)** — download `codestep-v0.1.0-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-v0.1.0-amd64.deb`.
+
+**From Source (Cargo)**
 ```bash
-# Linux & macOS
-curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
-```
-```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
-```
-
-**Debian / Ubuntu (`.deb`)** — download `codestep-v*-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases).
-
-**From Source**
-```bash
-git clone https://github.com/saeedhosam/codestep.git
-cd codestep
-cargo run -p codestep
+cargo install --git https://github.com/saeedhosam/codestep.git codestep
 ```
 
 ## Contributing
