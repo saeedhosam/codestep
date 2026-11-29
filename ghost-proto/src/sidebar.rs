@@ -6,7 +6,8 @@ use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, 
 impl GhostProtoApp {
     pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ep = self.current_episode();
-        let root_open = !self.collapsed_dirs.contains("wild-atlas");
+        let viewed_file = self.viewing_file.unwrap_or(ep.active_file);
+        let root_open = !self.collapsed_dirs.contains("helio-os");
         let src_open = !self.collapsed_dirs.contains("src");
         let tests_open = !self.collapsed_dirs.contains("tests");
 
@@ -73,7 +74,7 @@ impl GhostProtoApp {
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    .child(self.render_tree_dir_row("wild-atlas", "wild-atlas", root_open, true, cx))
+                    .child(self.render_tree_dir_row("helio-os", "helio-os", root_open, true, cx))
                     .when(root_open, |el| {
                         el.child(
                             div()
@@ -101,10 +102,12 @@ impl GhostProtoApp {
                                                 .children(src_files.iter().map(|&file| {
                                                     let name =
                                                         file.strip_prefix("src/").unwrap_or(file);
-                                                    Self::render_tree_file_row(
+                                                    self.render_tree_file_row(
                                                         file,
                                                         name,
+                                                        viewed_file == file,
                                                         ep.active_file == file,
+                                                        cx,
                                                     )
                                                 })),
                                         )
@@ -131,17 +134,25 @@ impl GhostProtoApp {
                                                 .children(test_files.iter().map(|&file| {
                                                     let name =
                                                         file.strip_prefix("tests/").unwrap_or(file);
-                                                    Self::render_tree_file_row(
+                                                    self.render_tree_file_row(
                                                         file,
                                                         name,
+                                                        viewed_file == file,
                                                         ep.active_file == file,
+                                                        cx,
                                                     )
                                                 })),
                                         )
                                     })
                                 })
                                 .children(root_files.iter().map(|&file| {
-                                    Self::render_tree_file_row(file, file, ep.active_file == file)
+                                    self.render_tree_file_row(
+                                        file,
+                                        file,
+                                        viewed_file == file,
+                                        ep.active_file == file,
+                                        cx,
+                                    )
                                 })),
                         )
                     }),
@@ -220,9 +231,12 @@ impl GhostProtoApp {
     }
 
     fn render_tree_file_row(
+        &self,
         full_path: &'static str,
         label: &'static str,
-        is_active: bool,
+        is_viewed: bool,
+        is_active_lesson: bool,
+        cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let row_id: SharedString = format!("tree-file-{full_path}").into();
         let (icon_glyph, icon_color) = if label.ends_with(".rs") {
@@ -238,24 +252,32 @@ impl GhostProtoApp {
             .h(px(26.0))
             .px_2()
             .rounded_md()
+            .cursor_pointer()
             .border_l_2()
-            .border_color(if is_active {
-                rgb(palette::ACCENT_CYAN)
+            .border_color(if is_viewed {
+                rgb(if is_active_lesson {
+                    palette::ACCENT_CYAN
+                } else {
+                    palette::ACCENT_AMBER
+                })
             } else {
                 rgba(0x00000000)
             })
-            .bg(if is_active {
+            .bg(if is_viewed {
                 rgba(palette::ACCENT_CYAN_HOVER)
             } else {
                 rgba(0x00000000)
             })
             .hover(|s| {
-                if is_active {
+                if is_viewed {
                     s
                 } else {
                     s.bg(rgba(0xffffff08))
                 }
             })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_project_file(full_path, window, cx);
+            }))
             .flex()
             .flex_row()
             .items_center()
@@ -280,12 +302,12 @@ impl GhostProtoApp {
                     .child(
                         div()
                             .text_xs()
-                            .font_weight(if is_active {
+                            .font_weight(if is_viewed {
                                 FontWeight::SEMIBOLD
                             } else {
                                 FontWeight::NORMAL
                             })
-                            .text_color(rgb(if is_active {
+                            .text_color(rgb(if is_viewed {
                                 palette::TEXT_TYPED
                             } else {
                                 palette::TEXT_MUTED
@@ -293,7 +315,7 @@ impl GhostProtoApp {
                             .child(label),
                     ),
             )
-            .when(is_active, |el| {
+            .when(is_active_lesson, |el| {
                 el.child(
                     div()
                         .w(px(6.0))
@@ -324,16 +346,47 @@ impl GhostProtoApp {
                     .pb_2()
                     .border_b_1()
                     .border_color(rgb(palette::BORDER_SUBTLE))
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(palette::ACCENT_PURPLE))
-                    .child("LORE"),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_family("JetBrainsMono Nerd Font")
+                            .text_sm()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .text_color(rgb(palette::ACCENT_PURPLE))
+                            .child("\u{f02d}"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(palette::ACCENT_PURPLE))
+                            .child("BRIDGE COMMS"),
+                    ),
             )
             .child(
                 div()
-                    .text_sm()
-                    .text_color(rgb(palette::TEXT_MUTED))
-                    .child(ep.lore),
+                    .flex()
+                    .flex_col()
+                    .gap_2p5()
+                    .children(ep.lore.split("\n\n").map(|para| {
+                        let color = if para.starts_with('[') {
+                            palette::TEXT_DIM
+                        } else if para.starts_with("VEX:") {
+                            palette::ACCENT_CYAN
+                        } else if para.starts_with("SERA") {
+                            palette::ACCENT_AMBER
+                        } else {
+                            palette::TEXT_TYPED
+                        };
+                        div()
+                            .text_sm()
+                            .text_color(rgb(color))
+                            .child(para.to_string())
+                    })),
             )
     }
 }

@@ -5,133 +5,127 @@ const S6_E01_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     prelude::*, px, rgb,
 /// @static };
 /// @static
-struct SpecimenDrawer {
-    open: bool,
+struct ThrusterPanel {
+    expanded: bool,
 }
 
-impl Render for SpecimenDrawer {
+impl Render for ThrusterPanel {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let target = if self.open { 0.0 } else { -240.0 };
-        let base = div()
-            .w(px(240.0))
+        let target_w = if self.expanded { 320.0 } else { 140.0 };
+        let spring = SpringConfig::stiff();
+        let reduce = window.reduce_motion();
+
+        div()
             .p_4()
             .rounded_md()
             .bg(rgb(0x11151e))
-            .child("Nocturnal Field Drawer");
-
-        if window.reduce_motion() {
-            return base.ml(px(target)).into_any_element();
-        }
-
-        let spring = SpringAnimation::new(SpringConfig {
-            stiffness: 260.0,
-            damping: 24.0,
-            mass: 1.0,
-        });
-        base.with_spring("drawer-slide", spring, move |el, value| {
-            el.ml(px(target * (1.0 - value)))
-        })
-        .into_any_element()
+            .child("Warp Thruster Telemetry")
+            .with_spring(
+                "thruster-spring",
+                SpringAnimation::new(spring, target_w).instant_if(reduce),
+                |el, width| el.w(px(width)),
+            )
     }
 }"#;
 
-const S6_E02_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, Render, Window, actions, div, prelude::*};
+const S6_E02_SOURCE: &str = r#"/// @static use gpui::{Context, IntoElement, Render, Window, actions, div, prelude::*, rgb};
 /// @static
-actions!(wild_atlas, [Undo, Redo]);
+actions!(helio_os, [Undo, Redo]);
 
 trait Command {
-    fn apply(&self, notes: &mut Vec<String>);
-    fn revert(&self, notes: &mut Vec<String>);
+    fn apply(&self, plan: &mut String);
+    fn revert(&self, plan: &mut String);
 }
 
-struct AddNote(String);
+struct RenameCourse {
+    before: String,
+    after: String,
+}
 
-impl Command for AddNote {
-    fn apply(&self, notes: &mut Vec<String>) {
-        notes.push(self.0.clone());
+impl Command for RenameCourse {
+    fn apply(&self, plan: &mut String) {
+        *plan = self.after.clone();
     }
 
-    fn revert(&self, notes: &mut Vec<String>) {
-        notes.pop();
+    fn revert(&self, plan: &mut String) {
+        *plan = self.before.clone();
     }
 }
 
-struct AtlasHistory {
-    notes: Vec<String>,
+struct FlightHistory {
+    course: String,
     undo_stack: Vec<Box<dyn Command>>,
     redo_stack: Vec<Box<dyn Command>>,
 }
 
-impl Render for AtlasHistory {
+impl Render for FlightHistory {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
+            .p_4()
+            .bg(rgb(0x11151e))
             .on_action(cx.listener(|this, _: &Undo, _w, cx| {
                 if let Some(cmd) = this.undo_stack.pop() {
-                    cmd.revert(&mut this.notes);
+                    cmd.revert(&mut this.course);
                     this.redo_stack.push(cmd);
                     cx.notify();
                 }
             }))
             .on_action(cx.listener(|this, _: &Redo, _w, cx| {
                 if let Some(cmd) = this.redo_stack.pop() {
-                    cmd.apply(&mut this.notes);
+                    cmd.apply(&mut this.course);
                     this.undo_stack.push(cmd);
                     cx.notify();
                 }
             }))
-            .child(format!("Logged notes: {}", self.notes.len()))
+            .child(self.course.clone())
     }
 }"#;
 
 const S6_E03_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     App, Bounds, BoxShadow, Element, ElementId, GlobalElementId, IntoElement,
-/// @static     LayoutId, Pixels, Style, Window, fill, point, px, rgb, rgba, size,
+/// @static     LayoutId, Pixels, Style, Window, fill, hsla, point, px, rgb, size,
 /// @static };
 /// @static
-struct ElevationMeter {
-    id: ElementId,
-    ratio: f32,
+struct ReactorMeter {
+    output: f32,
 }
 
-impl IntoElement for ElevationMeter {
+impl IntoElement for ReactorMeter {
     type Element = Self;
-
     fn into_element(self) -> Self::Element {
         self
     }
 }
 
-impl Element for ElevationMeter {
+impl Element for ReactorMeter {
     type RequestLayoutState = ();
-    type PrepaintState = f32;
+    type PrepaintState = Bounds<Pixels>;
 
     fn id(&self) -> Option<ElementId> {
-        Some(self.id.clone())
+        None
     }
 
     fn request_layout(
         &mut self,
         _id: Option<&GlobalElementId>,
-        _w: &mut Window,
+        window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, ()) {
+    ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
-        style.size.height = px(12.0).into();
-        (cx.request_layout(style, []), ())
+        style.size.width = px(180.).into();
+        style.size.height = px(16.).into();
+        (window.request_layout(style, [], cx), ())
     }
 
     fn prepaint(
         &mut self,
-        id: Option<&GlobalElementId>,
-        _bounds: Bounds<Pixels>,
+        _id: Option<&GlobalElementId>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
-        window: &mut Window,
+        _window: &mut Window,
         _cx: &mut App,
-    ) -> f32 {
-        window.with_element_state(id.unwrap(), |prev: Option<f32>, _| {
-            let smoothed = prev.unwrap_or(self.ratio) * 0.8 + self.ratio * 0.2;
-            (smoothed, smoothed)
-        })
+    ) -> Bounds<Pixels> {
+        bounds
     }
 
     fn paint(
@@ -139,130 +133,136 @@ impl Element for ElevationMeter {
         _id: Option<&GlobalElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        smoothed: &mut f32,
+        _pre: &mut Bounds<Pixels>,
         window: &mut Window,
         _cx: &mut App,
     ) {
-        let shadow = BoxShadow {
-            color: rgba(0x00000088).into(),
-            offset: point(px(0.0), px(6.0)),
-            blur_radius: px(16.0),
-            spread_radius: px(0.0),
+        let filled = size(bounds.size.width * self.output.clamp(0.0, 1.0), bounds.size.height);
+        window.paint_quad(fill(bounds, rgb(0x1e2430)));
+        window.paint_quad(fill(Bounds::new(bounds.origin, filled), rgb(0x34d399)));
+        let _shadow = BoxShadow {
+            color: hsla(0.55, 0.9, 0.5, 0.35),
+            offset: point(px(0.), px(4.)),
+            blur_radius: px(12.),
+            spread_radius: px(0.),
         };
-        window.paint_shadows(bounds, gpui::Corners::all(px(6.0)), &[shadow]);
-        let bar = Bounds::new(
-            bounds.origin,
-            size(bounds.size.width * *smoothed, bounds.size.height),
-        );
-        window.paint_quad(fill(bar, rgb(0x22d3ee)));
     }
 }"#;
 
 const S6_E04_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     App, Menu, MenuItem, SystemNotification, TitlebarOptions, WindowOptions,
-/// @static     actions, point, px,
+/// @static     actions, px,
 /// @static };
 /// @static
-actions!(wild_atlas, [NewSighting, ExportArchive, QuitAtlas]);
+actions!(helio_os, [IgniteCore, Quit]);
 
-fn chrome_window_options() -> WindowOptions {
+fn configure_bridge_chrome(cx: &mut App) -> WindowOptions {
+    cx.set_menus(vec![Menu {
+        name: "HelioOS".into(),
+        items: vec![
+            MenuItem::action("Ignite Warp Core", IgniteCore),
+            MenuItem::separator(),
+            MenuItem::action("Quit HelioOS", Quit),
+        ],
+    }]);
+
+    cx.notify_system(SystemNotification::new(
+        "HelioOS Proximity Alert",
+        "Gravity well threshold reached — ready for burn",
+    ));
+
     WindowOptions {
         titlebar: Some(TitlebarOptions {
-            title: Some("WildAtlas Observatory".into()),
+            title: Some("HELIO-OS // ISV Helios-9".into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(14.0), px(14.0))),
+            traffic_light_position: Some(gpui::point(px(12.), px(12.))),
         }),
         ..Default::default()
     }
-}
-
-fn wire_os_craft(cx: &mut App) {
-    cx.set_menus(vec![Menu {
-        name: "WildAtlas".into(),
-        items: vec![
-            MenuItem::action("New Sighting", NewSighting),
-            MenuItem::action("Export Archive", ExportArchive),
-            MenuItem::separator(),
-            MenuItem::action("Quit WildAtlas", QuitAtlas),
-        ],
-    }]);
-    SystemNotification::new("Rare Sighting Logged")
-        .body("Snow Leopard confirmed on the northern ridge.")
-        .show(cx);
 }"#;
 
 const S6_E05_SOURCE: &str = r#"/// @static use gpui::{Context, Task};
 /// @static use std::path::PathBuf;
 /// @static
-struct ArchiveVault {
+struct BlackBoxVault {
     path: PathBuf,
-    entries: Vec<String>,
-    _flush_task: Option<Task<()>>,
+    saving: bool,
+    save_task: Option<Task<()>>,
 }
 
-impl ArchiveVault {
-    fn save_entry(&mut self, entry: String, cx: &mut Context<Self>) {
-        let target = self.path.clone();
-        let task = cx.spawn(|this, mut cx| async move {
-            let written = cx
-                .background_spawn(async move {
-                    let _ = std::fs::write(&target, entry.as_bytes());
-                    entry
-                })
-                .await;
-            let _ = this.update(&mut cx, |vault, cx| {
-                vault.entries.push(written);
+impl BlackBoxVault {
+    fn save_flight_log(&mut self, payload: String, cx: &mut Context<Self>) {
+        self.saving = true;
+        cx.notify();
+        let path = self.path.clone();
+        let write_job = cx.background_spawn(async move {
+            std::fs::write(&path, payload)
+        });
+        let task = cx.spawn(|weak, mut cx| async move {
+            let _ = write_job.await;
+            let _ = weak.update(&mut cx, |this, cx| {
+                this.saving = false;
                 cx.notify();
             });
         });
-        self._flush_task = Some(task);
+        self.save_task = Some(task);
     }
 }"#;
 
 pub const SEASON: SeasonSpec = SeasonSpec {
     number: "06",
-    title: "Motion, Undo/Redo, Custom Elements & OS Craft",
+    title: "Warp Core · Motion & Native Chrome",
     episodes: &[
         EpisodeSpec {
             id: "s6e01",
             number: "01",
-            title: "Physics Springs & Motion",
+            title: "Spring-Physics Cockpit Panels",
             subtitle: "SpringConfig, SpringAnimation, with_spring, & reduce_motion()",
             active_file: "src/motion.rs",
-            project_files: &["Cargo.toml", "src/main.rs", "src/motion.rs"],
-            lore: "Nothing wild moves in stiff straight lines—a barn owl settles onto a pine bough with quiet weight, and a reed bends gently before the gale. Using SpringConfig and with_spring, our drawers glide with natural heft while honoring window.reduce_motion() for scholars who prefer stillness.",
+            project_files: &[
+                "Cargo.toml",
+                "src/main.rs",
+                "src/workbench.rs",
+                "src/motion.rs",
+            ],
+            lore: "[The blue dwarf's gravity well begins rattling the deck plates.]\n\nVEX: \"Three valves fixed! Now let's make the thruster panels glide with real SpringAnimation physics—and respect window.reduce_motion() so nobody gets motion sick in zero-G.\"",
             source: S6_E01_SOURCE,
         },
         EpisodeSpec {
             id: "s6e02",
             number: "02",
-            title: "Atlas Undo/Redo Command Stack",
+            title: "Flight-Plan Undo/Redo Stack",
             subtitle: "Vec<Box<dyn Command>> & actions!(Undo, Redo)",
             active_file: "src/history.rs",
-            project_files: &["Cargo.toml", "src/main.rs", "src/motion.rs", "src/history.rs"],
-            lore: "Even the steadiest field naturalist smudges a taxonomy line when lantern oil runs low in a mountain tent. By recording each edit as a reversible Command inside paired undo and redo stacks, our ledger lets every stroke be unwound or restored without fear.",
-            source: S6_E02_SOURCE,
-        },
-        EpisodeSpec {
-            id: "s6e03",
-            number: "03",
-            title: "Custom Element & Layered Depth",
-            subtitle: "Element request_layout/prepaint/paint, with_element_state, & BoxShadow",
-            active_file: "src/meter.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
                 "src/motion.rs",
                 "src/history.rs",
-                "src/meter.rs",
             ],
-            lore: "Ready-made wooden trays cannot hold the subtle barometer of a brewing highland squall. Stepping beneath div() into the threefold ritual of Element, we persist frame-to-frame readings via with_element_state and float our ElevationMeter over dark slate with BoxShadow.",
+            lore: "SERA: \"I just typed the wrong slingshot vector by one decimal place—please tell me we have Undo!\"\n\nVEX: \"We're about to. Build a Vec<Box<dyn Command>> stack with Undo and Redo actions so any bad course entry rewinds instantly.\"",
+            source: S6_E02_SOURCE,
+        },
+        EpisodeSpec {
+            id: "s6e03",
+            number: "03",
+            title: "Custom Reactor Core Element",
+            subtitle: "Element request_layout/prepaint/paint, with_element_state, & BoxShadow",
+            active_file: "src/reactor.rs",
+            project_files: &[
+                "Cargo.toml",
+                "src/main.rs",
+                "src/motion.rs",
+                "src/history.rs",
+                "src/reactor.rs",
+            ],
+            lore: "VEX: \"Standard divs can't render the warp core's live plasma output bar.\"\n\nSERA: \"Drop down to GPUI's low-level Element trait—request_layout, prepaint, and paint—and give our ReactorMeter a crisp BoxShadow glow.\"",
             source: S6_E03_SOURCE,
         },
         EpisodeSpec {
             id: "s6e04",
             number: "04",
-            title: "Native Window Chrome & OS Menus",
+            title: "Native Bridge Chrome & OS Menus",
             subtitle: "WindowOptions, TitlebarOptions, cx.set_menus, & SystemNotification",
             active_file: "src/chrome.rs",
             project_files: &[
@@ -270,16 +270,16 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/main.rs",
                 "src/motion.rs",
                 "src/history.rs",
-                "src/meter.rs",
+                "src/reactor.rs",
                 "src/chrome.rs",
             ],
-            lore: "A true observatory belongs to the realm it inhabits—its dark glass seamless against the desktop timber, its commands seated in the native menu bar. Through TitlebarOptions, cx.set_menus, and SystemNotification, WildAtlas speaks the host desktop's own tongue.",
+            lore: "SERA: \"If I switch windows to check the star charts, I still need an OS-level alert when we hit the gravity threshold!\"\n\nVEX: \"Configure TitlebarOptions, wire native top menus with cx.set_menus, and fire SystemNotification alerts straight to the OS.\"",
             source: S6_E04_SOURCE,
         },
         EpisodeSpec {
             id: "s6e05",
             number: "05",
-            title: "Async Disk Persistence",
+            title: "Async Black-Box Vault",
             subtitle: "background_spawn, Task<R>, & foreground sync",
             active_file: "src/vault.rs",
             project_files: &[
@@ -287,11 +287,11 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/main.rs",
                 "src/motion.rs",
                 "src/history.rs",
-                "src/meter.rs",
+                "src/reactor.rs",
                 "src/chrome.rs",
                 "src/vault.rs",
             ],
-            lore: "When thunder rolls over the moor, unbound field notes are one gust away from ruin, yet halting the ink-nib to latch the iron chest would freeze the whole camp. Dispatching writes onto background_spawn and holding the Task<R> seals every sighting to disk without dropping a single frame.",
+            lore: "VEX: \"When we fire the warp core, the power bus might blink. If we don't save the flight log to disk first, we lose everything.\"\n\nSERA: \"Write it on a background thread with background_spawn and sync back via Task<R> so the bridge never freezes mid-burn.\"",
             source: S6_E05_SOURCE,
         },
     ],

@@ -4,98 +4,98 @@ use gpui::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum BiomeTheme {
-    CloudForest,
-    AbyssalReef,
-    Alpine,
+enum AlertTheme {
+    Nominal,
+    Caution,
+    RedAlert,
 }
 
-impl BiomeTheme {
+impl AlertTheme {
     fn label(self) -> &'static str {
         match self {
-            Self::CloudForest => "Cloud Forest",
-            Self::AbyssalReef => "Abyssal Reef",
-            Self::Alpine => "Alpine",
+            Self::Nominal => "Nominal",
+            Self::Caution => "Caution",
+            Self::RedAlert => "Red Alert",
         }
     }
 
     fn accent(self) -> u32 {
         match self {
-            Self::CloudForest => 0x34D399,
-            Self::AbyssalReef => 0x38BDF8,
-            Self::Alpine => 0xA78BFA,
+            Self::Nominal => 0x22D3EE,
+            Self::Caution => 0xFBBF24,
+            Self::RedAlert => 0xF43F5E,
         }
     }
 
     fn surface_tint(self) -> u32 {
         match self {
-            Self::CloudForest => 0x0B1512,
-            Self::AbyssalReef => 0x09131C,
-            Self::Alpine => 0x11101C,
+            Self::Nominal => 0x09131C,
+            Self::Caution => 0x16120B,
+            Self::RedAlert => 0x1A0C12,
         }
     }
 
     fn card_tint(self) -> u32 {
         match self {
-            Self::CloudForest => 0x11211B,
-            Self::AbyssalReef => 0x0F1E2B,
-            Self::Alpine => 0x1A182B,
+            Self::Nominal => 0x0F1E2B,
+            Self::Caution => 0x211B11,
+            Self::RedAlert => 0x26131B,
         }
     }
 }
 
 #[derive(Clone)]
-struct Specimen {
+struct Subsystem {
     name: &'static str,
-    scientific: &'static str,
-    biome: &'static str,
+    code: &'static str,
+    sector: &'static str,
     status: &'static str,
-    elevation_or_depth: &'static str,
+    load: &'static str,
     notes: &'static str,
-    observed: bool,
+    online: bool,
     radar_pos: (f32, f32),
 }
 
-fn default_specimens() -> Vec<Specimen> {
+fn default_subsystems() -> Vec<Subsystem> {
     vec![
-        Specimen {
-            name: "Snow Leopard",
-            scientific: "Panthera uncia",
-            biome: "Alpine",
-            status: "Vulnerable",
-            elevation_or_depth: "4,200 m",
-            notes: "Fresh pugmarks traced along windswept granite moraine ridges at dawn.",
-            observed: true,
+        Subsystem {
+            name: "Life Support",
+            code: "O2-SCRUBBER-01",
+            sector: "Deck A",
+            status: "Stable",
+            load: "101.3 kPa",
+            notes: "Oxygen scrubbers and thermal loops online across Bridge and Cryo-Bay.",
+            online: true,
             radar_pos: (-0.42, -0.35),
         },
-        Specimen {
-            name: "Moon Jellyfish",
-            scientific: "Aurelia aurita",
-            biome: "Abyssal Reef",
-            status: "Abundant",
-            elevation_or_depth: "-180 m",
-            notes: "Translucent bell pulses rhythmically through bioluminescent twilight currents.",
-            observed: false,
+        Subsystem {
+            name: "Airlock-B Seal",
+            code: "BULKHEAD-L3",
+            sector: "Deck B",
+            status: "Locked",
+            load: "14 min O2",
+            notes: "Manual Level-3 override engaged from Deck A terminal at 03:14 ship-time.",
+            online: false,
             radar_pos: (0.48, -0.22),
         },
-        Specimen {
-            name: "Ghost Orchid",
-            scientific: "Dendrophylax lindenii",
-            biome: "Cloud Forest",
-            status: "Rare",
-            elevation_or_depth: "1,150 m",
-            notes: "Leafless epiphytic bloom suspended in warm cypress mist after rainfall.",
-            observed: true,
+        Subsystem {
+            name: "Deep-Space Dish",
+            code: "COMMS-1420",
+            sector: "Dorsal Array",
+            status: "Tracking",
+            load: "1420.4 MHz",
+            notes: "Locked onto repeating encrypted distress beacon 12 km off port bow.",
+            online: true,
             radar_pos: (-0.28, 0.44),
         },
-        Specimen {
-            name: "Axolotl",
-            scientific: "Ambystoma mexicanum",
-            biome: "Cloud Forest",
-            status: "Critical",
-            elevation_or_depth: "2,240 m",
-            notes: "Feathery crimson gills shimmer gently in cool spring-fed volcanic canals.",
-            observed: false,
+        Subsystem {
+            name: "Warp Core",
+            code: "REACTOR-MK9",
+            sector: "Engineering",
+            status: "Standby",
+            load: "3,400 kN",
+            notes: "Three starboard thruster valves queued for triage before slingshot burn.",
+            online: false,
             radar_pos: (0.36, 0.38),
         },
     ]
@@ -113,9 +113,9 @@ pub struct PreviewView {
     ep_id: &'static str,
     ep_title: &'static str,
     ep_subtitle: &'static str,
-    specimens: Vec<Specimen>,
+    systems: Vec<Subsystem>,
     selected_idx: usize,
-    theme: BiomeTheme,
+    theme: AlertTheme,
     sync_active: bool,
     pulse_phase: f32,
     last_event: SharedString,
@@ -127,12 +127,12 @@ pub struct PreviewView {
     s2_accordion_open: bool,
     s3_ledger_row: usize,
     s3_grid_view: bool,
-    s4_altitude_m: u32,
+    s4_burn_kn: u32,
     s4_tags: Vec<&'static str>,
     s5_zoom_pct: u32,
     s5_triage_col: usize,
     s6_history_step: usize,
-    s6_confidence_pct: u32,
+    s6_reactor_pct: u32,
     s7_a11y_rings: bool,
     s7_renders: usize,
 }
@@ -143,14 +143,14 @@ impl PreviewView {
             season_idx: 0,
             ep_idx: 0,
             ep_id: "s1e01",
-            ep_title: "Field Journal Shell",
-            ep_subtitle: "fn main(), open_window, Render, & Specimen Card",
-            specimens: default_specimens(),
+            ep_title: "Cold Boot Shell",
+            ep_subtitle: "fn main(), open_window, Render, & Subsystem Card",
+            systems: default_subsystems(),
             selected_idx: 0,
-            theme: BiomeTheme::CloudForest,
+            theme: AlertTheme::Nominal,
             sync_active: true,
             pulse_phase: 0.0,
-            last_event: SharedString::from("Initialized WildAtlas field bus"),
+            last_event: SharedString::from("HELIO-OS bridge bus initialized"),
             quick_note_open: false,
             quick_note_draft: 0,
             s2_modal_open: false,
@@ -158,12 +158,12 @@ impl PreviewView {
             s2_accordion_open: true,
             s3_ledger_row: 1,
             s3_grid_view: false,
-            s4_altitude_m: 3400,
-            s4_tags: vec!["Alpine", "Nocturnal", "Rare"],
+            s4_burn_kn: 3400,
+            s4_tags: vec!["Helios-Cipher", "Priority-1", "Future-Stamp"],
             s5_zoom_pct: 150,
             s5_triage_col: 1,
             s6_history_step: 2,
-            s6_confidence_pct: 84,
+            s6_reactor_pct: 84,
             s7_a11y_rings: true,
             s7_renders: 1,
         }
@@ -185,7 +185,7 @@ impl PreviewView {
         self.ep_subtitle = ep_subtitle;
         let stage = self.stage();
         if stage < 2 {
-            self.theme = BiomeTheme::CloudForest;
+            self.theme = AlertTheme::Nominal;
         }
         if stage < 7 {
             self.quick_note_open = false;
@@ -217,29 +217,29 @@ impl PreviewView {
     }
 
     fn observed_count(&self) -> usize {
-        self.specimens.iter().filter(|s| s.observed).count()
+        self.systems.iter().filter(|s| s.online).count()
     }
 
     fn toggle_observed(&mut self, idx: usize, cx: &mut Context<Self>) {
-        if let Some(spec) = self.specimens.get_mut(idx) {
-            spec.observed = !spec.observed;
-            let state = if spec.observed { "Observed" } else { "Unseen" };
+        if let Some(spec) = self.systems.get_mut(idx) {
+            spec.online = !spec.online;
+            let state = if spec.online { "Online" } else { "Offline" };
             self.last_event = SharedString::from(format!("Marked {} -> {}", spec.name, state));
             cx.notify();
         }
     }
 
     fn select_specimen(&mut self, idx: usize, cx: &mut Context<Self>) {
-        if idx < self.specimens.len() {
+        if idx < self.systems.len() {
             self.selected_idx = idx;
-            let name = self.specimens[idx].name;
+            let name = self.systems[idx].name;
             self.last_event = SharedString::from(format!("Selected {}", name));
             cx.notify();
         }
     }
 
     fn step_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let len = self.specimens.len() as isize;
+        let len = self.systems.len() as isize;
         if len == 0 {
             return;
         }
@@ -292,7 +292,7 @@ impl PreviewView {
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(0xF1F5F9))
-                                    .child("WILDATLAS"),
+                                    .child("HELIO-OS"),
                             )
                             .child(
                                 div()
@@ -323,9 +323,9 @@ impl PreviewView {
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(0x34D399))
                                         .child(format!(
-                                            "{} / {} Observed",
+                                            "{} / {} Online",
                                             self.observed_count(),
-                                            self.specimens.len()
+                                            self.systems.len()
                                         )),
                                 )
                                 .child(
@@ -346,7 +346,7 @@ impl PreviewView {
                                                 cx.notify();
                                             }),
                                         )
-                                        .child("Quick Note"),
+                                        .child("Bridge Log"),
                                 )
                             })
                             .when(has_sync, |el| {
@@ -369,9 +369,9 @@ impl PreviewView {
                                                 this.sync_active = !this.sync_active;
                                                 this.last_event = SharedString::from(
                                                     if this.sync_active {
-                                                        "Habitat sync resumed"
+                                                        "Hull telemetry resumed"
                                                     } else {
-                                                        "Habitat sync paused"
+                                                        "Hull telemetry paused"
                                                     },
                                                 );
                                                 cx.notify();
@@ -389,9 +389,9 @@ impl PreviewView {
                                                 .text_xs()
                                                 .text_color(rgb(0xCBD5E1))
                                                 .child(if self.sync_active {
-                                                    "Sync: Live"
+                                                    "Telemetry: Live"
                                                 } else {
-                                                    "Sync: Paused"
+                                                    "Telemetry: Paused"
                                                 }),
                                         ),
                                 )
@@ -416,12 +416,12 @@ impl PreviewView {
                                             .text_xs()
                                             .text_color(rgb(0x94A3B8))
                                             .mr_1()
-                                            .child("Biome:"),
+                                            .child("Alert:"),
                                     )
                                     .children([
-                                        BiomeTheme::CloudForest,
-                                        BiomeTheme::AbyssalReef,
-                                        BiomeTheme::Alpine,
+                                        AlertTheme::Nominal,
+                                        AlertTheme::Caution,
+                                        AlertTheme::RedAlert,
                                     ].into_iter().map(|theme| {
                                         let active = self.theme == theme;
                                         let t_accent = theme.accent();
@@ -461,7 +461,7 @@ impl PreviewView {
                                                 cx.listener(move |this, _, _, cx| {
                                                     this.theme = theme;
                                                     this.last_event = SharedString::from(format!(
-                                                        "Switched biome -> {}",
+                                                        "Alert mode -> {}",
                                                         theme.label()
                                                     ));
                                                     cx.notify();
@@ -526,7 +526,7 @@ impl PreviewView {
     fn render_specimen_card(
         &self,
         idx: usize,
-        spec: &Specimen,
+        spec: &Subsystem,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let stage = self.stage();
@@ -544,7 +544,7 @@ impl PreviewView {
         let border_col = if is_selected {
             rgb(accent)
         } else if stage == 1 {
-            rgb(if spec.observed { 0x34D399 } else { 0x1E2430 })
+            rgb(if spec.online { 0x34D399 } else { 0x1E2430 })
         } else if stage == 0 {
             rgb(0x1E2430)
         } else {
@@ -599,7 +599,7 @@ impl PreviewView {
                                     div()
                                         .text_xs()
                                         .text_color(rgb(0x94A3B8))
-                                        .child(spec.scientific),
+                                        .child(spec.code),
                                 )
                             }),
                     )
@@ -627,10 +627,10 @@ impl PreviewView {
                                     } else {
                                         rgb(0xCBD5E1)
                                     })
-                                    .child(spec.biome),
+                                    .child(spec.sector),
                             )
                             .when(can_toggle, |row| {
-                                let badge_col = if spec.observed { 0x34D399 } else { 0x64748B };
+                                let badge_col = if spec.online { 0x34D399 } else { 0x64748B };
                                 row.child(
                                     div()
                                         .px(px(6.0))
@@ -642,7 +642,7 @@ impl PreviewView {
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(badge_col))
-                                        .child(if spec.observed { "Observed" } else { "Unseen" }),
+                                        .child(if spec.online { "Online" } else { "Offline" }),
                                 )
                             }),
                     ),
@@ -663,7 +663,7 @@ impl PreviewView {
                         .text_xs()
                         .text_color(rgb(0x64748B))
                         .child(format!("Status: {}", spec.status))
-                        .child(spec.elevation_or_depth),
+                        .child(spec.load),
                 )
             })
     }
@@ -673,10 +673,10 @@ impl PreviewView {
         let phase = self.pulse_phase;
         let selected = self.selected_idx;
         let blips: Vec<(f32, f32, bool, bool)> = self
-            .specimens
+            .systems
             .iter()
             .enumerate()
-            .map(|(i, s)| (s.radar_pos.0, s.radar_pos.1, s.observed, i == selected))
+            .map(|(i, s)| (s.radar_pos.0, s.radar_pos.1, s.online, i == selected))
             .collect();
 
         canvas(
@@ -756,7 +756,7 @@ impl PreviewView {
     fn render_split_inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let accent = self.theme.accent();
         let card_bg = self.theme.card_tint();
-        let spec = &self.specimens[self.selected_idx];
+        let spec = &self.systems[self.selected_idx];
 
         div()
             .flex()
@@ -768,7 +768,7 @@ impl PreviewView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .children(self.specimens.iter().enumerate().map(|(idx, s)| {
+                    .children(self.systems.iter().enumerate().map(|(idx, s)| {
                         let selected = idx == self.selected_idx;
                         div()
                             .id(SharedString::from(format!("split-item-{}", idx)))
@@ -805,14 +805,14 @@ impl PreviewView {
                                             .w(px(7.0))
                                             .h(px(7.0))
                                             .rounded_full()
-                                            .bg(rgb(if s.observed { 0x34D399 } else { 0x475569 })),
+                                            .bg(rgb(if s.online { 0x34D399 } else { 0x475569 })),
                                     ),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(rgb(0x94A3B8))
-                                    .child(s.biome),
+                                    .child(s.sector),
                             )
                     })),
             )
@@ -847,7 +847,7 @@ impl PreviewView {
                                         div()
                                             .text_xs()
                                             .text_color(rgb(accent))
-                                            .child(spec.scientific),
+                                            .child(spec.code),
                                     ),
                             )
                             .child(
@@ -857,20 +857,20 @@ impl PreviewView {
                                     .px_2()
                                     .py_1()
                                     .rounded_sm()
-                                    .bg(if spec.observed {
+                                    .bg(if spec.online {
                                         rgba(0x34D39926)
                                     } else {
                                         rgba(0xFFFFFF10)
                                     })
                                     .border_1()
-                                    .border_color(if spec.observed {
+                                    .border_color(if spec.online {
                                         rgb(0x34D399)
                                     } else {
                                         rgba(0xFFFFFF22)
                                     })
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if spec.observed {
+                                    .text_color(if spec.online {
                                         rgb(0x34D399)
                                     } else {
                                         rgb(0xCBD5E1)
@@ -881,10 +881,10 @@ impl PreviewView {
                                             this.toggle_observed(this.selected_idx, cx);
                                         }),
                                     )
-                                    .child(if spec.observed {
-                                        "Observed"
+                                    .child(if spec.online {
+                                        "Online"
                                     } else {
-                                        "Mark Observed"
+                                        "Bring Online"
                                     }),
                             ),
                     )
@@ -894,9 +894,9 @@ impl PreviewView {
                             .gap_3()
                             .text_xs()
                             .text_color(rgb(0x94A3B8))
-                            .child(format!("Biome: {}", spec.biome))
+                            .child(format!("Sector: {}", spec.sector))
                             .child(format!("Status: {}", spec.status))
-                            .child(format!("Range: {}", spec.elevation_or_depth)),
+                            .child(format!("Load: {}", spec.load)),
                     )
                     .child(
                         div()
@@ -944,9 +944,9 @@ impl PreviewView {
                             cx.listener(|this, _, _, cx| {
                                 this.s2_modal_open = !this.s2_modal_open;
                                 this.last_event = SharedString::from(if this.s2_modal_open {
-                                    "Opened DeleteModal (deferred + occlude)"
+                                    "Opened OverrideModal (deferred + occlude)"
                                 } else {
-                                    "Dismissed DeleteModal"
+                                    "Dismissed OverrideModal"
                                 });
                                 cx.notify();
                             }),
@@ -954,7 +954,7 @@ impl PreviewView {
                         .child(if self.s2_modal_open {
                             "Modal: Open (Click to Close)"
                         } else {
-                            "Test Delete Modal"
+                            "Test Override Modal"
                         }),
                 )
                 .child(
@@ -974,7 +974,7 @@ impl PreviewView {
                             cx.listener(|this, _, _, cx| {
                                 this.s2_toast_count += 1;
                                 this.last_event = SharedString::from(format!(
-                                    "Toast #{}: Sighting synced",
+                                    "Toast #{}: Alert logged",
                                     this.s2_toast_count
                                 ));
                                 cx.notify();
@@ -1015,7 +1015,7 @@ impl PreviewView {
                     div()
                         .text_xs()
                         .text_color(rgb(0xCBD5E1))
-                        .child(format!("Virtual Ledger: row {} / 10,000", self.s3_ledger_row)),
+                        .child(format!("Black Box: row {} / 10,000", self.s3_ledger_row)),
                 )
                 .child(
                     div()
@@ -1073,7 +1073,7 @@ impl PreviewView {
                     div()
                         .text_xs()
                         .text_color(rgb(0xCBD5E1))
-                        .child(format!("Altitude: {} m", self.s4_altitude_m)),
+                        .child(format!("Burn: {} kN", self.s4_burn_kn)),
                 )
                 .child(
                     div()
@@ -1088,11 +1088,11 @@ impl PreviewView {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
-                                this.s4_altitude_m = this.s4_altitude_m.saturating_sub(250);
+                                this.s4_burn_kn = this.s4_burn_kn.saturating_sub(250);
                                 cx.notify();
                             }),
                         )
-                        .child("-250m"),
+                        .child("-250 kN"),
                 )
                 .child(
                     div()
@@ -1107,11 +1107,11 @@ impl PreviewView {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
-                                this.s4_altitude_m = (this.s4_altitude_m + 250).min(8800);
+                                this.s4_burn_kn = (this.s4_burn_kn + 250).min(8800);
                                 cx.notify();
                             }),
                         )
-                        .child("+250m"),
+                        .child("+250 kN"),
                 )
                 .children(self.s4_tags.iter().enumerate().map(|(i, &tag)| {
                     div()
@@ -1130,7 +1130,7 @@ impl PreviewView {
                                     this.s4_tags.remove(i);
                                 }
                                 if this.s4_tags.is_empty() {
-                                    this.s4_tags = vec!["Alpine", "Nocturnal", "Rare"];
+                                    this.s4_tags = vec!["Helios-Cipher", "Priority-1", "Future-Stamp"];
                                 }
                                 cx.notify();
                             }),
@@ -1139,7 +1139,7 @@ impl PreviewView {
                 }))
                 .into_any_element(),
             4 => {
-                let stages = ["Incoming", "Reviewing", "Verified"];
+                let stages = ["Broken", "Fixing", "Verified"];
                 div()
                     .flex()
                     .flex_row()
@@ -1188,7 +1188,7 @@ impl PreviewView {
                                 cx.listener(move |this, _, _, cx| {
                                     this.s5_triage_col = i;
                                     this.last_event =
-                                        SharedString::from(format!("Triage -> {label}"));
+                                        SharedString::from(format!("Repair -> {label}"));
                                     cx.notify();
                                 }),
                             )
@@ -1215,8 +1215,8 @@ impl PreviewView {
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
                                 this.s6_history_step = this.s6_history_step.saturating_sub(1);
-                                this.s6_confidence_pct =
-                                    this.s6_confidence_pct.saturating_sub(8).max(20);
+                                this.s6_reactor_pct =
+                                    this.s6_reactor_pct.saturating_sub(8).max(20);
                                 cx.notify();
                             }),
                         )
@@ -1236,7 +1236,7 @@ impl PreviewView {
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
                                 this.s6_history_step = (this.s6_history_step + 1).min(8);
-                                this.s6_confidence_pct = (this.s6_confidence_pct + 8).min(100);
+                                this.s6_reactor_pct = (this.s6_reactor_pct + 8).min(100);
                                 cx.notify();
                             }),
                         )
@@ -1247,8 +1247,8 @@ impl PreviewView {
                         .text_xs()
                         .text_color(rgb(accent))
                         .child(format!(
-                            "History #{} · Confidence {}%",
-                            self.s6_history_step, self.s6_confidence_pct
+                            "History #{} · Reactor {}%",
+                            self.s6_history_step, self.s6_reactor_pct
                         )),
                 )
                 .into_any_element(),
@@ -1329,12 +1329,12 @@ impl PreviewView {
     fn render_quick_note_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let accent = self.theme.accent();
         let presets = [
-            "Acoustic lure deployed near ridge.",
-            "Humidity 92% — orchid bloom active.",
-            "Water sample pH 7.4 logged.",
+            "Thruster valve #3 recalibrated.",
+            "Beacon carrier locked at 1420.4 MHz.",
+            "Airlock-B pressure equalized to 101.3 kPa.",
         ];
         let note_text = presets[self.quick_note_draft % presets.len()];
-        let spec_name = self.specimens[self.selected_idx].name;
+        let spec_name = self.systems[self.selected_idx].name;
 
         deferred(
             div()
@@ -1362,7 +1362,7 @@ impl PreviewView {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(accent))
-                                .child(format!("QUICK NOTE · {}", spec_name)),
+                                .child(format!("BRIDGE LOG · {}", spec_name)),
                         )
                         .child(
                             div()
@@ -1427,7 +1427,7 @@ impl PreviewView {
                                     MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
                                         this.last_event = SharedString::from(format!(
-                                            "Saved field note for {}",
+                                            "Logged bridge note for {}",
                                             spec_name
                                         ));
                                         this.quick_note_open = false;
@@ -1458,7 +1458,7 @@ impl Render for PreviewView {
             self.theme.surface_tint()
         };
         let split_mode = stage >= 5;
-        let visible_count = if stage < 3 { 1 } else { self.specimens.len() };
+        let visible_count = if stage < 3 { 1 } else { self.systems.len() };
 
         div()
             .relative()
@@ -1477,7 +1477,7 @@ impl Render for PreviewView {
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(0xF1F5F9))
-                        .child("WILDATLAS // FIELD JOURNAL"),
+                        .child("HELIO-OS // BRIDGE CONSOLE"),
                 )
             })
             .when(stage >= 2, |el| el.child(self.render_header(cx)))
@@ -1485,7 +1485,7 @@ impl Render for PreviewView {
             .when(!split_mode, |el| {
                 let mut cards = Vec::with_capacity(visible_count);
                 for idx in 0..visible_count {
-                    cards.push(self.render_specimen_card(idx, &self.specimens[idx], cx));
+                    cards.push(self.render_specimen_card(idx, &self.systems[idx], cx));
                 }
                 el.child(div().flex().flex_col().gap_2().children(cards))
             })

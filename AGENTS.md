@@ -15,7 +15,7 @@
 
 ## Curriculum & Content Guardrails
 - **PC/Desktop-only scope:** Exclude mobile-only gestures (swipe-to-archive, pull-to-refresh).
-- **Lore voice:** Write episode `lore` in a Tolkien × Rowling (Newt Scamander) field-chronicle voice describing the situation and our expedition's mission — **never** write `"you want to..."`.
+- **Story voice:** Write episode `lore` as crisp, plain-English sci-fi dialogue scenes (`VEX:`, `SERA:`, short `[stage beats]`) for **HELIO-OS** (*The Martian* × *Outer Wilds* × *Portal*) — never use pretentious archaic prose or `"you want to..."`.
 - **Code formatting & order:** Episode snippets must follow standard `rustfmt` layout in logical top-to-bottom order (`/// @static` `use` imports → `/// @static` blank spacer → structs/actions → `impl`), with consistent plain `()` delimiters.
 - **Runnable-matches-authored invariant:** What the user runs must strictly match what they have written or seen up to that episode. Episode 1 (`src/main.rs`) must include a real runnable `fn main()` (`gpui_platform::application().run(...)`), and `PreviewView` must never display unauthored features or extra data ahead of the learner's current episode.
 

@@ -28,34 +28,6 @@ impl GhostProtoApp {
                     .gap_3()
                     .child(
                         div()
-                            .id("sidebar-toggle-btn")
-                            .px_2p5()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette::BG_BUTTON))
-                            .border_1()
-                            .border_color(rgb(if self.sidebar_open {
-                                palette::ACCENT_CYAN
-                            } else {
-                                palette::BORDER_BUTTON
-                            }))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(if self.sidebar_open {
-                                palette::ACCENT_CYAN
-                            } else {
-                                palette::TEXT_MUTED
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.sidebar_open = !this.sidebar_open;
-                                window.focus(&this.focus_handle, cx);
-                                cx.notify();
-                            }))
-                            .child("Files"),
-                    )
-                    .child(
-                        div()
                             .relative()
                             .child(
                                 div()
@@ -129,34 +101,6 @@ impl GhostProtoApp {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(
-                        div()
-                            .id("lore-toggle-btn")
-                            .px_2p5()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette::BG_BUTTON))
-                            .border_1()
-                            .border_color(rgb(if self.lore_open {
-                                palette::ACCENT_PURPLE
-                            } else {
-                                palette::BORDER_BUTTON
-                            }))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(if self.lore_open {
-                                palette::ACCENT_PURPLE
-                            } else {
-                                palette::TEXT_MUTED
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.lore_open = !this.lore_open;
-                                window.focus(&this.focus_handle, cx);
-                                cx.notify();
-                            }))
-                            .child("Lore"),
-                    )
                     .when(done, |el| {
                         el.when_some(self.next_episode_target(), |el, (ns, ne, label)| {
                             el.child(

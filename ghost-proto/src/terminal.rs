@@ -5,46 +5,6 @@ use gpui::{
 };
 
 impl GhostProtoApp {
-    /// Builds concise rustc-style typo diagnostics for any mismatched typed characters.
-    pub(crate) fn collect_typo_diagnostics(&self) -> Vec<String> {
-        let ep = self.current_episode();
-        let mut out = Vec::new();
-        let mut offset = 0usize;
-        let last_code_idx = self.current_lines.iter().rposition(|l| !l.is_static);
-
-        for (line_idx, line) in self.current_lines.iter().enumerate() {
-            if line.is_static {
-                continue;
-            }
-            let mut col = 1usize;
-            for span in &line.spans {
-                for expected in span.text.chars() {
-                    if let Some(&actual) = self.typed.get(offset)
-                        && actual != expected
-                    {
-                        out.push(format!(
-                            "error[typo]: expected `{}` but typed `{}` --> wild-atlas/{}:{}:{}",
-                            expected.escape_debug(),
-                            actual.escape_debug(),
-                            ep.active_file,
-                            line_idx + 1,
-                            col
-                        ));
-                        if out.len() >= 6 {
-                            return out;
-                        }
-                    }
-                    offset += 1;
-                    col += 1;
-                }
-            }
-            if Some(line_idx) != last_code_idx {
-                offset += 1;
-            }
-        }
-        out
-    }
-
     pub(crate) fn scroll_terminal_to_bottom(&self) {
         let max_y = f32::from(self.terminal_scroll.max_offset().y);
         if max_y > 0.0 {
@@ -81,10 +41,13 @@ impl GhostProtoApp {
                     || trimmed.starts_with("Running")
                 {
                     palette::ACCENT_EMERALD
+                } else if trimmed.starts_with("--> ") {
+                    palette::ACCENT_SKY
                 } else {
                     palette::TEXT_MUTED
                 };
-                // Parse `--> wild-atlas/<file>:<line>:<col>` so clicking a diagnostic jumps straight to it.
+                // Parse real rustc locations (`--> src/main.rs:16:5` or `--> src/lib.rs:16:5`)
+                // so clicking any error location jumps the editor cursor directly to it.
                 let jump_target = line.rsplit_once("--> ").and_then(|(_, loc)| {
                     let mut parts = loc.rsplitn(3, ':');
                     let col: usize = parts.next()?.trim().parse().ok()?;
@@ -115,11 +78,11 @@ impl GhostProtoApp {
             .collect();
 
         let (_, _, errors, _, done) = self.stats();
-        let can_show_app = done && errors == 0;
+        let can_show_app = done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
 
         div()
             .id("terminal-drawer")
-            .h(px(184.0))
+            .h(px(204.0))
             .w_full()
             .rounded_xl()
             .bg(rgb(0x090b0f))
@@ -148,7 +111,7 @@ impl GhostProtoApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette::TEXT_MUTED))
-                                    .child("TERMINAL // cargo run"),
+                                    .child("TERMINAL // cargo"),
                             )
                             .child(
                                 div()
@@ -217,6 +180,7 @@ impl GhostProtoApp {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_output = "".into();
                                         this.terminal_status = "IDLE".into();
+                                        this.compiler_error_lines.clear();
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
                                     }))
@@ -236,6 +200,7 @@ impl GhostProtoApp {
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_open = false;
+                                        this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
                                     }))

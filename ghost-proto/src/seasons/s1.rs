@@ -5,16 +5,16 @@ const S1_E01_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     rgb,
 /// @static };
 /// @static
-struct Specimen {
+struct Subsystem {
     name: &'static str,
-    biome: &'static str,
+    sector: &'static str,
 }
 
-struct WildAtlas {
-    specimen: Specimen,
+struct HelioOs {
+    system: Subsystem,
 }
 
-impl Render for WildAtlas {
+impl Render for HelioOs {
     fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
@@ -23,7 +23,7 @@ impl Render for WildAtlas {
             .size_full()
             .p_6()
             .bg(rgb(0x0b0e14))
-            .child("WILDATLAS // FIELD JOURNAL")
+            .child("HELIO-OS // BRIDGE CONSOLE")
             .child(
                 div()
                     .p_4()
@@ -31,8 +31,8 @@ impl Render for WildAtlas {
                     .border_1()
                     .bg(rgb(0x11151e))
                     .border_color(rgb(0x1e2430))
-                    .child(self.specimen.name)
-                    .child(self.specimen.biome),
+                    .child(self.system.name)
+                    .child(self.system.sector),
             )
     }
 }
@@ -40,10 +40,10 @@ impl Render for WildAtlas {
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
         cx.open_window(WindowOptions::default(), |_w, cx| {
-            cx.new(|_| WildAtlas {
-                specimen: Specimen {
-                    name: "Snow Leopard",
-                    biome: "Alpine",
+            cx.new(|_| HelioOs {
+                system: Subsystem {
+                    name: "Life Support",
+                    sector: "Deck A",
                 },
             })
         })
@@ -53,21 +53,21 @@ fn main() {
 
 const S1_E02_SOURCE: &str = r#"/// @static use gpui::{Context, Entity, IntoElement, MouseButton, div, prelude::*, rgb};
 /// @static
-struct Specimen {
+struct Subsystem {
     name: &'static str,
-    biome: &'static str,
-    observed: bool,
+    sector: &'static str,
+    online: bool,
 }
 
-struct WildAtlas {
-    specimen: Entity<Specimen>,
+struct HelioOs {
+    system: Entity<Subsystem>,
 }
 
-impl WildAtlas {
-    fn render_specimen(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let entry = self.specimen.read(cx);
-        let accent = if entry.observed { 0x34d399 } else { 0x1e2430 };
-        let status = if entry.observed { "Observed" } else { "Unseen" };
+impl HelioOs {
+    fn render_system(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let entry = self.system.read(cx);
+        let accent = if entry.online { 0x34d399 } else { 0x1e2430 };
+        let status = if entry.online { "Online" } else { "Offline" };
         div()
             .p_4()
             .rounded_md()
@@ -77,8 +77,8 @@ impl WildAtlas {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _ev, _w, cx| {
-                    this.specimen.update(cx, |item, cx| {
-                        item.observed = !item.observed;
+                    this.system.update(cx, |item, cx| {
+                        item.online = !item.online;
                         cx.notify();
                     });
                     cx.notify();
@@ -91,23 +91,23 @@ impl WildAtlas {
 
 const S1_E03_SOURCE: &str = r#"/// @static use gpui::{App, Global, IntoElement, RenderOnce, Window, div, prelude::*, rgb};
 /// @static
-struct BiomeTheme {
+struct AlertTheme {
     badge_bg: u32,
     accent: u32,
 }
 
-impl Global for BiomeTheme {}
+impl Global for AlertTheme {}
 
 #[derive(IntoElement)]
-struct BiomeBadge {
+struct DeckBadge {
     label: &'static str,
 }
 
-impl RenderOnce for BiomeBadge {
+impl RenderOnce for DeckBadge {
     fn render(self, _w: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<BiomeTheme>();
+        let theme = cx.global::<AlertTheme>();
         div()
-            .group("biome-badge")
+            .group("deck-badge")
             .p_4()
             .rounded_md()
             .border_1()
@@ -116,7 +116,7 @@ impl RenderOnce for BiomeBadge {
             .hover(|s| s.bg(rgb(0x171d2a)))
             .child(
                 div()
-                    .group_hover("biome-badge", |s| s.text_color(rgb(theme.accent)))
+                    .group_hover("deck-badge", |s| s.text_color(rgb(theme.accent)))
                     .child(self.label),
             )
     }
@@ -126,38 +126,38 @@ const S1_E04_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     Context, FocusHandle, IntoElement, Render, Window, actions, div, prelude::*,
 /// @static };
 /// @static
-actions!(wild_atlas, [PrevSpecimen, NextSpecimen]);
+actions!(helio_os, [PrevSystem, NextSystem]);
 
-struct WildAtlas {
+struct HelioOs {
     focus: FocusHandle,
     selected: usize,
 }
 
-impl Render for WildAtlas {
+impl Render for HelioOs {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &PrevSpecimen, _w, cx| {
+            .on_action(cx.listener(|this, _: &PrevSystem, _w, cx| {
                 this.selected = this.selected.saturating_sub(1);
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &NextSpecimen, _w, cx| {
+            .on_action(cx.listener(|this, _: &NextSystem, _w, cx| {
                 this.selected = (this.selected + 1) % 4;
                 cx.notify();
             }))
-            .child("Use J / K or Arrow Keys to browse specimens")
+            .child("Use J / K or Arrow Keys to cycle ship systems")
     }
 }"#;
 
 const S1_E05_SOURCE: &str = r#"/// @static use gpui::{Context, Timer, WeakEntity};
 /// @static use std::time::Duration;
 /// @static
-struct WildAtlas {
+struct HelioOs {
     pulse: bool,
 }
 
-impl WildAtlas {
-    fn start_sync(&mut self, cx: &mut Context<Self>) {
+impl HelioOs {
+    fn start_telemetry(&mut self, cx: &mut Context<Self>) {
         cx.spawn(|weak: WeakEntity<Self>, mut cx| async move {
             loop {
                 Timer::after(Duration::from_millis(600)).await;
@@ -178,26 +178,26 @@ impl WildAtlas {
 
 const S1_E06_SOURCE: &str = r#"/// @static use gpui::{Context, Entity, EventEmitter, Subscription};
 /// @static
-struct SightingEvent(usize);
+struct SystemSelected(usize);
 
-struct SpecimenList;
+struct SystemList;
 
-impl EventEmitter<SightingEvent> for SpecimenList {}
+impl EventEmitter<SystemSelected> for SystemList {}
 
-struct WildAtlas {
+struct HelioOs {
     active_id: usize,
     _subs: Vec<Subscription>,
 }
 
-impl WildAtlas {
-    fn wire_events(&mut self, list: &Entity<SpecimenList>, cx: &mut Context<Self>) {
+impl HelioOs {
+    fn wire_bus(&mut self, list: &Entity<SystemList>, cx: &mut Context<Self>) {
         let sub = cx.subscribe(list, |this, _list, ev, cx| {
             this.active_id = ev.0;
             cx.notify();
         });
         self._subs.push(sub);
         list.update(cx, |_, cx| {
-            cx.emit(SightingEvent(0));
+            cx.emit(SystemSelected(0));
         });
     }
 }"#;
@@ -227,42 +227,42 @@ fn render_radar(state: &RadarState) -> impl IntoElement {
 
 pub const SEASON: SeasonSpec = SeasonSpec {
     number: "01",
-    title: "Core GPUI · WildAtlas Foundations",
+    title: "Cold Boot · Core GPUI",
     episodes: &[
         EpisodeSpec {
             id: "s1e01",
             number: "01",
-            title: "Field Journal Shell",
-            subtitle: "fn main(), open_window, Render, & Specimen Card",
+            title: "Cold Boot Shell",
+            subtitle: "fn main(), open_window, Render, & Subsystem Card",
             active_file: "src/main.rs",
             project_files: &["Cargo.toml", "src/main.rs"],
-            lore: "Beyond the pale frost of the upper passes, Snow Leopards vanish into mist faster than ink dries on parchment. Our weathered ledger lies open, yet empty—before any beast of peak or reef can be recorded, we must ignite gpui_platform::application(), open the dark-glass window of WildAtlas, and bind our first Snow Leopard card to the page.",
+            lore: "[Cryo-Pod 04 hisses open. The bridge is pitch black.]\n\nVEX: \"Good morning, Engineer. Good news: you survived cryosleep. Bad news: we're 4.2 light-years off course and the cockpit OS wiped itself.\"\n\nVEX: \"I'm stuck in Safe Mode. Boot gpui_platform::application(), open a window, and draw our first Life Support card before the coffee gets cold.\"",
             source: S1_E01_SOURCE,
         },
         EpisodeSpec {
             id: "s1e02",
             number: "02",
-            title: "Mark Observed",
+            title: "Power Toggle",
             subtitle: "Entity<T>, cx.listener(), & cx.notify()",
             active_file: "src/main.rs",
             project_files: &["Cargo.toml", "src/main.rs"],
-            lore: "A Ghost Orchid blooms only for an hour beneath dripping moss, and is notoriously stubborn about being sketched twice. Yet our ledger remains silent stone: tapping its entry leaves no mark at all. We must house each sighting in an Entity<T>, wire a living cx.listener(), and sound cx.notify() so every observation kindles an emerald seal.",
+            lore: "[A muffled bang echoes from behind Airlock-B.]\n\nSERA (over static): \"Anyone on the bridge?! Life Support is still dark over here!\"\n\nVEX: \"Right—your card is pretty, but clicking it does nothing. Wrap Subsystem in an Entity<T>, wire a cx.listener(), and call cx.notify() so we can actually flip power Online.\"",
             source: S1_E02_SOURCE,
         },
         EpisodeSpec {
             id: "s1e03",
             number: "03",
-            title: "Biome Badges & Themes",
+            title: "Alert Themes & Deck Badges",
             subtitle: "#[derive(IntoElement)], RenderOnce, Global, & .group_hover()",
             active_file: "src/components.rs",
             project_files: &["Cargo.toml", "src/main.rs", "src/theme.rs", "src/components.rs"],
-            lore: "What thrives in the salt-dark of the Abyssal Reef would wither in the wind-scoured Alpine crags, and a tidy naturalist never mixes the ink of one realm with another. We shall forge a reusable BiomeBadge crest under a single Global BiomeTheme lantern, letting .hover() and .group_hover() awaken its gilded edge at the brush of a sleeve.",
+            lore: "SERA: \"Okay, I've got air, thank you. Why is the hallway flashing bright red while your bridge screen looks calm?\"\n\nVEX: \"Because every deck needs a shared AlertTheme in Global state. Build a reusable DeckBadge with RenderOnce and .group_hover() so the whole cockpit shifts color when alert level changes.\"",
             source: S1_E03_SOURCE,
         },
         EpisodeSpec {
             id: "s1e04",
             number: "04",
-            title: "Field Navigation",
+            title: "Cockpit Keybinds",
             subtitle: "FocusHandle, track_focus, actions!, & on_action",
             active_file: "src/actions.rs",
             project_files: &[
@@ -272,30 +272,30 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/components.rs",
                 "src/actions.rs",
             ],
-            lore: "In driving sleet on the high scree, a brass pointer is clumsy and slow; only swift keystrokes keep pace with a fleeing silhouette. Yet the ledger ignores every key until we aim GPUI's unseen lantern—FocusHandle—and bind PrevSpecimen and NextSpecimen to our command.",
+            lore: "[The hull groans as a micrometeoroid grazes Deck C. Your trackball floats off the desk.]\n\nVEX: \"Zero-G tip: never rely on a mouse when the gravity plating flickers. Give HelioOs a FocusHandle and bind PrevSystem and NextSystem with actions! so you can fly the console from the keyboard.\"",
             source: S1_E04_SOURCE,
         },
         EpisodeSpec {
             id: "s1e05",
             number: "05",
-            title: "Habitat Sync Pulse",
+            title: "Hull Telemetry Pulse",
             subtitle: "cx.spawn, WeakEntity, & Timer::after",
-            active_file: "src/sync.rs",
+            active_file: "src/telemetry.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
                 "src/theme.rs",
                 "src/components.rs",
                 "src/actions.rs",
-                "src/sync.rs",
+                "src/telemetry.rs",
             ],
-            lore: "Far out among the kelp beds, distant ward-beacons chime every six hundred milliseconds with news of drifting Moon Jellyfish. A clumsy watchman would freeze the whole camp waiting for the bell; instead we dispatch an async courier with a WeakEntity charm so the atlas breathes undisturbed.",
+            lore: "SERA: \"VEX, is the hull sensor still alive or did it freeze ten minutes ago?\"\n\nVEX: \"Hard to tell without a live heartbeat. Spin up an async loop with cx.spawn, Timer::after, and a WeakEntity handle—if the panel closes, the loop stops cleanly instead of leaking.\"",
             source: S1_E05_SOURCE,
         },
         EpisodeSpec {
             id: "s1e06",
             number: "06",
-            title: "Specimen Event Bus",
+            title: "Bridge Event Bus",
             subtitle: "EventEmitter, cx.emit, cx.subscribe, & Subscription",
             active_file: "src/bus.rs",
             project_files: &[
@@ -304,16 +304,16 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/theme.rs",
                 "src/components.rs",
                 "src/actions.rs",
-                "src/sync.rs",
+                "src/telemetry.rs",
                 "src/bus.rs",
             ],
-            lore: "Our field notes have outgrown a single crowded scroll; the SpecimenList and the DetailInspector must dwell in separate chambers yet know each other's mind. When an Axolotl stirs in the list, cx.emit sends word down the hall—provided we guard our Subscription scroll lest it vanish at block's end.",
+            lore: "VEX: \"Good news: we now have both a SystemList and a Diagnostics Bay. Bad news: they refuse to talk to each other, like two engineers after a merge conflict.\"\n\nVEX: \"Implement EventEmitter<SystemSelected>, fire cx.emit, and store the Subscription so selecting a system updates the diagnostics screen instantly.\"",
             source: S1_E06_SOURCE,
         },
         EpisodeSpec {
             id: "s1e07",
             number: "07",
-            title: "Habitat Radar",
+            title: "Deep-Space Radar",
             subtitle: "canvas(), PathBuilder, & request_animation_frame",
             active_file: "src/radar.rs",
             project_files: &[
@@ -322,11 +322,11 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/theme.rs",
                 "src/components.rs",
                 "src/actions.rs",
-                "src/sync.rs",
+                "src/telemetry.rs",
                 "src/bus.rs",
                 "src/radar.rs",
             ],
-            lore: "Rigid boxes cannot trace the song of deep-water creatures or the wind-ripple across sedge grass. Setting aside rectangles, we take up PathBuilder and the bare GPU canvas to sweep a living sonar wave across the dark glass at every turn of the frame.",
+            lore: "[A faint rhythmic ping cracks through the bridge speakers.]\n\nSERA: \"Wait—did you hear that? We're in uncharted space. Nothing should be out here.\"\n\nVEX: \"Boxes won't draw a sonar sweep. Paint a live GPU radar with canvas(), PathBuilder, and request_animation_frame—there's a beacon 12 km off our port bow.\"",
             source: S1_E07_SOURCE,
         },
     ],

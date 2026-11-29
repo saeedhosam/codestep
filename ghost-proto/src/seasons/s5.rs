@@ -1,84 +1,85 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
 const S5_E01_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     ImageCache, IntoElement, ObjectFit, SharedString, div, img, prelude::*, px,
-/// @static     rgb, svg,
+/// @static     ImageCache, IntoElement, ObjectFit, SharedString, div, img, prelude::*,
+/// @static     px, rgb, svg,
 /// @static };
 /// @static
-struct SpecimenPlate {
-    crest_icon: SharedString,
-    plate_photo: SharedString,
-    caption: &'static str,
+struct HullFrame {
+    label: SharedString,
+    image_path: &'static str,
+    badge_svg: &'static str,
 }
 
-fn render_specimen_plate(plate: &SpecimenPlate, cache: ImageCache) -> impl IntoElement {
+fn render_hull_frame(frame: &HullFrame, cache: ImageCache) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_2()
         .p_4()
         .rounded_md()
         .bg(rgb(0x11151e))
         .child(
-            svg()
-                .path(plate.crest_icon.clone())
-                .size(px(24.0))
-                .text_color(rgb(0x22d3ee)),
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(svg().path(frame.badge_svg).size(px(16.)))
+                .child(frame.label.clone()),
         )
         .child(
-            img(plate.plate_photo.clone())
-                .with_image_cache(cache)
-                .h(px(160.0))
-                .w_full()
+            img(frame.image_path)
+                .w(px(280.))
+                .h(px(180.))
                 .object_fit(ObjectFit::Cover)
+                .with_image_cache(cache)
                 .rounded_md(),
         )
-        .child(plate.caption)
 }"#;
 
 const S5_E02_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     Context, IntoElement, MouseMoveEvent, Pixels, Point, Render, ScrollEvent,
-/// @static     Window, div, point, prelude::*, px, rgb,
+/// @static     Window, div, img, prelude::*, px, rgb,
 /// @static };
 /// @static
-struct SpecimenLoupe {
+struct OpticalLoupe {
     zoom: f32,
     pan: Point<Pixels>,
     dragging: bool,
-    last_pos: Option<Point<Pixels>>,
 }
 
-impl Render for SpecimenLoupe {
+impl Render for OpticalLoupe {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let size_px = 320.0 * self.zoom;
         div()
-            .id("specimen-loupe")
+            .size(px(320.))
             .overflow_hidden()
-            .size_full()
+            .rounded_md()
             .bg(rgb(0x0b0e14))
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _w, cx| {
-                let delta = ev.delta.pixel_delta(px(20.0)).y.0 * 0.005;
-                this.zoom = (this.zoom + delta).clamp(0.5, 6.0);
+                let dy = f32::from(ev.delta.pixel_delta(px(24.)).y);
+                this.zoom = (this.zoom + dy * 0.004).clamp(1.0, 5.0);
                 cx.notify();
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _w, cx| {
                 if this.dragging {
-                    if let Some(prev) = this.last_pos {
-                        this.pan = point(
-                            this.pan.x + (ev.position.x - prev.x),
-                            this.pan.y + (ev.position.y - prev.y),
-                        );
-                    }
-                    this.last_pos = Some(ev.position);
+                    this.pan = ev.position;
                     cx.notify();
                 }
             }))
-            .child(format!("Zoom: {:.1}x", self.zoom))
+            .child(
+                img("assets/beacon_pod.png")
+                    .w(px(size_px))
+                    .h(px(size_px))
+                    .ml(self.pan.x)
+                    .mt(self.pan.y),
+            )
     }
 }"#;
 
 const S5_E03_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     Bounds, Context, IntoElement, PaintQuad, Pixels, Render, Window, canvas, div,
-/// @static     fill, point, prelude::*, px, rgba, size,
+/// @static     Bounds, Context, IntoElement, PaintQuad, Pixels, Render, Window, canvas,
+/// @static     div, fill, point, prelude::*, px, rgba, size,
 /// @static };
 /// @static
 struct PlateCropper {
@@ -86,80 +87,77 @@ struct PlateCropper {
 }
 
 impl PlateCropper {
-    fn render_mask(&self) -> impl IntoElement {
-        let crop = self.crop;
-        canvas(
-            move |_, _, _| crop,
-            move |bounds, crop, window, _| {
-                let veil = rgba(0x070a10b8);
-                let top = Bounds::new(
-                    bounds.origin,
-                    size(bounds.size.width, crop.origin.y - bounds.origin.y),
-                );
-                let bottom = Bounds::new(
-                    point(bounds.origin.x, crop.bottom()),
-                    size(bounds.size.width, bounds.bottom() - crop.bottom()),
-                );
-                window.paint_quad(PaintQuad::from(fill(top, veil)));
-                window.paint_quad(PaintQuad::from(fill(bottom, veil)));
-            },
-        )
-        .size_full()
+    fn mask_quads(&self, outer: Bounds<Pixels>) -> [PaintQuad; 4] {
+        let shade = rgba(0x00000099);
+        let top = fill(
+            Bounds::new(outer.origin, size(outer.size.width, self.crop.top() - outer.top())),
+            shade,
+        );
+        let bottom = fill(
+            Bounds::new(
+                point(outer.left(), self.crop.bottom()),
+                size(outer.size.width, outer.bottom() - self.crop.bottom()),
+            ),
+            shade,
+        );
+        let left = fill(
+            Bounds::new(
+                point(outer.left(), self.crop.top()),
+                size(self.crop.left() - outer.left(), self.crop.size.height),
+            ),
+            shade,
+        );
+        let right = fill(
+            Bounds::new(
+                point(self.crop.right(), self.crop.top()),
+                size(outer.right() - self.crop.right(), self.crop.size.height),
+            ),
+            shade,
+        );
+        [top, bottom, left, right]
     }
 }
 
 impl Render for PlateCropper {
     fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .relative()
-            .size_full()
-            .child(self.render_mask())
-            .child(
-                div()
-                    .absolute()
-                    .left(self.crop.origin.x - px(5.0))
-                    .top(self.crop.origin.y - px(5.0))
-                    .size(px(10.0))
-                    .bg(rgba(0x34d399ff)),
-            )
+        let crop = self.crop;
+        let quads = self.mask_quads(Bounds::new(point(px(0.), px(0.)), size(px(360.), px(240.))));
+        div().relative().w(px(360.)).h(px(240.)).child(canvas(
+            move |_, _, _| (crop, quads),
+            move |_, (_, quads), window, _| {
+                for quad in quads {
+                    window.paint_quad(quad);
+                }
+            },
+        ))
     }
 }"#;
 
 const S5_E04_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     Context, ExternalPaths, IntoElement, PathPromptOptions, Render, Window, div,
-/// @static     prelude::*, relative, rgb,
+/// @static     Context, ExternalPaths, IntoElement, PathPromptOptions, Render, Window,
+/// @static     div, prelude::*, rgb,
 /// @static };
 /// @static use std::path::PathBuf;
 /// @static
-struct SpecimenDropzone {
-    imported: Vec<PathBuf>,
-    progress: f32,
+struct FlightDropzone {
+    loaded_files: Vec<PathBuf>,
 }
 
-impl SpecimenDropzone {
+impl FlightDropzone {
     fn ingest_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
-        cx.spawn(|this, mut cx| async move {
-            let loaded = cx
-                .background_spawn(async move { paths })
-                .await;
-            let _ = this.update(&mut cx, |view, cx| {
-                view.imported.extend(loaded);
-                view.progress = 1.0;
-                cx.notify();
-            });
-        })
-        .detach();
+        self.loaded_files.extend(paths);
+        cx.notify();
     }
 
-    fn browse_plates(&mut self, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
+    fn browse_files(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Select Field Plates".into()),
+            prompt: Some("Select black-box telemetry dumps".into()),
         });
         cx.spawn(|this, mut cx| async move {
-            if let Ok(Ok(Some(paths))) = rx.await {
+            if let Ok(Ok(Some(paths))) = receiver.await {
                 let _ = this.update(&mut cx, |view, cx| view.ingest_paths(paths, cx));
             }
         })
@@ -167,97 +165,91 @@ impl SpecimenDropzone {
     }
 }
 
-impl Render for SpecimenDropzone {
+impl Render for FlightDropzone {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pct = self.progress.clamp(0.0, 1.0);
         div()
-            .id("specimen-dropzone")
             .p_6()
             .rounded_md()
             .border_1()
             .border_color(rgb(0x1e2430))
+            .bg(rgb(0x11151e))
             .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(rgb(0x34d399)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _w, cx| {
                 this.ingest_paths(paths.paths().to_vec(), cx);
             }))
-            .child(div().h_2().w(relative(pct)).bg(rgb(0x22d3ee)))
-            .child(format!("{} plates cataloged", self.imported.len()))
+            .child(format!("Loaded telemetry dumps: {}", self.loaded_files.len()))
     }
 }"#;
 
 const S5_E05_SOURCE: &str = r#"/// @static use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, rgb};
 /// @static
 #[derive(Clone)]
-struct DraggedSighting {
+struct DraggedTask {
     from_col: usize,
-    card_idx: usize,
-    species: &'static str,
+    task: &'static str,
 }
 
-struct Column {
+struct RepairColumn {
     title: &'static str,
-    cards: Vec<&'static str>,
+    items: Vec<&'static str>,
 }
 
-struct TriageBoard {
-    columns: Vec<Entity<Column>>,
+struct RepairBoard {
+    columns: Vec<Entity<RepairColumn>>,
 }
 
-impl Render for TriageBoard {
+impl Render for RepairBoard {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .gap_4()
-            .p_4()
-            .children(self.columns.iter().enumerate().map(|(col_idx, col)| {
-                let col_entity = col.clone();
-                let title = col.read(cx).title;
-                let cards = col.read(cx).cards.clone();
-                div()
-                    .id(("triage-col", col_idx))
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(0x11151e))
-                    .drag_over::<DraggedSighting>(|s, _, _, _| s.bg(rgb(0x182130)))
-                    .on_drop(cx.listener(move |this, drag: &DraggedSighting, _w, cx| {
-                        this.columns[drag.from_col].update(cx, |src, _| {
-                            src.cards.remove(drag.card_idx);
-                        });
-                        col_entity.update(cx, |dst, _| dst.cards.push(drag.species));
-                        cx.notify();
-                    }))
-                    .child(title)
-                    .children(cards.into_iter().enumerate().map(move |(card_idx, species)| {
-                        let payload = DraggedSighting {
-                            from_col: col_idx,
-                            card_idx,
-                            species,
-                        };
-                        div()
-                            .id(("card", col_idx * 100 + card_idx))
-                            .p_2()
-                            .rounded_sm()
-                            .bg(rgb(0x1a2030))
-                            .on_drag(payload, |d, _, _, cx| {
-                                cx.new(|_| div().p_2().bg(rgb(0x22d3ee)).child(d.species))
-                            })
-                            .child(species)
-                    }))
-            }))
+        div().flex().gap_4().children(self.columns.iter().enumerate().map(|(col_idx, col)| {
+            let col_entity = col.clone();
+            let title = col.read(cx).title;
+            let cards = col.read(cx).items.clone();
+            div()
+                .flex_1()
+                .p_3()
+                .rounded_md()
+                .bg(rgb(0x11151e))
+                .border_1()
+                .border_color(rgb(0x1e2430))
+                .drag_over::<DraggedTask>(|style, _, _, _| style.border_color(rgb(0x22d3ee)))
+                .on_drop(cx.listener(move |this, drag: &DraggedTask, _w, cx| {
+                    this.columns[drag.from_col].update(cx, |c, _| {
+                        c.items.retain(|&s| s != drag.task);
+                    });
+                    col_entity.update(cx, |c, _| c.items.push(drag.task));
+                    cx.notify();
+                }))
+                .child(title)
+                .children(cards.into_iter().enumerate().map(move |(card_idx, task)| {
+                    div()
+                        .id(("task", col_idx * 100 + card_idx))
+                        .p_2()
+                        .mt_2()
+                        .rounded_sm()
+                        .bg(rgb(0x1e2430))
+                        .on_drag(
+                            DraggedTask {
+                                from_col: col_idx,
+                                task,
+                            },
+                            |d, _, _, cx| {
+                                cx.new(|_| div().p_2().bg(rgb(0x22d3ee)).child(d.task))
+                            },
+                        )
+                        .child(task)
+                }))
+        }))
     }
 }"#;
 
 const S5_E06_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     App, Context, CursorStyle, IntoElement, Render, Window, WindowBounds,
-/// @static     WindowOptions, bounds, div, point, prelude::*, px, rgb, size,
+/// @static     WindowOptions, div, prelude::*, px, rgb, size,
 /// @static };
 /// @static
 enum PaneNode {
-    Tabs {
-        titles: Vec<&'static str>,
+    Leaf {
+        tabs: Vec<&'static str>,
         active: usize,
     },
     Split {
@@ -267,52 +259,51 @@ enum PaneNode {
     },
 }
 
-struct AtlasWorkbench {
+struct BridgeWorkbench {
     root: PaneNode,
 }
 
-impl AtlasWorkbench {
-    fn pop_out_tab(title: &'static str, cx: &mut App) {
-        let opts = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds(
-                point(px(140.0), px(120.0)),
-                size(px(420.0), px(300.0)),
-            ))),
-            ..Default::default()
-        };
-        let _ = cx.open_window(opts, |_, cx| {
-            cx.new(|_| AtlasWorkbench {
-                root: PaneNode::Tabs {
-                    titles: vec![title],
-                    active: 0,
-                },
-            })
-        });
+impl BridgeWorkbench {
+    fn pop_out_panel(title: &'static str, cx: &mut App) {
+        let bounds = WindowBounds::Windowed(gpui::Bounds::centered(
+            None,
+            size(px(480.), px(360.)),
+            cx,
+        ));
+        let _ = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(bounds),
+                ..Default::default()
+            },
+            |_, cx| cx.new(|_| div().p_4().child(title)),
+        );
     }
 
-    fn render_node(node: &PaneNode) -> gpui::Div {
+    fn render_node(node: &PaneNode) -> gpui::AnyElement {
         match node {
-            PaneNode::Tabs { titles, active } => div()
+            PaneNode::Leaf { tabs, active } => div()
                 .flex_1()
                 .p_3()
                 .bg(rgb(0x11151e))
-                .child(titles[*active]),
+                .child(tabs.get(*active).copied().unwrap_or("Empty"))
+                .into_any_element(),
             PaneNode::Split { left, right, .. } => div()
                 .flex()
                 .size_full()
                 .child(Self::render_node(left))
                 .child(
                     div()
-                        .w(px(4.0))
+                        .w(px(4.))
                         .bg(rgb(0x1e2430))
-                        .cursor(CursorStyle::ResizeColumn),
+                        .cursor(CursorStyle::ResizeLeftRight),
                 )
-                .child(Self::render_node(right)),
+                .child(Self::render_node(right))
+                .into_any_element(),
         }
     }
 }
 
-impl Render for AtlasWorkbench {
+impl Render for BridgeWorkbench {
     fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         Self::render_node(&self.root)
     }
@@ -320,32 +311,42 @@ impl Render for AtlasWorkbench {
 
 pub const SEASON: SeasonSpec = SeasonSpec {
     number: "05",
-    title: "Canvas, Media, Drag-and-Drop & Spatial UI",
+    title: "Hull Cameras & Drone Bay · Media",
     episodes: &[
         EpisodeSpec {
             id: "s5e01",
             number: "01",
-            title: "Specimen Media & Vector Icons",
+            title: "Hull Camera Media & Icons",
             subtitle: "svg(), img(), ObjectFit, & ImageCache",
             active_file: "src/media.rs",
-            project_files: &["Cargo.toml", "src/main.rs", "src/media.rs"],
-            lore: "Ink and parchment scarce capture the iridescent wing-scales of a Morpho moth or the silver crest of a mountain owl. Our expedition opens the lantern-plate vault, pairing crisp svg() guild sigils with cached img() plates framed neatly by ObjectFit.",
+            project_files: &[
+                "Cargo.toml",
+                "src/main.rs",
+                "src/incident_editor.rs",
+                "src/media.rs",
+            ],
+            lore: "SERA: \"I just launched Recon Drone 02 toward the beacon. Its camera feed is live—put it on the main screen!\"\n\nVEX: \"Load the snapshots with img(), ObjectFit::Cover, ImageCache, and crisp svg() camera badges so we don't drop frames while the drone closes in.\"",
             source: S5_E01_SOURCE,
         },
         EpisodeSpec {
             id: "s5e02",
             number: "02",
-            title: "Specimen Loupe (Zoom & Pan)",
+            title: "Optical Zoom & Pan Loupe",
             subtitle: "on_scroll ScrollEvent, on_mouse_move pan, & overflow_hidden",
             active_file: "src/loupe.rs",
-            project_files: &["Cargo.toml", "src/main.rs", "src/media.rs", "src/loupe.rs"],
-            lore: "Beneath the translucent carapace of a glass-shrimp lie tiny branching gills invisible to the naked eye. We fit a brass naturalist's loupe over the viewport—clipping stray edges with overflow_hidden while scroll wheels magnify and steady drags glide across the plate.",
+            project_files: &[
+                "Cargo.toml",
+                "src/main.rs",
+                "src/media.rs",
+                "src/loupe.rs",
+            ],
+            lore: "[The drone's camera spots a scorched metal pod tumbling near the beacon.]\n\nSERA: \"Wait—there's lettering painted on the hull! Zoom in!\"\n\nVEX: \"Wire on_scroll to zoom and on_mouse_move to pan inside an overflow_hidden viewport... oh. Engineer? That pod has YOUR name stenciled on the door.\"",
             source: S5_E02_SOURCE,
         },
         EpisodeSpec {
             id: "s5e03",
             number: "03",
-            title: "Plate Markings Cropper",
+            title: "Hull-Plate Markings Cropper",
             subtitle: "canvas() dimmed PaintQuad masks & corner drag handles",
             active_file: "src/cropper.rs",
             project_files: &[
@@ -355,13 +356,13 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/loupe.rs",
                 "src/cropper.rs",
             ],
-            lore: "A hasty field exposure often catches half a briar hedge alongside the rare horned owl perched within it. Using canvas() to cast smoky PaintQuad veils around the margins and luminous corner handles to draw the frame tight, our archive isolates the true specimen.",
+            lore: "SERA: \"Crop out the star glare around the serial plate so VEX can run optical recognition on the pod's launch code.\"\n\nVEX: \"Paint four dimmed PaintQuad masks on a GPU canvas() around the crop box—let's see when this pod actually launched.\"",
             source: S5_E03_SOURCE,
         },
         EpisodeSpec {
             id: "s5e04",
             number: "04",
-            title: "Field Specimen Dropzone",
+            title: "Telemetry File Dropzone",
             subtitle: "ExternalPaths, drag_over, prompt_for_paths, & background_spawn",
             active_file: "src/dropzone.rs",
             project_files: &[
@@ -372,13 +373,13 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/cropper.rs",
                 "src/dropzone.rs",
             ],
-            lore: "Scouts return from the misty fjords with satchels brimming with wet glass plates and pressed frond rubbings. We open a glowing Field Dropzone that welcomes ExternalPaths straight from the realm's file chest, decodes them on background_spawn, and fills a progress bar by relative(pct).",
+            lore: "VEX: \"Drone 02 just beamed back raw flight-recorder dumps from the pod.\"\n\nSERA: \"Let me drag those files straight onto the console with ExternalPaths or pick them with prompt_for_paths—no typing file paths while we're drifting toward a star!\"",
             source: S5_E04_SOURCE,
         },
         EpisodeSpec {
             id: "s5e05",
             number: "05",
-            title: "Verification Triage Kanban",
+            title: "Repair Triage Kanban",
             subtitle: "on_drag, drag_over, & on_drop across horizontal Entity<Column>s",
             active_file: "src/triage.rs",
             project_files: &[
@@ -390,13 +391,13 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/dropzone.rs",
                 "src/triage.rs",
             ],
-            lore: "Every rumored sighting—be it a silver fox in the heather or a lantern-fish in the trench—must pass from Unverified through Field Review to Confirmed before entering the grand tome. We lay out horizontal Entity<Column> trays so cards lift cleanly with on_drag and settle onto new lanes with on_drop.",
+            lore: "SERA: \"The pod's flight log is clear: our warp core overloaded in 11 days because three thruster valves jammed. We have to fix them NOW.\"\n\nVEX: \"Build a 3-column RepairBoard with on_drag, drag_over, and on_drop so we can track every repair from Broken to Verified.\"",
             source: S5_E05_SOURCE,
         },
         EpisodeSpec {
             id: "s5e06",
             number: "06",
-            title: "Atlas Workbench (Splits, Tabs & Pop-outs)",
+            title: "Bridge Workbench Splits & Pop-outs",
             subtitle: "Recursive PaneNode split tree, ResizeColumn, tabs, & open_window",
             active_file: "src/workbench.rs",
             project_files: &[
@@ -409,7 +410,7 @@ pub const SEASON: SeasonSpec = SeasonSpec {
                 "src/triage.rs",
                 "src/workbench.rs",
             ],
-            lore: "A seasoned cartographer rarely studies one map in isolation; alpine migration routes belong side by side with coastal tide tables and a detached specimen plate. Our expedition constructs a recursive PaneNode workbench complete with ResizeColumn sashes, tabbed folios, and open_window pop-outs.",
+            lore: "SERA: \"I need radar on the left, repairs on the right, and the reactor monitor popped out on the overhead display!\"\n\nVEX: \"Model the bridge layout as a recursive PaneNode split tree with resize handles and open_window() pop-outs.\"",
             source: S5_E06_SOURCE,
         },
     ],

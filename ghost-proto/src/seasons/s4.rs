@@ -1,31 +1,24 @@
 use crate::curriculum::{EpisodeSpec, SeasonSpec};
 
-// ===========================================================================
-// SEASON 04: Text, Forms, Pickers & Rich Inputs (6 Episodes)
-// ===========================================================================
-
 const S4_E01_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     ClipboardItem, Context, EntityInputHandler, ShapedLine, UTF16Selection,
 /// @static     Window,
 /// @static };
 /// @static use std::ops::Range;
 /// @static
-struct BinomialSearch {
-    query: String,
+struct SignalInput {
+    text: String,
     cursor: usize,
     shaped: Option<ShapedLine>,
-    copied: bool,
 }
 
-impl BinomialSearch {
-    fn copy_binomial(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(self.query.clone()));
-        self.copied = true;
-        cx.notify();
+impl SignalInput {
+    fn copy_to_clipboard(&self, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(self.text.clone()));
     }
 }
 
-impl EntityInputHandler for BinomialSearch {
+impl EntityInputHandler for SignalInput {
     fn text_for_range(
         &mut self,
         range: Range<usize>,
@@ -33,7 +26,7 @@ impl EntityInputHandler for BinomialSearch {
         _w: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
-        self.query.get(range).map(str::to_string)
+        self.text.get(range).map(str::to_string)
     }
 
     fn selected_text_range(
@@ -55,7 +48,7 @@ impl EntityInputHandler for BinomialSearch {
         _w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.query.insert_str(self.cursor, text);
+        self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
         self.shaped = None;
         cx.notify();
@@ -63,19 +56,18 @@ impl EntityInputHandler for BinomialSearch {
 }"#;
 
 const S4_E02_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     Context, IntoElement, KeyDownEvent, Render, Window, anchored, deferred, div,
-/// @static     prelude::*, px, rgb, uniform_list,
+/// @static     Context, IntoElement, KeyDownEvent, Render, Window, anchored, deferred,
+/// @static     div, prelude::*, px, rgb, uniform_list,
 /// @static };
 /// @static
-struct BinomialAutocomplete {
+struct FrequencySearch {
     query: String,
     matches: Vec<&'static str>,
     active: usize,
-    open: bool,
 }
 
-impl BinomialAutocomplete {
-    fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+impl FrequencySearch {
+    fn on_key(&mut self, ev: &KeyDownEvent, _w: &mut Window, cx: &mut Context<Self>) {
         match ev.keystroke.key.as_str() {
             "down" if !self.matches.is_empty() => {
                 self.active = (self.active + 1) % self.matches.len();
@@ -87,9 +79,8 @@ impl BinomialAutocomplete {
                     .unwrap_or(self.matches.len() - 1);
             }
             "tab" | "enter" => {
-                if let Some(chosen) = self.matches.get(self.active) {
-                    self.query = (*chosen).to_string();
-                    self.open = false;
+                if let Some(&picked) = self.matches.get(self.active) {
+                    self.query = picked.to_string();
                 }
             }
             _ => return,
@@ -98,30 +89,31 @@ impl BinomialAutocomplete {
     }
 }
 
-impl Render for BinomialAutocomplete {
+impl Render for FrequencySearch {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.matches.len();
         div()
             .relative()
-            .on_key_down(cx.listener(|this, ev, _w, cx| this.on_key(ev, cx)))
+            .on_key_down(cx.listener(Self::on_key))
             .child(div().p_3().rounded_md().bg(rgb(0x11151e)).child(self.query.clone()))
-            .when(self.open && count > 0, |el| {
+            .when(count > 0, |el| {
                 el.child(deferred(
                     anchored().child(
-                        uniform_list(
-                            "binomial-matches",
-                            count,
-                            cx.processor(|this, range, _w, _cx| {
-                                range
-                                    .map(|idx| {
-                                        let bg = if idx == this.active { 0x1e293b } else { 0x11151e };
-                                        div().px_3().py_2().bg(rgb(bg)).child(this.matches[idx])
-                                    })
-                                    .collect()
-                            }),
-                        )
-                        .h(px(160.))
-                        .w(px(260.)),
+                        div().w(px(260.)).h(px(140.)).bg(rgb(0x11151e)).child(
+                            uniform_list(
+                                "freq-matches",
+                                count,
+                                cx.processor(|this, range, _w, _cx| {
+                                    range
+                                        .map(|idx| {
+                                            let bg = if idx == this.active { 0x1e293b } else { 0x11151e };
+                                            div().px_3().py_2().bg(rgb(bg)).child(this.matches[idx])
+                                        })
+                                        .collect()
+                                }),
+                            )
+                            .size_full(),
+                        ),
                     ),
                 ))
             })
@@ -133,41 +125,53 @@ const S4_E03_SOURCE: &str = r#"/// @static use gpui::{
 /// @static     prelude::*, rgb,
 /// @static };
 /// @static
-struct SpecimenTags {
+struct AnomalyCard {
     title: String,
     is_editing: bool,
-    tags: Vec<String>,
+    tags: Vec<&'static str>,
 }
 
-impl SpecimenTags {
-    fn handle_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        match ev.keystroke.key.as_str() {
-            "enter" | "escape" if self.is_editing => self.is_editing = false,
-            "backspace" if !self.is_editing => {
-                self.tags.pop();
-            }
-            _ => return,
+impl AnomalyCard {
+    fn remove_tag(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if idx < self.tags.len() {
+            self.tags.remove(idx);
+            cx.notify();
         }
-        cx.notify();
+    }
+
+    fn commit_or_cancel(&mut self, ev: &KeyDownEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(ev.keystroke.key.as_str(), "enter" | "escape") {
+            self.is_editing = false;
+            cx.notify();
+        }
     }
 }
 
-impl Render for SpecimenTags {
+impl Render for AnomalyCard {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .on_key_down(cx.listener(|this, ev, _w, cx| this.handle_key(ev, cx)))
+            .p_4()
+            .bg(rgb(0x11151e))
             .child(if self.is_editing {
-                div().p_2().border_1().border_color(rgb(0x22d3ee)).child(self.title.clone())
+                div()
+                    .p_2()
+                    .border_1()
+                    .border_color(rgb(0x22d3ee))
+                    .on_key_down(cx.listener(Self::commit_or_cancel))
+                    .child(self.title.clone())
             } else {
                 div()
                     .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        this.is_editing = true;
-                        cx.notify();
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.is_editing = true;
+                            cx.notify();
+                        }),
+                    )
                     .child(self.title.clone())
             })
             .child(
@@ -175,109 +179,104 @@ impl Render for SpecimenTags {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .children(self.tags.iter().enumerate().map(|(idx, tag)| {
+                    .children(self.tags.iter().enumerate().map(|(i, &tag)| {
                         div()
                             .px_2()
                             .py_1()
-                            .rounded_md()
-                            .bg(rgb(0x161b26))
+                            .rounded_full()
+                            .bg(rgb(0x1e2430))
                             .cursor_pointer()
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                this.tags.remove(idx);
-                                cx.notify();
-                            }))
-                            .child(format!("{} ×", tag))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.remove_tag(i, cx);
+                                }),
+                            )
+                            .child(format!("{tag} ×"))
                     })),
             )
     }
 }"#;
 
 const S4_E04_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     Bounds, Context, IntoElement, MouseButton, MouseMoveEvent, Pixels, Render,
-/// @static     Window, div, prelude::*, px, rgb,
+/// @static     Bounds, Context, IntoElement, MouseMoveEvent, Pixels, Render, Window,
+/// @static     canvas, div, prelude::*, px, rgb,
 /// @static };
 /// @static use std::collections::HashMap;
 /// @static
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
-enum FieldId {
-    Altitude,
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum BurnField {
+    Thrust,
 }
 
-struct AltitudeRangeForm {
-    min_m: f32,
-    max_m: f32,
+struct BurnSliderForm {
+    min_kn: f32,
+    max_kn: f32,
     track_bounds: Bounds<Pixels>,
-    dragging_max: bool,
-    errors: HashMap<FieldId, String>,
+    errors: HashMap<BurnField, &'static str>,
 }
 
-impl AltitudeRangeForm {
+impl BurnSliderForm {
     fn validate(&mut self) {
         self.errors.clear();
-        if self.min_m >= self.max_m {
-            self.errors.insert(FieldId::Altitude, "Min altitude must be below max".into());
+        if self.min_kn >= self.max_kn {
+            self.errors.insert(BurnField::Thrust, "Min burn must stay below max");
         }
     }
 
-    fn scrub(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+    fn drag_min(&mut self, ev: &MouseMoveEvent, _w: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(self.track_bounds.size.width).max(1.0);
-        let ratio = ((f32::from(ev.position.x - self.track_bounds.origin.x)) / width).clamp(0.0, 1.0);
-        let meters = ratio * 6000.0;
-        if self.dragging_max {
-            self.max_m = meters;
-        } else {
-            self.min_m = meters;
-        }
+        let dx = f32::from(ev.position.x - self.track_bounds.origin.x);
+        let ratio = (dx / width).clamp(0.0, 1.0);
+        self.min_kn = ratio * 5000.0;
         self.validate();
         cx.notify();
     }
 }
 
-impl Render for AltitudeRangeForm {
+impl Render for BurnSliderForm {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = if self.errors.contains_key(&FieldId::Altitude) { 0xf43f5e } else { 0x1e2430 };
+        let has_err = self.errors.contains_key(&BurnField::Thrust);
+        let border = if has_err { 0xf43f5e } else { 0x1e2430 };
         div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap_3()
             .p_4()
-            .rounded_md()
             .border_1()
             .border_color(rgb(border))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.dragging_max = !this.dragging_max;
-                cx.notify();
-            }))
-            .on_mouse_move(cx.listener(|this, ev, _w, cx| this.scrub(ev, cx)))
-            .child(format!("Altitude: {:.0}m – {:.0}m", self.min_m, self.max_m))
-            .child(div().h(px(6.)).w_full().rounded_full().bg(rgb(0x22d3ee)))
+            .on_mouse_move(cx.listener(Self::drag_min))
+            .child(format!("Burn window: {:.0} kN .. {:.0} kN", self.min_kn, self.max_kn))
+            .child(
+                div()
+                    .relative()
+                    .h(px(24.))
+                    .bg(rgb(0x11151e))
+                    .child(canvas(
+                        cx.processor(|this, bounds, _w, _cx| {
+                            this.track_bounds = bounds;
+                        }),
+                        |_, _, _, _| {},
+                    )),
+            )
     }
 }"#;
 
 const S4_E05_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     Context, IntoElement, MouseButton, Render, Window, anchored, deferred, div,
-/// @static     prelude::*, px, rgb,
+/// @static     Context, IntoElement, MouseButton, Render, Window, anchored, deferred,
+/// @static     div, prelude::*, px, rgb,
 /// @static };
 /// @static
-struct SightingDateTimePicker {
+struct TimestampPicker {
+    open: bool,
     month: u32,
     day: u32,
-    hour: u8,
-    minute: u8,
-    open: bool,
+    hour: u32,
+    minute: u32,
 }
 
-fn days_in_month(month: u32) -> u32 {
-    match month {
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-impl Render for SightingDateTimePicker {
+impl Render for TimestampPicker {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let total_days = days_in_month(self.month);
         div()
             .relative()
             .child(
@@ -286,12 +285,15 @@ impl Render for SightingDateTimePicker {
                     .rounded_md()
                     .bg(rgb(0x11151e))
                     .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                        this.open = !this.open;
-                        cx.notify();
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.open = !this.open;
+                            cx.notify();
+                        }),
+                    )
                     .child(format!(
-                        "Month {:02} · Day {:02} · {:02}:{:02}",
+                        "Sol {:02}-{:02} · {:02}:{:02} UTC",
                         self.month, self.day, self.hour, self.minute
                     )),
             )
@@ -302,27 +304,32 @@ impl Render for SightingDateTimePicker {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .p_3()
-                            .w(px(240.))
+                            .w(px(260.))
+                            .p_4()
                             .rounded_md()
-                            .bg(rgb(0x161b26))
+                            .bg(rgb(0x11151e))
+                            .border_1()
+                            .border_color(rgb(0x1e2430))
                             .child(
                                 div()
                                     .grid()
                                     .grid_cols(7)
                                     .gap_1()
-                                    .children((1..=total_days).map(|d| {
+                                    .children((1..=30).map(|d| {
                                         let bg = if d == self.day { 0x22d3ee } else { 0x11151e };
                                         div()
                                             .p_1()
                                             .rounded_sm()
                                             .bg(rgb(bg))
                                             .cursor_pointer()
-                                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                this.day = d;
-                                                cx.notify();
-                                            }))
-                                            .child(d.to_string())
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.day = d;
+                                                    cx.notify();
+                                                }),
+                                            )
+                                            .child(format!("{d}"))
                                     })),
                             )
                             .child(
@@ -331,21 +338,33 @@ impl Render for SightingDateTimePicker {
                                     .gap_2()
                                     .child(
                                         div()
+                                            .px_2()
+                                            .py_1()
+                                            .bg(rgb(0x1e2430))
                                             .cursor_pointer()
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.hour = (this.hour + 1) % 24;
-                                                cx.notify();
-                                            }))
-                                            .child("+1h"),
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.hour = (this.hour + 1) % 24;
+                                                    cx.notify();
+                                                }),
+                                            )
+                                            .child(format!("{:02}h +", self.hour)),
                                     )
                                     .child(
                                         div()
+                                            .px_2()
+                                            .py_1()
+                                            .bg(rgb(0x1e2430))
                                             .cursor_pointer()
-                                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                                this.minute = (this.minute + 15) % 60;
-                                                cx.notify();
-                                            }))
-                                            .child("+15m"),
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.minute = (this.minute + 15) % 60;
+                                                    cx.notify();
+                                                }),
+                                            )
+                                            .child(format!("{:02}m +", self.minute)),
                                     ),
                             ),
                     ),
@@ -355,30 +374,31 @@ impl Render for SightingDateTimePicker {
 }"#;
 
 const S4_E06_SOURCE: &str = r#"/// @static use gpui::{
-/// @static     Context, HighlightStyle, InteractiveText, IntoElement, MouseButton, Render,
-/// @static     StyledText, TextLayout, Timer, WeakEntity, Window, div, prelude::*, rgb,
+/// @static     Context, HighlightStyle, InteractiveText, IntoElement, MouseButton,
+/// @static     Render, StyledText, TextLayout, Timer, WeakEntity, Window, div,
+/// @static     prelude::*, rgb,
 /// @static };
 /// @static use std::time::Duration;
 /// @static
-struct MarkdownNoteEditor {
+struct IncidentEditor {
     body: String,
     cursor: usize,
-    caret_visible: bool,
+    blink_on: bool,
     layout: TextLayout,
 }
 
-impl MarkdownNoteEditor {
+impl IncidentEditor {
     fn start_blink(&mut self, cx: &mut Context<Self>) {
         cx.spawn(|weak: WeakEntity<Self>, mut cx| async move {
             loop {
                 Timer::after(Duration::from_millis(530)).await;
-                let alive = weak
+                let ok = weak
                     .update(&mut cx, |this, cx| {
-                        this.caret_visible = !this.caret_visible;
+                        this.blink_on = !this.blink_on;
                         cx.notify();
                     })
                     .is_ok();
-                if !alive {
+                if !ok {
                     break;
                 }
             }
@@ -387,129 +407,132 @@ impl MarkdownNoteEditor {
     }
 }
 
-impl Render for MarkdownNoteEditor {
+impl Render for IncidentEditor {
     fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = HighlightStyle {
-            color: Some(rgb(0x34d399).into()),
+            color: Some(rgb(0x22d3ee).into()),
             ..Default::default()
         };
         let end = self.body.find('\n').unwrap_or(self.body.len());
         let styled = StyledText::new(self.body.clone()).with_highlights([(0..end, heading)]);
-
         div()
             .p_4()
-            .rounded_md()
             .bg(rgb(0x11151e))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, ev, _w, cx| {
+                cx.listener(|this, ev: &gpui::MouseDownEvent, _w, cx| {
                     if let Ok(idx) | Err(idx) = this.layout.index_for_position(ev.position) {
                         this.cursor = idx;
                         cx.notify();
                     }
                 }),
             )
-            .child(InteractiveText::new("field-note-body", styled))
+            .child(InteractiveText::new("incident-md", styled))
     }
 }"#;
 
 pub const SEASON: SeasonSpec = SeasonSpec {
     number: "04",
-    title: "Text, Forms, Pickers & Rich Inputs",
+    title: "Signal Decoder · Text & Forms",
     episodes: &[
         EpisodeSpec {
             id: "s4e01",
             number: "01",
-            title: "Binomial Search & Clipboard",
+            title: "Signal Input & Clipboard",
             subtitle: "EntityInputHandler, ShapedLine, & write_to_clipboard",
-            active_file: "src/search_input.rs",
-            project_files: &["Cargo.toml", "src/main.rs", "src/search_input.rs"],
-            lore: "Latin binomials twist the tongue and foil hurried scribbling—Panthera uncia, Dendrophylax lindenii. We forge an EntityInputHandler search bar shaped with ShapedLine and paired with ClipboardItem and write_to_clipboard so any verified species name copies cleanly into an expedition dispatch.",
+            active_file: "src/signal_input.rs",
+            project_files: &[
+                "Cargo.toml",
+                "src/main.rs",
+                "src/table.rs",
+                "src/signal_input.rs",
+            ],
+            lore: "SERA: \"Somebody spoofed my keycard—and that beacon is broadcasting on an encrypted Helios-9 channel.\"\n\nVEX: \"To decode it, you need a real text input, not hardcoded strings. Implement EntityInputHandler and clipboard copy so you can paste raw hex keys right into the decoder.\"",
             source: S4_E01_SOURCE,
         },
         EpisodeSpec {
             id: "s4e02",
             number: "02",
-            title: "Binomial Autocomplete",
+            title: "Frequency Autocomplete",
             subtitle: "deferred(anchored()) uniform_list & Up/Down/Tab/Enter",
             active_file: "src/autocomplete.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
-                "src/search_input.rs",
+                "src/signal_input.rs",
                 "src/autocomplete.rs",
             ],
-            lore: "Half-remembered syllables of a rare highland orchid are plenty when the archive can whisper the rest. Beneath our input field, a deferred(anchored()) popover unfurls matching taxa inside a uniform_list, gliding smoothly across candidates on Up, Down, Tab, and Enter.",
+            lore: "VEX: \"There are 400 harmonic bands on the deep-space dish. Typing them by hand will take all week.\"\n\nSERA: \"Attach an anchored() autocomplete list with Up/Down/Tab/Enter so we can lock onto the beacon's exact carrier frequency.\"",
             source: S4_E02_SOURCE,
         },
         EpisodeSpec {
             id: "s4e03",
             number: "03",
-            title: "Habitat Tags & Inline Editing",
+            title: "Anomaly Tags & Inline Edit",
             subtitle: "flex_wrap removable tag chips & is_editing inline swap",
             active_file: "src/tags.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
-                "src/search_input.rs",
+                "src/signal_input.rs",
                 "src/autocomplete.rs",
                 "src/tags.rs",
             ],
-            lore: "A single creature may wander through Alpine Scree, Moss Hollow, and Glacial Stream before first frost. With flex_wrap removable tag chips and an is_editing inline swap, our naturalists amend titles and prune habitat badges right on the specimen folio without leaving the page.",
+            lore: "SERA: \"The signal has a familiar cipher header—tag it 'Helios-Cipher' and 'High-Priority' before VEX files it under 'Junk'.\"\n\nVEX: \"Hey, I resent that. Build wrapping removable tag chips and an inline title editor so we can classify anomalies on the fly.\"",
             source: S4_E03_SOURCE,
         },
         EpisodeSpec {
             id: "s4e04",
             number: "04",
-            title: "Altitude Range Slider & Validation",
+            title: "Thruster Burn Slider & Validation",
             subtitle: "Captured Bounds dual-thumb slider & HashMap errors",
-            active_file: "src/range_form.rs",
+            active_file: "src/burn_form.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
-                "src/search_input.rs",
+                "src/signal_input.rs",
                 "src/autocomplete.rs",
                 "src/tags.rs",
-                "src/range_form.rs",
+                "src/burn_form.rs",
             ],
-            lore: "Snow Leopards prowl ridges between three thousand and five thousand meters; an inverted elevation reading would corrupt the entire alpine survey. Capturing the track's Bounds for a dual-thumb slider and guarding the form with a HashMap of validation errors keeps every record honest.",
+            lore: "VEX: \"Bad news: the blue dwarf's gravity well is nudging us inward. We need a safe thruster burn window.\"\n\nSERA: \"Capture the track Bounds for a dual-thumb slider and validate the min/max range in a HashMap—if those numbers cross, we snap the hull.\"",
             source: S4_E04_SOURCE,
         },
         EpisodeSpec {
             id: "s4e05",
             number: "05",
-            title: "Sighting Date & Time Picker",
+            title: "Mission Timestamp Picker",
             subtitle: "7-col calendar grid in deferred(anchored()) & time steppers",
-            active_file: "src/datetime.rs",
+            active_file: "src/timestamp.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
-                "src/search_input.rs",
+                "src/signal_input.rs",
                 "src/autocomplete.rs",
                 "src/tags.rs",
-                "src/range_form.rs",
-                "src/datetime.rs",
+                "src/burn_form.rs",
+                "src/timestamp.rs",
             ],
-            lore: "Moon Jellyfish rise only on the third night after the new moon, just past the second watch. Since GPUI leaves calendar arithmetic to the craftsperson, we assemble a seven-column day grid inside deferred(anchored()) alongside crisp hour and minute steppers.",
+            lore: "[The cipher cracks. The decoded header prints onto the bridge glass.]\n\nSERA: \"Wait... read that date again. That's impossible.\"\n\nVEX: \"Wire up the TimestampPicker calendar and clock steppers—this distress call wasn't sent yesterday. It's stamped 11 days in the future.\"",
             source: S4_E05_SOURCE,
         },
         EpisodeSpec {
             id: "s4e06",
             number: "06",
-            title: "Markdown Field-Note Editor",
+            title: "Markdown Incident Editor",
             subtitle: "StyledText, InteractiveText, TextLayout, & cursor blink",
-            active_file: "src/note_editor.rs",
+            active_file: "src/incident_editor.rs",
             project_files: &[
                 "Cargo.toml",
                 "src/main.rs",
-                "src/search_input.rs",
+                "src/signal_input.rs",
                 "src/autocomplete.rs",
                 "src/tags.rs",
-                "src/range_form.rs",
-                "src/datetime.rs",
-                "src/note_editor.rs",
+                "src/burn_form.rs",
+                "src/timestamp.rs",
+                "src/incident_editor.rs",
             ],
-            lore: "Lantern-light pools across the closing journal page, where emerald genus headings and field cautions mingle in one living chronicle. Combining StyledText, InteractiveText, TextLayout::index_for_position, and a steady Timer caret blink, our markdown note editor answers every tap of the quill.",
+            lore: "SERA: \"A distress call from our own ship, eleven days from now? Log every word of the transcript before we lose the carrier wave.\"\n\nVEX: \"Use StyledText, InteractiveText, and TextLayout with a blinking caret so we can edit and highlight the full incident report.\"",
             source: S4_E06_SOURCE,
         },
     ],
