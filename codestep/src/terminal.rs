@@ -1,10 +1,14 @@
 use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
 use crate::glossary::palette;
-use crate::layout::LayoutMetrics;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::clipboard::Clipboard;
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::tag::Tag;
+use gpui_component::{Icon, IconName, Sizable as _};
 
 impl CodeStepApp {
     pub(crate) fn scroll_terminal_to_bottom(&self) {
@@ -14,16 +18,12 @@ impl CodeStepApp {
         }
     }
 
-    pub(crate) fn render_terminal_drawer(
-        &self,
-        metrics: &LayoutMetrics,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let status_color = match self.terminal_status.as_ref() {
-            "EXIT 0" => palette::ACCENT_EMERALD,
-            "FAILED" => palette::TEXT_ERROR,
-            "RUNNING" => palette::ACCENT_AMBER,
-            _ => palette::TEXT_DIM,
+    pub(crate) fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let status_tag = match self.terminal_status.as_ref() {
+            "EXIT 0" => Tag::success().outline().small().child("EXIT 0"),
+            "FAILED" => Tag::danger().outline().small().child("FAILED"),
+            "RUNNING" => Tag::warning().outline().small().child("RUNNING"),
+            other => Tag::secondary().outline().small().child(other.to_string()),
         };
 
         let log_lines: Vec<gpui::AnyElement> = self
@@ -87,12 +87,11 @@ impl CodeStepApp {
         let is_gpui = self.active_course().runner_kind == RunnerKind::RustGpui;
         let can_show_app =
             is_gpui && done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
+        let copy_value = self.terminal_output.clone();
 
         div()
             .id("terminal-drawer")
-            .h(px(metrics.terminal_h))
-            .w_full()
-            .flex_shrink_0()
+            .size_full()
             .rounded_xl()
             .bg(rgb(0x090b0f))
             .border_1()
@@ -116,43 +115,32 @@ impl CodeStepApp {
                             .items_center()
                             .gap_2()
                             .child(
+                                Icon::new(IconName::SquareTerminal)
+                                    .xsmall()
+                                    .text_color(rgb(palette::TEXT_MUTED)),
+                            )
+                            .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(palette::TEXT_MUTED))
                                     .child("TERMINAL // cargo"),
                             )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .text_size(px(10.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(status_color))
-                                    .child(self.terminal_status.clone()),
-                            ),
+                            .child(status_tag),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap_2()
+                            .gap_1p5()
                             .when(can_show_app, |row| {
                                 row.child(
-                                    div()
-                                        .id("term-preview-btn")
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(palette::BG_BUTTON))
-                                        .border_1()
-                                        .border_color(rgb(palette::BORDER_BUTTON))
-                                        .text_xs()
-                                        .text_color(rgb(palette::ACCENT_CYAN))
-                                        .cursor_pointer()
+                                    Button::new("term-preview-btn")
+                                        .primary()
+                                        .xsmall()
+                                        .icon(IconName::Play)
+                                        .label("Show App")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             let ep = this.current_episode();
                                             let season_idx = this.selected_season;
@@ -173,50 +161,41 @@ impl CodeStepApp {
                                             this.preview_open = true;
                                             window.focus(&this.focus_handle, cx);
                                             cx.notify();
-                                        }))
-                                        .child("Show App"),
+                                        })),
+                                )
+                            })
+                            .when(!copy_value.is_empty(), |row| {
+                                row.child(
+                                    Clipboard::new("term-copy-btn")
+                                        .value(copy_value)
+                                        .tooltip("Copy terminal output"),
                                 )
                             })
                             .child(
-                                div()
-                                    .id("term-clear-btn")
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .cursor_pointer()
+                                Button::new("term-clear-btn")
+                                    .secondary()
+                                    .xsmall()
+                                    .label("Clear")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_output = "".into();
                                         this.terminal_status = "IDLE".into();
                                         this.compiler_error_lines.clear();
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
-                                    }))
-                                    .child("Clear"),
+                                    })),
                             )
                             .child(
-                                div()
-                                    .id("term-close-btn")
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .cursor_pointer()
+                                Button::new("term-close-btn")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::Close)
+                                    .tooltip("Close terminal (⌃~)")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_open = false;
                                         this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
-                                    }))
-                                    .child("×"),
+                                    })),
                             ),
                     ),
             )
@@ -229,6 +208,7 @@ impl CodeStepApp {
                     .p_3()
                     .overflow_scroll()
                     .track_scroll(&self.terminal_scroll)
+                    .vertical_scrollbar(&self.terminal_scroll)
                     .font_family("JetBrainsMono Nerd Font")
                     .flex()
                     .flex_col()

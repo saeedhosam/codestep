@@ -143,6 +143,11 @@ pub fn load_progress() -> SavedProgress {
 }
 
 pub fn save_progress(progress: &SavedProgress) {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
     let Some(path) = progress_path() else {
         return;
     };
@@ -152,9 +157,18 @@ pub fn save_progress(progress: &SavedProgress) {
     let Ok(json) = serde_json::to_string_pretty(progress) else {
         return;
     };
-    let tmp_path = path.with_extension("json.tmp");
-    if std::fs::write(&tmp_path, json).is_ok() {
-        let _ = std::fs::rename(tmp_path, path);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
+    let write_res = std::fs::File::create(&tmp_path).and_then(|mut f| {
+        f.write_all(json.as_bytes())?;
+        f.sync_all()
+    });
+    if write_res.is_ok() {
+        if std::fs::rename(&tmp_path, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp_path);
+        }
+    } else {
+        let _ = std::fs::remove_file(&tmp_path);
     }
 }
 

@@ -6,6 +6,10 @@ use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, deferred, div, prelude::*, px,
     rgb, rgba,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::tag::Tag;
+use gpui_component::{Icon, IconName, Sizable as _};
 
 impl CodeStepApp {
     pub(crate) fn render_topbar(
@@ -35,28 +39,14 @@ impl CodeStepApp {
                     .min_w_0()
                     .flex_1()
                     .child(
-                        div()
-                            .id("back-to-home-btn")
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .px_2p5()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(palette::BG_BUTTON))
-                            .border_1()
-                            .border_color(rgb(palette::BORDER_SUBTLE))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .cursor_pointer()
-                            .hover(|s| {
-                                s.text_color(rgb(palette::TEXT_TYPED))
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                            })
+                        Button::new("back-to-home-btn")
+                            .secondary()
+                            .small()
+                            .icon(IconName::ArrowLeft)
+                            .label("Courses")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.return_to_home(window, cx);
-                            }))
-                            .child("← Courses"),
+                            })),
                     )
                     .child(
                         div()
@@ -80,6 +70,10 @@ impl CodeStepApp {
                                     .text_color(rgb(palette::ACCENT_CYAN))
                                     .whitespace_nowrap()
                                     .cursor_pointer()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(|_, _, _, cx| {
@@ -95,9 +89,14 @@ impl CodeStepApp {
                                         cx.notify();
                                     }))
                                     .child(format!(
-                                        "S{} · E{} — {} ▾",
+                                        "S{} · E{} — {}",
                                         season.number, ep.number, ep.title
-                                    )),
+                                    ))
+                                    .child(
+                                        Icon::new(IconName::ChevronDown)
+                                            .xsmall()
+                                            .text_color(rgb(palette::ACCENT_CYAN)),
+                                    ),
                             )
                             .when(self.selector_open, |el| {
                                 el.child(self.render_selector_dropdown(metrics, cx))
@@ -122,19 +121,7 @@ impl CodeStepApp {
                             .child(format!("{typed_len}/{total} chars · {accuracy}% acc")),
                     )
                     .when(done, |el| {
-                        el.child(
-                            div()
-                                .flex_shrink_0()
-                                .whitespace_nowrap()
-                                .px_2()
-                                .py_0p5()
-                                .rounded_sm()
-                                .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette::ACCENT_EMERALD))
-                                .child("COMPLETE"),
-                        )
+                        el.child(Tag::success().outline().small().child("COMPLETE"))
                     }),
             )
             .child(
@@ -147,54 +134,44 @@ impl CodeStepApp {
                     .when(done, |el| {
                         el.when_some(self.next_episode_target(), |el, (ns, ne, label)| {
                             el.child(
-                                div()
-                                    .id("next-ep-btn")
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                    .border_1()
-                                    .border_color(rgb(palette::ACCENT_CYAN))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::ACCENT_CYAN))
-                                    .whitespace_nowrap()
-                                    .cursor_pointer()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
+                                Button::new("next-ep-btn")
+                                    .primary()
+                                    .small()
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_episode(ns, ne, window, cx);
                                     }))
-                                    .child(label)
-                                    .child(render_shortcut(&["⌃", "."], palette::ACCENT_CYAN)),
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(label)
+                                            .child(render_shortcut(
+                                                &["⌃", "."],
+                                                palette::ACCENT_CYAN,
+                                            )),
+                                    ),
                             )
                         })
                     })
                     .child(
-                        div()
-                            .id("run-btn")
-                            .px_2p5()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                            .border_1()
-                            .border_color(rgb(palette::ACCENT_EMERALD))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::ACCENT_EMERALD))
-                            .whitespace_nowrap()
-                            .cursor_pointer()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1p5()
+                        Button::new("run-btn")
+                            .success()
+                            .small()
+                            .icon(IconName::Play)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.trigger_run(window, cx);
                             }))
-                            .child("Run")
-                            .child(render_shortcut(&["⌃", "↵"], palette::ACCENT_EMERALD)),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child("Run")
+                                    .child(render_shortcut(&["⌃", "↵"], palette::ACCENT_EMERALD)),
+                            ),
                     ),
             )
     }
@@ -219,14 +196,6 @@ impl CodeStepApp {
                         season_idx == self.selected_season && ep_idx == self.selected_episode;
                     let pct = self.ep_completion_pct(ep);
                     let row_id: SharedString = format!("dd-{}", ep.id).into();
-
-                    let pct_color = if pct == 100 {
-                        palette::ACCENT_EMERALD
-                    } else if is_selected || pct > 0 {
-                        palette::ACCENT_CYAN
-                    } else {
-                        palette::TEXT_DIM
-                    };
 
                     ep_rows.push(
                         div()
@@ -286,21 +255,13 @@ impl CodeStepApp {
                                             .child(ep.title.clone()),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded_sm()
-                                    .bg(rgba(if pct == 100 {
-                                        palette::ACCENT_EMERALD_SOFT
-                                    } else {
-                                        palette::ACCENT_CYAN_HOVER
-                                    }))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(pct_color))
-                                    .child(format!("{pct}%")),
-                            ),
+                            .child(if pct == 100 {
+                                Tag::success().outline().small().child("100%")
+                            } else if is_selected || pct > 0 {
+                                Tag::info().outline().small().child(format!("{pct}%"))
+                            } else {
+                                Tag::secondary().small().child("0%")
+                            }),
                     );
                 }
             }
@@ -350,10 +311,13 @@ impl CodeStepApp {
                                     )),
                             )
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child(if is_expanded { "▾" } else { "▸" }),
+                                Icon::new(if is_expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .xsmall()
+                                .text_color(rgb(palette::TEXT_DIM)),
                             ),
                     )
                     .children(ep_rows),
@@ -387,7 +351,7 @@ impl CodeStepApp {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .children(season_blocks),
                 )
                 .with_priority(8),

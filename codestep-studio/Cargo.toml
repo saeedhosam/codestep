@@ -1,0 +1,25 @@
+[package]
+name = "codestep-studio"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+default-run = "codestep-studio"
+
+[[bin]]
+name = "codestep-studio"
+path = "src/main.rs"
+
+[[bin]]
+name = "course-sync"
+path = "src/bin/course_sync.rs"
+
+[dependencies]
+codestep = { path = "../codestep" }
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui-component.workspace = true
+gpui-kit-assets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true

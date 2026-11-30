@@ -3,7 +3,14 @@ use crate::courses::CourseSummary;
 use crate::curriculum::CourseBundle;
 use crate::glossary::palette;
 use crate::layout::LayoutMetrics;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
+use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui_component::alert::Alert;
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::progress::Progress;
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::spinner::Spinner;
+use gpui_component::tag::Tag;
+use gpui_component::{IconName, Sizable as _, WindowExt as _};
 
 impl CodeStepApp {
     pub(crate) fn render_home(
@@ -22,12 +29,12 @@ impl CodeStepApp {
         let gap = 14.0_f32;
         let card_w = ((content_w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
 
-        let status_badge = if self.catalog_loading {
-            ("SYNCING", palette::ACCENT_AMBER)
+        let status_tag = if self.catalog_loading {
+            Tag::warning().outline().small().child("SYNCING")
         } else if self.catalog_error.is_some() {
-            ("OFFLINE", palette::TEXT_ERROR)
+            Tag::danger().outline().small().child("OFFLINE")
         } else {
-            ("SUPABASE LIVE", palette::ACCENT_EMERALD)
+            Tag::success().outline().small().child("SUPABASE LIVE")
         };
 
         let continue_course: Option<&CourseBundle> = self
@@ -75,19 +82,7 @@ impl CodeStepApp {
                             .flex_row()
                             .items_center()
                             .gap_3()
-                            .child(
-                                div()
-                                    .px_2p5()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                    .border_1()
-                                    .border_color(rgb(palette::ACCENT_CYAN))
-                                    .text_sm()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(palette::ACCENT_CYAN))
-                                    .child("CodeStep"),
-                            )
+                            .child(Tag::primary().outline().child("CodeStep"))
                             .child(
                                 div()
                                     .flex()
@@ -115,37 +110,17 @@ impl CodeStepApp {
                             .flex_row()
                             .items_center()
                             .gap_2()
+                            .child(status_tag)
                             .child(
-                                div()
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_sm()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_SUBTLE))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(status_badge.1))
-                                    .child(status_badge.0),
-                            )
-                            .child(
-                                div()
-                                    .id("home-refresh-btn")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::TEXT_TYPED))
-                                    .cursor_pointer()
-                                    .hover(|s| s.border_color(rgb(palette::ACCENT_CYAN)))
+                                Button::new("home-refresh-btn")
+                                    .secondary()
+                                    .small()
+                                    .icon(IconName::RefreshCw)
+                                    .loading(self.catalog_loading)
+                                    .label("Refresh Catalog")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.refresh_catalog(cx);
-                                    }))
-                                    .child("Refresh Catalog"),
+                                    })),
                             ),
                     ),
             )
@@ -154,7 +129,7 @@ impl CodeStepApp {
                     .id("home-scroll")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .flex()
                     .flex_col()
                     .gap_5()
@@ -205,59 +180,39 @@ impl CodeStepApp {
                                         ),
                                 )
                                 .child(
-                                    div()
-                                        .id("home-continue-btn")
-                                        .px_4()
-                                        .py_2()
-                                        .rounded_md()
-                                        .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                        .border_1()
-                                        .border_color(rgb(palette::ACCENT_CYAN))
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::ACCENT_CYAN))
-                                        .cursor_pointer()
+                                    Button::new("home-continue-btn")
+                                        .primary()
+                                        .small()
+                                        .icon(IconName::ArrowRight)
+                                        .label("Resume Course")
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.open_course(&slug, window, cx);
-                                        }))
-                                        .child("Resume Course →"),
+                                        })),
                                 ),
                         )
                     })
                     .when_some(self.catalog_error.clone(), |body, err| {
                         body.child(
                             div()
-                                .px_3()
-                                .py_2()
-                                .rounded_lg()
-                                .bg(rgba(0xf43f5e1a))
-                                .border_1()
-                                .border_color(rgb(palette::TEXT_ERROR))
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .justify_between()
                                 .gap_2()
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(rgb(palette::TEXT_TYPED))
-                                        .child(err),
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(Alert::error("home-catalog-err", err).small()),
                                 )
                                 .child(
-                                    div()
-                                        .id("home-retry-btn")
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(palette::BG_BUTTON))
-                                        .text_xs()
-                                        .text_color(rgb(palette::ACCENT_CYAN))
-                                        .cursor_pointer()
+                                    Button::new("home-retry-btn")
+                                        .secondary()
+                                        .small()
+                                        .icon(IconName::RefreshCw)
+                                        .label("Retry")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.refresh_catalog(cx);
-                                        }))
-                                        .child("Retry"),
+                                        })),
                                 ),
                         )
                     })
@@ -310,8 +265,13 @@ impl CodeStepApp {
                                         .bg(rgb(palette::BG_CARD))
                                         .border_1()
                                         .border_color(rgb(palette::BORDER_SUBTLE))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
                                         .text_xs()
                                         .text_color(rgb(palette::TEXT_MUTED))
+                                        .child(Spinner::new().small())
                                         .child("Loading courses from Supabase..."),
                                 )
                             })
@@ -353,6 +313,7 @@ impl CodeStepApp {
         let slug_open = course.slug.clone();
         let slug_update = course.slug.clone();
         let slug_remove = course.slug.clone();
+        let course_title = course.title.clone();
         let (done_eps, total_eps) = self.course_episode_progress(course);
         let pct = (done_eps * 100).checked_div(total_eps).unwrap_or(0);
         let remote_ver = self
@@ -366,6 +327,7 @@ impl CodeStepApp {
         let open_id: SharedString = format!("open-course-{}", course.slug).into();
         let update_id: SharedString = format!("update-course-{}", course.slug).into();
         let del_id: SharedString = format!("delete-course-{}", course.slug).into();
+        let prog_id: SharedString = format!("prog-course-{}", course.slug).into();
 
         div()
             .w(px(card_w))
@@ -396,27 +358,8 @@ impl CodeStepApp {
                                     .flex_row()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(rgb(palette::BG_BUTTON))
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(course.accent_color))
-                                            .child(course.language.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(rgb(palette::BG_BUTTON))
-                                            .text_xs()
-                                            .text_color(rgb(palette::TEXT_MUTED))
-                                            .child(course.difficulty.clone()),
-                                    ),
+                                    .child(Tag::info().outline().small().child(course.language.clone()))
+                                    .child(Tag::secondary().small().child(course.difficulty.clone())),
                             )
                             .child(
                                 div()
@@ -456,18 +399,10 @@ impl CodeStepApp {
                                     .child(format!("{pct}%")),
                             )
                             .child(
-                                div()
-                                    .h(px(5.0))
-                                    .w_full()
-                                    .rounded_full()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .rounded_full()
-                                            .bg(rgb(course.accent_color))
-                                            .w(gpui::relative((pct as f32 / 100.0).clamp(0.0, 1.0))),
-                                    ),
+                                Progress::new(prog_id)
+                                    .value(pct as f32)
+                                    .color(rgb(course.accent_color))
+                                    .small(),
                             ),
                     ),
             )
@@ -480,22 +415,14 @@ impl CodeStepApp {
                     .gap_2()
                     .pt_1()
                     .child(
-                        div()
-                            .id(open_id)
-                            .px_3()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                            .border_1()
-                            .border_color(rgb(palette::ACCENT_EMERALD))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::ACCENT_EMERALD))
-                            .cursor_pointer()
+                        Button::new(open_id)
+                            .success()
+                            .small()
+                            .icon(IconName::Play)
+                            .label(if done_eps > 0 { "Continue" } else { "Start" })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_course(&slug_open, window, cx);
-                            }))
-                            .child(if done_eps > 0 { "Continue" } else { "Start" }),
+                            })),
                     )
                     .child(
                         div()
@@ -505,44 +432,46 @@ impl CodeStepApp {
                             .gap_1p5()
                             .when(has_update, |row| {
                                 row.child(
-                                    div()
-                                        .id(update_id)
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                        .border_1()
-                                        .border_color(rgb(palette::ACCENT_CYAN))
-                                        .text_xs()
-                                        .text_color(rgb(palette::ACCENT_CYAN))
-                                        .cursor_pointer()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.start_course_download(slug_update.clone(), cx);
-                                        }))
-                                        .child(if is_downloading {
+                                    Button::new(update_id)
+                                        .primary()
+                                        .small()
+                                        .loading(is_downloading)
+                                        .label(if is_downloading {
                                             "Updating..."
                                         } else {
                                             "Update"
-                                        }),
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.start_course_download(slug_update.clone(), cx);
+                                        })),
                                 )
                             })
                             .child(
-                                div()
-                                    .id(del_id)
-                                    .px_2()
-                                    .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_SUBTLE))
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .cursor_pointer()
-                                    .hover(|s| s.text_color(rgb(palette::TEXT_ERROR)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.remove_installed_course(&slug_remove, cx);
-                                    }))
-                                    .child("Remove"),
+                                Button::new(del_id)
+                                    .ghost()
+                                    .small()
+                                    .label("Remove")
+                                    .on_click(cx.listener(move |_, _, window, cx| {
+                                        let entity = cx.entity().downgrade();
+                                        let slug = slug_remove.clone();
+                                        let title = course_title.clone();
+                                        window.open_alert_dialog(cx, move |alert, _, _| {
+                                            let entity = entity.clone();
+                                            let slug = slug.clone();
+                                            alert
+                                                .confirm()
+                                                .title(format!("Remove \"{title}\"?"))
+                                                .description(
+                                                    "Removes the local offline copy. Your saved progress is kept and you can re-download anytime.",
+                                                )
+                                                .on_ok(move |_, _, cx| {
+                                                    let _ = entity.update(cx, |this, cx| {
+                                                        this.remove_installed_course(&slug, cx);
+                                                    });
+                                                    true
+                                                })
+                                        });
+                                    })),
                             ),
                     ),
             )
@@ -565,6 +494,30 @@ impl CodeStepApp {
 
         let slug_action = summary.slug.clone();
         let btn_id: SharedString = format!("catalog-btn-{}", summary.slug).into();
+        let action_btn = Button::new(btn_id)
+            .small()
+            .loading(is_downloading)
+            .label(if is_downloading {
+                "Downloading..."
+            } else if needs_update {
+                "Download Update"
+            } else if is_installed {
+                "Open"
+            } else {
+                "Download"
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if is_installed && !needs_update {
+                    this.open_course(&slug_action, window, cx);
+                } else {
+                    this.start_course_download(slug_action.clone(), cx);
+                }
+            }));
+        let action_btn = if is_installed && !needs_update {
+            action_btn.success()
+        } else {
+            action_btn.primary()
+        };
 
         div()
             .w(px(card_w))
@@ -599,27 +552,8 @@ impl CodeStepApp {
                                     .flex_row()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(rgb(palette::BG_BUTTON))
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(summary.accent_color))
-                                            .child(summary.language.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(rgb(palette::BG_BUTTON))
-                                            .text_xs()
-                                            .text_color(rgb(palette::TEXT_MUTED))
-                                            .child(summary.difficulty.clone()),
-                                    ),
+                                    .child(Tag::info().outline().small().child(summary.language.clone()))
+                                    .child(Tag::secondary().small().child(summary.difficulty.clone())),
                             )
                             .child(
                                 div()
@@ -668,48 +602,7 @@ impl CodeStepApp {
                                 format!("v{} · Supabase", summary.version)
                             }),
                     )
-                    .child(
-                        div()
-                            .id(btn_id)
-                            .px_3()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(rgba(if is_installed && !needs_update {
-                                palette::ACCENT_EMERALD_SOFT
-                            } else {
-                                palette::ACCENT_CYAN_SOFT
-                            }))
-                            .border_1()
-                            .border_color(rgb(if is_installed && !needs_update {
-                                palette::ACCENT_EMERALD
-                            } else {
-                                palette::ACCENT_CYAN
-                            }))
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(if is_installed && !needs_update {
-                                palette::ACCENT_EMERALD
-                            } else {
-                                palette::ACCENT_CYAN
-                            }))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if is_installed && !needs_update {
-                                    this.open_course(&slug_action, window, cx);
-                                } else {
-                                    this.start_course_download(slug_action.clone(), cx);
-                                }
-                            }))
-                            .child(if is_downloading {
-                                "Downloading..."
-                            } else if needs_update {
-                                "Download Update"
-                            } else if is_installed {
-                                "Open"
-                            } else {
-                                "Download"
-                            }),
-                    ),
+                    .child(action_btn),
             )
             .into_any_element()
     }

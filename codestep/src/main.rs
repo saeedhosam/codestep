@@ -18,6 +18,13 @@ use gpui::{
     SharedString, TitlebarOptions, Window, WindowBounds, WindowOptions, deferred, div, point,
     prelude::*, px, rgb, rgba,
 };
+use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_component::input::{Editor, EditorState};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::tag::Tag;
+use gpui_component::{
+    Icon, IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable,
+};
 use gpui_platform::application;
 use layout::{
     LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
@@ -70,6 +77,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) preview_open: bool,
     pub(crate) terminal_open: bool,
     pub(crate) terminal_running: bool,
+    run_generation: u64,
     pub(crate) terminal_status: SharedString,
     pub(crate) terminal_output: SharedString,
     pub(crate) terminal_scroll: ScrollHandle,
@@ -86,9 +94,11 @@ pub(crate) struct CodeStepApp {
     muted_docs: HashSet<String>,
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
+    readonly_editor: Option<Entity<EditorState>>,
     code_font_px: f32,
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
+    pending_terminal_scroll: bool,
     last_trigger: TriggerSource,
     last_viewport_width: f32,
 }
@@ -219,6 +229,7 @@ impl CodeStepApp {
             preview_open: false,
             terminal_open: false,
             terminal_running: false,
+            run_generation: 0,
             terminal_status: "IDLE".into(),
             terminal_output: "Press ⌃ ↵ (Run) to compile your code.".into(),
             terminal_scroll: ScrollHandle::new(),
@@ -235,9 +246,11 @@ impl CodeStepApp {
             muted_docs,
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
+            readonly_editor: None,
             code_font_px,
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
+            pending_terminal_scroll: false,
             last_trigger: TriggerSource::Typing,
             last_viewport_width: 0.0,
         };
@@ -362,9 +375,10 @@ impl CodeStepApp {
         else {
             return;
         };
-        if course.seasons.is_empty() || course.seasons[0].episodes.is_empty() {
+        let Some(first_non_empty) = course.seasons.iter().position(|s| !s.episodes.is_empty())
+        else {
             return;
-        }
+        };
 
         let saved_course = self
             .all_progress
@@ -390,9 +404,14 @@ impl CodeStepApp {
             }
         }
 
-        let selected_season = saved_course
+        let candidate_season = saved_course
             .selected_season
             .min(course.seasons.len().saturating_sub(1));
+        let selected_season = if course.seasons[candidate_season].episodes.is_empty() {
+            first_non_empty
+        } else {
+            candidate_season
+        };
         let selected_episode = saved_course
             .selected_episode
             .min(course.seasons[selected_season].episodes.len().saturating_sub(1));
@@ -415,6 +434,7 @@ impl CodeStepApp {
         self.preview_open = false;
         self.terminal_open = false;
         self.terminal_running = false;
+        self.run_generation = self.run_generation.wrapping_add(1);
         self.terminal_status = "IDLE".into();
         self.terminal_output = "Press ⌃ ↵ (Run) to compile your code.".into();
         self.compiler_error_lines.clear();
@@ -429,6 +449,7 @@ impl CodeStepApp {
         self.pinned_doc = None;
         self.collapsed_dirs.clear();
         self.viewing_file = None;
+        self.readonly_editor = None;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
         self.last_trigger = TriggerSource::Typing;
@@ -443,6 +464,11 @@ impl CodeStepApp {
         self.preview_open = false;
         self.hovered_doc = None;
         self.pinned_doc = None;
+        self.viewing_file = None;
+        self.readonly_editor = None;
+        self.run_generation = self.run_generation.wrapping_add(1);
+        self.terminal_running = false;
+        self.terminal_status = "IDLE".into();
         self.screen = AppScreen::Home;
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -579,8 +605,22 @@ impl CodeStepApp {
     ) {
         if path == self.current_episode().active_file {
             self.viewing_file = None;
+            self.readonly_editor = None;
             self.pending_scroll_sync = true;
         } else {
+            let source = self.readonly_file_source(path);
+            let lang = if path.ends_with(".toml") {
+                "toml"
+            } else if path.ends_with(".rs") {
+                "rust"
+            } else {
+                "text"
+            };
+            let ed = codestep::editor_kit::new_code_editor(lang, "", window, cx);
+            ed.update(cx, |state, cx| {
+                state.set_value(source, window, cx);
+            });
+            self.readonly_editor = Some(ed);
             self.viewing_file = Some(path.to_string());
             self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         }
@@ -590,7 +630,7 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    fn readonly_file_lines(&self, path: &str) -> Vec<LineSpec> {
+    fn readonly_file_source(&self, path: &str) -> String {
         let course = self.active_course();
         let raw_source: String = if let Some(extra) = course.runner_config.extra_files.get(path) {
             extra.clone()
@@ -629,11 +669,18 @@ impl CodeStepApp {
             }
         };
 
-        let mut parsed = parse_episode_source_with_glossary(&raw_source, &course.glossary);
-        for line in &mut parsed {
-            line.is_static = true;
-        }
-        parsed
+        raw_source
+            .lines()
+            .map(|l| {
+                let t = l.trim_start();
+                if let Some(rest) = t.strip_prefix("/// @static") {
+                    rest.strip_prefix(' ').unwrap_or(rest)
+                } else {
+                    l
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn request_scroll_sync(&mut self) {
@@ -675,10 +722,10 @@ impl CodeStepApp {
         let cur_season = self.current_season();
         if self.selected_episode + 1 < cur_season.episodes.len() {
             Some((self.selected_season, self.selected_episode + 1, "Next Episode"))
-        } else if self.selected_season + 1 < course.seasons.len() {
-            Some((self.selected_season + 1, 0, "Next Season"))
         } else {
-            None
+            ((self.selected_season + 1)..course.seasons.len())
+                .find(|&s| !course.seasons[s].episodes.is_empty())
+                .map(|s| (s, 0, "Next Season"))
         }
     }
 
@@ -686,12 +733,11 @@ impl CodeStepApp {
         let course = self.active_course();
         if self.selected_episode > 0 {
             Some((self.selected_season, self.selected_episode - 1))
-        } else if self.selected_season > 0 {
-            let prev_season = self.selected_season - 1;
-            let last_ep = course.seasons[prev_season].episodes.len().saturating_sub(1);
-            Some((prev_season, last_ep))
         } else {
-            None
+            (0..self.selected_season)
+                .rev()
+                .find(|&s| !course.seasons[s].episodes.is_empty())
+                .map(|s| (s, course.seasons[s].episodes.len() - 1))
         }
     }
 
@@ -760,7 +806,11 @@ impl CodeStepApp {
         self.hovered_doc = None;
         self.pinned_doc = None;
         self.viewing_file = None;
+        self.readonly_editor = None;
         self.preview_open = false;
+        self.run_generation = self.run_generation.wrapping_add(1);
+        self.terminal_running = false;
+        self.terminal_status = "IDLE".into();
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
         self.last_trigger = TriggerSource::Typing;
@@ -801,6 +851,8 @@ impl CodeStepApp {
 
         self.terminal_open = true;
         self.terminal_running = true;
+        self.run_generation = self.run_generation.wrapping_add(1);
+        let my_gen = self.run_generation;
         self.terminal_status = "RUNNING".into();
         self.selector_open = false;
         self.preview_open = false;
@@ -813,10 +865,11 @@ impl CodeStepApp {
         };
         self.terminal_output = format!("$ {cmd_label}\n   Checking {project_name} v0.1.0...").into();
         self.pending_scroll_sync = true;
-        self.scroll_terminal_to_bottom();
+        self.pending_terminal_scroll = true;
         window.focus(&self.focus_handle, cx);
         cx.notify();
 
+        let course_slug_check = course_slug.clone();
         cx.spawn(async move |this, cx| {
             let ep_title_bg = ep_title.clone();
             let result = cx
@@ -833,7 +886,22 @@ impl CodeStepApp {
                 .await;
 
             let _ = this.update(cx, |view, cx| {
+                if view.run_generation != my_gen {
+                    return;
+                }
                 view.terminal_running = false;
+                let still_same_episode = view.screen == AppScreen::Workspace
+                    && view
+                        .active_course
+                        .as_ref()
+                        .is_some_and(|c| c.slug == course_slug_check)
+                    && view.selected_season == season_idx
+                    && view.selected_episode == ep_idx;
+                if !still_same_episode {
+                    view.terminal_status = "IDLE".into();
+                    cx.notify();
+                    return;
+                }
                 view.compiler_error_lines = result
                     .error_lines
                     .iter()
@@ -861,7 +929,7 @@ impl CodeStepApp {
                     view.terminal_status = "FAILED".into();
                     view.terminal_output = result.output.into();
                 }
-                view.scroll_terminal_to_bottom();
+                view.pending_terminal_scroll = true;
                 cx.notify();
             });
         })
@@ -881,6 +949,8 @@ impl CodeStepApp {
     }
 
     pub(crate) fn jump_to_line_col(&mut self, line_1based: usize, col_1based: usize) {
+        self.viewing_file = None;
+        self.readonly_editor = None;
         let target_line = line_1based.saturating_sub(1);
         if target_line < self.current_lines.len() && !self.current_lines[target_line].is_static {
             self.move_cursor(target_line, col_1based.saturating_sub(1));
@@ -897,7 +967,7 @@ impl CodeStepApp {
 
     fn insert_char(&mut self, ch: char) {
         let line_idx = self.cursor_line;
-        if self.current_lines[line_idx].is_static {
+        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
             return;
         }
         self.compiler_error_lines.remove(&line_idx);
@@ -909,7 +979,7 @@ impl CodeStepApp {
 
     fn handle_backspace(&mut self) {
         let line_idx = self.cursor_line;
-        if self.current_lines[line_idx].is_static {
+        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
             return;
         }
         self.compiler_error_lines.remove(&line_idx);
@@ -927,6 +997,9 @@ impl CodeStepApp {
 
     fn handle_delete(&mut self) {
         let line_idx = self.cursor_line;
+        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
+            return;
+        }
         let len = self.line_buffers[line_idx].chars().count();
         if self.cursor_col < len {
             self.compiler_error_lines.remove(&line_idx);
@@ -938,6 +1011,9 @@ impl CodeStepApp {
 
     fn handle_ctrl_w(&mut self) {
         let line_idx = self.cursor_line;
+        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
+            return;
+        }
         self.compiler_error_lines.remove(&line_idx);
 
         if self.cursor_col == 0 {
@@ -949,9 +1025,10 @@ impl CodeStepApp {
         }
 
         let chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
-        let all_ws_before = chars[..self.cursor_col].iter().all(|c| c.is_whitespace());
+        let clamped_col = self.cursor_col.min(chars.len());
+        let all_ws_before = chars[..clamped_col].iter().all(|c| c.is_whitespace());
         if all_ws_before {
-            let end_b = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
+            let end_b = char_to_byte_idx(&self.line_buffers[line_idx], clamped_col);
             self.line_buffers[line_idx].replace_range(0..end_b, "");
             if let Some(prev) = self.prev_editable_line(line_idx) {
                 self.cursor_line = prev;
@@ -962,7 +1039,7 @@ impl CodeStepApp {
             return;
         }
 
-        let mut new_col = self.cursor_col;
+        let mut new_col = clamped_col;
         while new_col > 0 && chars[new_col - 1].is_whitespace() {
             new_col -= 1;
         }
@@ -970,14 +1047,16 @@ impl CodeStepApp {
             new_col -= 1;
         }
         let start_b = char_to_byte_idx(&self.line_buffers[line_idx], new_col);
-        let end_b = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
+        let end_b = char_to_byte_idx(&self.line_buffers[line_idx], clamped_col);
         self.line_buffers[line_idx].replace_range(start_b..end_b, "");
         self.cursor_col = new_col;
     }
 
     fn handle_tab(&mut self) {
         let line_idx = self.cursor_line;
-        let line = &self.current_lines[line_idx];
+        let Some(line) = self.current_lines.get(line_idx) else {
+            return;
+        };
         if line.is_static {
             return;
         }
@@ -1158,7 +1237,7 @@ impl CodeStepApp {
             }
         }
         if mods.control && !mods.alt && !mods.platform && event.keystroke.key.as_str() == "w" {
-            if self.viewing_file.is_some() {
+            if self.preview_open || self.viewing_file.is_some() {
                 return;
             }
             self.handle_ctrl_w();
@@ -1176,13 +1255,17 @@ impl CodeStepApp {
         if event.keystroke.key.as_str() == "escape" {
             if self.preview_open {
                 self.preview_open = false;
+                window.focus(&self.focus_handle, cx);
                 cx.notify();
             } else if self.selector_open {
                 self.selector_open = false;
+                window.focus(&self.focus_handle, cx);
                 cx.notify();
             } else if self.viewing_file.is_some() {
                 self.viewing_file = None;
+                self.readonly_editor = None;
                 self.pending_scroll_sync = true;
+                window.focus(&self.focus_handle, cx);
                 cx.notify();
             } else {
                 self.reset(cx);
@@ -1207,7 +1290,10 @@ impl CodeStepApp {
                 return;
             }
             "right" => {
-                let len = self.line_buffers[self.cursor_line].chars().count();
+                let len = self
+                    .line_buffers
+                    .get(self.cursor_line)
+                    .map_or(0, |s| s.chars().count());
                 if self.cursor_col < len {
                     self.cursor_col += 1;
                 } else if let Some(next) = self.next_editable_line(self.cursor_line) {
@@ -1239,9 +1325,10 @@ impl CodeStepApp {
                 return;
             }
             "home" => {
-                let indent_len = leading_spaces(&self.line_buffers[self.cursor_line])
-                    .chars()
-                    .count();
+                let indent_len = self
+                    .line_buffers
+                    .get(self.cursor_line)
+                    .map_or(0, |s| leading_spaces(s).chars().count());
                 self.cursor_col = if self.cursor_col == indent_len {
                     0
                 } else {
@@ -1252,7 +1339,10 @@ impl CodeStepApp {
                 return;
             }
             "end" => {
-                self.cursor_col = self.line_buffers[self.cursor_line].chars().count();
+                self.cursor_col = self
+                    .line_buffers
+                    .get(self.cursor_line)
+                    .map_or(0, |s| s.chars().count());
                 self.request_scroll_sync();
                 cx.notify();
                 return;
@@ -1378,13 +1468,13 @@ impl CodeStepApp {
             px(16.0)
         };
 
-        deferred(
-            div()
-                .id("preview-backdrop")
-                .occlude()
-                .absolute()
-                .inset_0()
-                .bg(rgba(0x05070bcc))
+        div().absolute().inset_0().child(
+            deferred(
+                div()
+                    .id("preview-backdrop")
+                    .occlude()
+                    .size_full()
+                    .bg(rgba(0x05070bcc))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1437,19 +1527,7 @@ impl CodeStepApp {
                                         .min_w_0()
                                         .flex_1()
                                         .gap_2()
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .whitespace_nowrap()
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(palette::ACCENT_EMERALD))
-                                                .child("RUNNING"),
-                                        )
+                                        .child(Tag::success().outline().small().child("RUNNING"))
                                         .child(
                                             div()
                                                 .min_w_0()
@@ -1464,32 +1542,23 @@ impl CodeStepApp {
                                         ),
                                 )
                                 .child(
-                                    div()
-                                        .id("preview-close-btn")
-                                        .flex_shrink_0()
-                                        .whitespace_nowrap()
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_md()
-                                        .bg(rgb(palette::BG_BUTTON))
-                                        .border_1()
-                                        .border_color(rgb(palette::BORDER_BUTTON))
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::TEXT_TYPED))
-                                        .cursor_pointer()
+                                    Button::new("preview-close-btn")
+                                        .secondary()
+                                        .small()
+                                        .icon(IconName::Close)
+                                        .label("Close (Esc)")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.preview_open = false;
                                             window.focus(&this.focus_handle, cx);
                                             cx.notify();
-                                        }))
-                                        .child("Close (Esc)"),
+                                        })),
                                 ),
                         )
                         .child(div().flex_1().min_h_0().min_w_0().child(self.preview_view.clone())),
                 ),
         )
-        .with_priority(10)
+        .with_priority(10),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1557,6 +1626,7 @@ impl CodeStepApp {
                     (target_ch, palette::TEXT_GHOST, false)
                 };
 
+                let char_pin_doc = span.doc.clone();
                 let mut ch_el = div()
                     .border_b_2()
                     .border_color(if is_err {
@@ -1571,6 +1641,10 @@ impl CodeStepApp {
                         cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.move_cursor(line_idx, c);
+                            if let Some(doc) = &char_pin_doc {
+                                this.pinned_doc = Some((line_idx, span_idx, doc.clone()));
+                                this.last_trigger = TriggerSource::Pinned;
+                            }
                             window.focus(&this.focus_handle, cx);
                             cx.notify();
                         }),
@@ -1893,29 +1967,17 @@ impl CodeStepApp {
                                         ),
                                 )
                                 .child(
-                                    div()
-                                        .id(btn_id)
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(rgb(palette::BG_BUTTON))
-                                        .border_1()
-                                        .border_color(rgb(palette::BORDER_BUTTON))
-                                        .text_xs()
-                                        .text_color(rgb(if is_muted {
-                                            palette::ACCENT_CYAN
-                                        } else {
-                                            palette::TEXT_MUTED
-                                        }))
-                                        .cursor_pointer()
+                                    Button::new(btn_id)
+                                        .secondary()
+                                        .xsmall()
+                                        .label(if is_muted { "Show on type" } else { "Got it" })
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if !this.muted_docs.remove(&title_key) {
                                                 this.muted_docs.insert(title_key.clone());
                                             }
                                             this.persist_progress();
                                             cx.notify();
-                                        }))
-                                        .child(if is_muted { "Show on type" } else { "Got it" }),
+                                        })),
                                 ),
                         )
                         .child(
@@ -1972,16 +2034,19 @@ impl Render for CodeStepApp {
         }
         self.last_viewport_width = cur_w;
 
-        if !self.focused_once {
-            self.focused_once = true;
-            window.focus(&self.focus_handle, cx);
-        }
         if self.pending_scroll_sync {
             self.pending_scroll_sync = false;
             cx.on_next_frame(window, |this, _window, cx| {
                 if this.sync_scrolloff() {
                     cx.notify();
                 }
+            });
+        }
+        if self.pending_terminal_scroll {
+            self.pending_terminal_scroll = false;
+            cx.on_next_frame(window, |this, _window, cx| {
+                this.scroll_terminal_to_bottom();
+                cx.notify();
             });
         }
 
@@ -1997,28 +2062,416 @@ impl Render for CodeStepApp {
         let typing_doc = if is_readonly { None } else { self.typing_doc() };
         let inspect_doc = self.inspect_doc();
 
-        let readonly_lines = self
-            .viewing_file
-            .as_deref()
-            .map(|p| self.readonly_file_lines(p));
-        let rendered_lines: &[LineSpec] = readonly_lines
-            .as_deref()
-            .unwrap_or(self.current_lines.as_slice());
-
         let mut line_elements = Vec::new();
-        for (line_idx, line) in rendered_lines.iter().enumerate() {
-            line_elements.push(self.render_line(
-                line_idx,
-                line,
-                is_readonly,
-                typing_doc.as_ref(),
-                inspect_doc.as_ref(),
-                &metrics,
-                cx,
-            ));
+        if !is_readonly {
+            for (line_idx, line) in self.current_lines.iter().enumerate() {
+                line_elements.push(self.render_line(
+                    line_idx,
+                    line,
+                    false,
+                    typing_doc.as_ref(),
+                    inspect_doc.as_ref(),
+                    &metrics,
+                    cx,
+                ));
+            }
         }
 
         let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
+
+        let code_card = div()
+            .id("code-card")
+            .size_full()
+            .p(px(metrics.code_card_pad))
+            .rounded_xl()
+            .bg(rgb(palette::BG_CARD))
+            .border_1()
+            .border_color(rgb(palette::BORDER_SUBTLE))
+            .font_family("JetBrainsMono Nerd Font")
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .pb_2p5()
+                    .mb_2p5()
+                    .border_b_1()
+                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .min_w_0()
+                            .flex_1()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(if is_readonly {
+                                        palette::ACCENT_AMBER
+                                    } else {
+                                        palette::ACCENT_CYAN
+                                    }))
+                                    .child(format!("{project_root}/{displayed_file}")),
+                            )
+                            .when(is_readonly, |row| {
+                                let active = ep_active_file.clone();
+                                row.child(
+                                    Button::new("back-to-active-file-btn")
+                                        .primary()
+                                        .xsmall()
+                                        .icon(IconName::ArrowLeft)
+                                        .label(format!("Back to {ep_active_file}"))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.open_project_file(&active, window, cx);
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap_2()
+                            .child(
+                                ButtonGroup::new("code-zoom-group")
+                                    .compact()
+                                    .xsmall()
+                                    .child(
+                                        Button::new("zoom-out-btn")
+                                            .secondary()
+                                            .xsmall()
+                                            .icon(IconName::Minus)
+                                            .tooltip("Zoom out (⌃-)")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.zoom_out(cx);
+                                                window.focus(&this.focus_handle, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("zoom-reset-btn")
+                                            .secondary()
+                                            .xsmall()
+                                            .label(format!("{}px", self.code_font_px as u32))
+                                            .tooltip("Reset zoom (⌃0)")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.zoom_reset(cx);
+                                                window.focus(&this.focus_handle, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("zoom-in-btn")
+                                            .secondary()
+                                            .xsmall()
+                                            .icon(IconName::Plus)
+                                            .tooltip("Zoom in (⌃+)")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.zoom_in(cx);
+                                                window.focus(&this.focus_handle, cx);
+                                            })),
+                                    ),
+                            )
+                            .child(if is_readonly {
+                                Tag::warning().outline().small().child("READ-ONLY")
+                            } else {
+                                Tag::secondary().small().child("EDITING")
+                            }),
+                    ),
+            )
+            .child(if is_readonly && let Some(ed) = &self.readonly_editor {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .text_size(px(self.code_font_px))
+                    .child(
+                        Editor::new(ed)
+                            .readonly(true)
+                            .bordered(false)
+                            .appearance(false)
+                            .h_full(),
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .id("code-lines")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_scroll()
+                    .track_scroll(&self.code_scroll)
+                    .vertical_scrollbar(&self.code_scroll)
+                    .flex()
+                    .flex_col()
+                    .pb(px((self.code_font_px * 1.85) * 5.0))
+                    .children(line_elements)
+                    .into_any_element()
+            })
+            .when(done && errors == 0 && !is_readonly, |card| {
+                card.child(
+                    div()
+                        .mt_3()
+                        .pt_2p5()
+                        .border_t_1()
+                        .border_color(rgb(palette::BORDER_SUBTLE))
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .flex_shrink_0()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(palette::ACCENT_EMERALD))
+                                .child(format!(
+                                    "Episode {} complete · 100% accuracy",
+                                    ep_number
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Button::new("inline-run-btn")
+                                        .success()
+                                        .small()
+                                        .icon(IconName::Play)
+                                        .on_click(cx.listener(|this, _, w, cx| {
+                                            this.trigger_run(w, cx);
+                                        }))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .child("Run")
+                                                .child(render_shortcut(
+                                                    &["⌃", "↵"],
+                                                    palette::ACCENT_EMERALD,
+                                                )),
+                                        ),
+                                )
+                                .when_some(self.next_episode_target(), |row, (ns, ne, label)| {
+                                    row.child(
+                                        Button::new("inline-next-btn")
+                                            .primary()
+                                            .small()
+                                            .on_click(cx.listener(move |this, _, w, cx| {
+                                                this.select_episode(ns, ne, w, cx);
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .child(label)
+                                                    .child(render_shortcut(
+                                                        &["⌃", "."],
+                                                        palette::ACCENT_CYAN,
+                                                    )),
+                                            ),
+                                    )
+                                }),
+                        ),
+                )
+            });
+
+        let h_split = h_resizable("workspace-h-split")
+            .child(
+                resizable_panel()
+                    .visible(self.sidebar_open)
+                    .fixed()
+                    .size(px(metrics.project_sidebar_w))
+                    .size_range(px(160.0)..px(360.0))
+                    .when(self.sidebar_open, |p| p.child(self.render_sidebar(cx))),
+            )
+            .child(
+                resizable_panel()
+                    .size_range(px(320.0)..px(2600.0))
+                    .child(code_card),
+            )
+            .child(
+                resizable_panel()
+                    .visible(self.lore_open)
+                    .fixed()
+                    .size(px(metrics.lore_sidebar_w))
+                    .size_range(px(180.0)..px(420.0))
+                    .when(self.lore_open, |p| {
+                        p.child(self.render_lore_sidebar(self.current_episode(), &metrics))
+                    }),
+            );
+
+        let workspace_row = div()
+            .flex()
+            .flex_row()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .gap(px(metrics.panel_gap))
+            .child(
+                div()
+                    .id("left-dock-rail")
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pt_1()
+                    .child(
+                        div()
+                            .id("sidebar-dock-tab")
+                            .w(px(metrics.dock_tab_w))
+                            .py_3()
+                            .rounded_lg()
+                            .bg(rgb(if self.sidebar_open {
+                                palette::BG_CARD
+                            } else {
+                                palette::BG_BUTTON
+                            }))
+                            .border_1()
+                            .border_color(rgb(if self.sidebar_open {
+                                palette::ACCENT_CYAN
+                            } else {
+                                palette::BORDER_SUBTLE
+                            }))
+                            .cursor_pointer()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_1p5()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.sidebar_open = !this.sidebar_open;
+                                if this.sidebar_open && narrow_exclusive {
+                                    this.lore_open = false;
+                                }
+                                this.pending_scroll_sync = true;
+                                window.focus(&this.focus_handle, cx);
+                                cx.notify();
+                            }))
+                            .child(
+                                Icon::new(if self.sidebar_open {
+                                    IconName::FolderOpen
+                                } else {
+                                    IconName::Folder
+                                })
+                                .small()
+                                .text_color(rgb(if self.sidebar_open {
+                                    palette::ACCENT_CYAN
+                                } else {
+                                    palette::TEXT_MUTED
+                                })),
+                            )
+                            .child(
+                                div()
+                                    .w(px(4.0))
+                                    .h(px(14.0))
+                                    .rounded_full()
+                                    .bg(rgb(if self.sidebar_open {
+                                        palette::ACCENT_CYAN
+                                    } else {
+                                        palette::BORDER_BUTTON
+                                    })),
+                            ),
+                    ),
+            )
+            .child(div().flex_1().min_w_0().h_full().child(h_split))
+            .child(
+                div()
+                    .id("right-dock-rail")
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pt_1()
+                    .child(
+                        div()
+                            .id("lore-dock-tab")
+                            .w(px(metrics.dock_tab_w))
+                            .py_3()
+                            .rounded_lg()
+                            .bg(rgb(if self.lore_open {
+                                palette::BG_CARD
+                            } else {
+                                palette::BG_BUTTON
+                            }))
+                            .border_1()
+                            .border_color(rgb(if self.lore_open {
+                                palette::ACCENT_PURPLE
+                            } else {
+                                palette::BORDER_SUBTLE
+                            }))
+                            .cursor_pointer()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_1p5()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.lore_open = !this.lore_open;
+                                if this.lore_open && narrow_exclusive {
+                                    this.sidebar_open = false;
+                                }
+                                this.pending_scroll_sync = true;
+                                window.focus(&this.focus_handle, cx);
+                                cx.notify();
+                            }))
+                            .child(
+                                Icon::new(IconName::BookOpen).small().text_color(rgb(
+                                    if self.lore_open {
+                                        palette::ACCENT_PURPLE
+                                    } else {
+                                        palette::TEXT_MUTED
+                                    },
+                                )),
+                            )
+                            .child(
+                                div()
+                                    .w(px(4.0))
+                                    .h(px(14.0))
+                                    .rounded_full()
+                                    .bg(rgb(if self.lore_open {
+                                        palette::ACCENT_PURPLE
+                                    } else {
+                                        palette::BORDER_BUTTON
+                                    })),
+                            ),
+                    ),
+            );
+
+        let main_area = v_resizable("workspace-v-split")
+            .child(
+                resizable_panel()
+                    .size_range(px(180.0)..px(2000.0))
+                    .child(workspace_row),
+            )
+            .child(
+                resizable_panel()
+                    .visible(self.terminal_open)
+                    .fixed()
+                    .size(px(metrics.terminal_h))
+                    .size_range(px(120.0)..px(460.0))
+                    .when(self.terminal_open, |p| {
+                        p.child(self.render_terminal_drawer(cx))
+                    }),
+            );
 
         div()
             .id("ghost-proto-root")
@@ -2049,452 +2502,7 @@ impl Render for CodeStepApp {
             .bg(rgb(palette::BG_WINDOW))
             .text_color(rgb(palette::TEXT_TYPED))
             .child(self.render_topbar(&metrics, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .gap(px(metrics.panel_gap))
-                    .child(
-                        div()
-                            .id("left-dock-rail")
-                            .h_full()
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .pt_1()
-                            .child(
-                                div()
-                                    .id("sidebar-dock-tab")
-                                    .w(px(metrics.dock_tab_w))
-                                    .py_3()
-                                    .rounded_lg()
-                                    .bg(rgb(if self.sidebar_open {
-                                        palette::BG_CARD
-                                    } else {
-                                        palette::BG_BUTTON
-                                    }))
-                                    .border_1()
-                                    .border_color(rgb(if self.sidebar_open {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::BORDER_SUBTLE
-                                    }))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.sidebar_open = !this.sidebar_open;
-                                        if this.sidebar_open && narrow_exclusive {
-                                            this.lore_open = false;
-                                        }
-                                        this.pending_scroll_sync = true;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .font_family("JetBrainsMono Nerd Font")
-                                            .text_sm()
-                                            .whitespace_nowrap()
-                                            .flex_shrink_0()
-                                            .text_color(rgb(if self.sidebar_open {
-                                                palette::ACCENT_CYAN
-                                            } else {
-                                                palette::TEXT_MUTED
-                                            }))
-                                            .child(if self.sidebar_open {
-                                                "\u{f07c}"
-                                            } else {
-                                                "\u{f07b}"
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(4.0))
-                                            .h(px(14.0))
-                                            .rounded_full()
-                                            .bg(rgb(if self.sidebar_open {
-                                                palette::ACCENT_CYAN
-                                            } else {
-                                                palette::BORDER_BUTTON
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .when(self.sidebar_open, |el| {
-                        el.child(self.render_sidebar(&metrics, cx))
-                    })
-                    .child(
-                        div()
-                            .id("code-card")
-                            .flex_1()
-                            .h_full()
-                            .min_h_0()
-                            .min_w_0()
-                            .p(px(metrics.code_card_pad))
-                            .rounded_xl()
-                            .bg(rgb(palette::BG_CARD))
-                            .border_1()
-                            .border_color(rgb(palette::BORDER_SUBTLE))
-                            .font_family("JetBrainsMono Nerd Font")
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .pb_2p5()
-                                    .mb_2p5()
-                                    .border_b_1()
-                                    .border_color(rgb(palette::BORDER_SUBTLE))
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
-                                    .flex_shrink_0()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .min_w_0()
-                                            .flex_1()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(if is_readonly {
-                                                        palette::ACCENT_AMBER
-                                                    } else {
-                                                        palette::ACCENT_CYAN
-                                                    }))
-                                                    .child(format!("{project_root}/{displayed_file}")),
-                                            )
-                                            .when(is_readonly, |row| {
-                                                let active = ep_active_file.clone();
-                                                row.child(
-                                                    div()
-                                                        .id("back-to-active-file-btn")
-                                                        .flex_shrink_0()
-                                                        .whitespace_nowrap()
-                                                        .px_2()
-                                                        .py_0p5()
-                                                        .rounded_sm()
-                                                        .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                                        .border_1()
-                                                        .border_color(rgb(palette::ACCENT_CYAN))
-                                                        .text_xs()
-                                                        .text_color(rgb(palette::ACCENT_CYAN))
-                                                        .cursor_pointer()
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                this.open_project_file(
-                                                                    &active, window, cx,
-                                                                );
-                                                            },
-                                                        ))
-                                                        .child(format!("← Back to {ep_active_file}")),
-                                                )
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .flex_shrink_0()
-                                            .gap_2()
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded_md()
-                                                    .bg(rgb(palette::BG_BUTTON))
-                                                    .border_1()
-                                                    .border_color(rgb(palette::BORDER_SUBTLE))
-                                                    .child(
-                                                        div()
-                                                            .id("zoom-out-btn")
-                                                            .px_1()
-                                                            .text_xs()
-                                                            .text_color(rgb(palette::TEXT_MUTED))
-                                                            .cursor_pointer()
-                                                            .hover(|s| {
-                                                                s.text_color(rgb(
-                                                                    palette::TEXT_TYPED,
-                                                                ))
-                                                            })
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.zoom_out(cx);
-                                                                    window.focus(
-                                                                        &this.focus_handle,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            ))
-                                                            .child("-"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .id("zoom-reset-btn")
-                                                            .px_1()
-                                                            .text_xs()
-                                                            .text_color(rgb(palette::TEXT_DIM))
-                                                            .cursor_pointer()
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.zoom_reset(cx);
-                                                                    window.focus(
-                                                                        &this.focus_handle,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            ))
-                                                            .child(format!(
-                                                                "{}px",
-                                                                self.code_font_px as u32
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .id("zoom-in-btn")
-                                                            .px_1()
-                                                            .text_xs()
-                                                            .text_color(rgb(palette::TEXT_MUTED))
-                                                            .cursor_pointer()
-                                                            .hover(|s| {
-                                                                s.text_color(rgb(
-                                                                    palette::TEXT_TYPED,
-                                                                ))
-                                                            })
-                                                            .on_click(cx.listener(
-                                                                |this, _, window, cx| {
-                                                                    this.zoom_in(cx);
-                                                                    window.focus(
-                                                                        &this.focus_handle,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            ))
-                                                            .child("+"),
-                                                    ),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(if is_readonly {
-                                                        palette::ACCENT_AMBER
-                                                    } else {
-                                                        palette::TEXT_DIM
-                                                    }))
-                                                    .child(if is_readonly {
-                                                        "READ-ONLY"
-                                                    } else {
-                                                        "EDITING"
-                                                    }),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id("code-lines")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_scroll()
-                                    .track_scroll(&self.code_scroll)
-                                    .flex()
-                                    .flex_col()
-                                    .pb(px((self.code_font_px * 1.85) * 5.0))
-                                    .children(line_elements),
-                            )
-                            .when(done && errors == 0, |card| {
-                                card.child(
-                                    div()
-                                        .mt_3()
-                                        .pt_2p5()
-                                        .border_t_1()
-                                        .border_color(rgb(palette::BORDER_SUBTLE))
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_2()
-                                        .flex_shrink_0()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(palette::ACCENT_EMERALD))
-                                                .child(format!(
-                                                    "Episode {} complete · 100% accuracy",
-                                                    ep_number
-                                                )),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(
-                                                    div()
-                                                        .id("inline-run-btn")
-                                                        .px_2p5()
-                                                        .py_1()
-                                                        .rounded_md()
-                                                        .bg(rgba(palette::ACCENT_EMERALD_SOFT))
-                                                        .border_1()
-                                                        .border_color(rgb(palette::ACCENT_EMERALD))
-                                                        .text_xs()
-                                                        .font_weight(FontWeight::SEMIBOLD)
-                                                        .text_color(rgb(palette::ACCENT_EMERALD))
-                                                        .whitespace_nowrap()
-                                                        .cursor_pointer()
-                                                        .flex()
-                                                        .flex_row()
-                                                        .items_center()
-                                                        .gap_1p5()
-                                                        .on_click(cx.listener(|this, _, w, cx| {
-                                                            this.trigger_run(w, cx);
-                                                        }))
-                                                        .child("Run")
-                                                        .child(render_shortcut(
-                                                            &["⌃", "↵"],
-                                                            palette::ACCENT_EMERALD,
-                                                        )),
-                                                )
-                                                .when_some(
-                                                    self.next_episode_target(),
-                                                    |row, (ns, ne, label)| {
-                                                        row.child(
-                                                            div()
-                                                                .id("inline-next-btn")
-                                                                .px_2p5()
-                                                                .py_1()
-                                                                .rounded_md()
-                                                                .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                                                                .border_1()
-                                                                .border_color(rgb(
-                                                                    palette::ACCENT_CYAN,
-                                                                ))
-                                                                .text_xs()
-                                                                .font_weight(FontWeight::SEMIBOLD)
-                                                                .text_color(rgb(
-                                                                    palette::ACCENT_CYAN,
-                                                                ))
-                                                                .whitespace_nowrap()
-                                                                .cursor_pointer()
-                                                                .flex()
-                                                                .flex_row()
-                                                                .items_center()
-                                                                .gap_1p5()
-                                                                .on_click(cx.listener(
-                                                                    move |this, _, w, cx| {
-                                                                        this.select_episode(
-                                                                            ns, ne, w, cx,
-                                                                        );
-                                                                    },
-                                                                ))
-                                                                .child(label)
-                                                                .child(render_shortcut(
-                                                                    &["⌃", "."],
-                                                                    palette::ACCENT_CYAN,
-                                                                )),
-                                                        )
-                                                    },
-                                                ),
-                                        ),
-                                )
-                            }),
-                    )
-                    .when(self.lore_open, |el| {
-                        el.child(self.render_lore_sidebar(self.current_episode(), &metrics))
-                    })
-                    .child(
-                        div()
-                            .id("right-dock-rail")
-                            .h_full()
-                            .flex_shrink_0()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .pt_1()
-                            .child(
-                                div()
-                                    .id("lore-dock-tab")
-                                    .w(px(metrics.dock_tab_w))
-                                    .py_3()
-                                    .rounded_lg()
-                                    .bg(rgb(if self.lore_open {
-                                        palette::BG_CARD
-                                    } else {
-                                        palette::BG_BUTTON
-                                    }))
-                                    .border_1()
-                                    .border_color(rgb(if self.lore_open {
-                                        palette::ACCENT_PURPLE
-                                    } else {
-                                        palette::BORDER_SUBTLE
-                                    }))
-                                    .cursor_pointer()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.lore_open = !this.lore_open;
-                                        if this.lore_open && narrow_exclusive {
-                                            this.sidebar_open = false;
-                                        }
-                                        this.pending_scroll_sync = true;
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .font_family("JetBrainsMono Nerd Font")
-                                            .text_sm()
-                                            .whitespace_nowrap()
-                                            .flex_shrink_0()
-                                            .text_color(rgb(if self.lore_open {
-                                                palette::ACCENT_PURPLE
-                                            } else {
-                                                palette::TEXT_MUTED
-                                            }))
-                                            .child("\u{f02d}"),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(4.0))
-                                            .h(px(14.0))
-                                            .rounded_full()
-                                            .bg(rgb(if self.lore_open {
-                                                palette::ACCENT_PURPLE
-                                            } else {
-                                                palette::BORDER_BUTTON
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
-            .when(self.terminal_open, |el| {
-                el.child(self.render_terminal_drawer(&metrics, cx))
-            })
+            .child(div().flex_1().min_h_0().min_w_0().child(main_area))
             .child(
                 div()
                     .flex()
@@ -2567,22 +2575,28 @@ fn main() {
         }
     }
 
-    application().run(|cx: &mut App| {
-        let bounds = initial_window_bounds(cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(MIN_WINDOW_SIZE),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("CodeStep".into()),
+    application()
+        .with_assets(gpui_kit_assets::Assets)
+        .run(|cx: &mut App| {
+            codestep::editor_kit::init_editor_kit(cx);
+            let bounds = initial_window_bounds(cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(MIN_WINDOW_SIZE),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("CodeStep".into()),
+                        ..Default::default()
+                    }),
+                    app_id: Some("codestep".into()),
                     ..Default::default()
-                }),
-                app_id: Some("codestep".into()),
-                ..Default::default()
-            },
-            |_, cx| cx.new(CodeStepApp::new),
-        )
-        .unwrap();
-        cx.activate(true);
-    });
+                },
+                |window, cx| {
+                    let view = cx.new(CodeStepApp::new);
+                    cx.new(|cx| Root::new(view, window, cx))
+                },
+            )
+            .unwrap();
+            cx.activate(true);
+        });
 }

@@ -1,0 +1,81 @@
+name: Sync Courses to Supabase
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'courses/*.json'
+  workflow_dispatch:
+
+concurrency:
+  group: courses-sync
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  sync-courses:
+    name: Push courses/*.json to Supabase
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify Supabase service key secret is configured
+        env:
+          CODESTEP_SUPABASE_SERVICE_KEY: ${{ secrets.CODESTEP_SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -z "$CODESTEP_SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::CODESTEP_SUPABASE_SERVICE_KEY secret is not configured."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check course files exist
+        id: files
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(courses/*.json)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "empty=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust toolchain
+        if: steps.files.outputs.empty == 'false'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        if: steps.files.outputs.empty == 'false'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux GPUI system libraries
+        if: steps.files.outputs.empty == 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libasound2-dev \
+            libfontconfig1-dev \
+            libssl-dev \
+            libwayland-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libvulkan-dev
+
+      - name: Sync all canonical courses to Supabase
+        if: steps.files.outputs.empty == 'false'
+        env:
+          CODESTEP_SUPABASE_URL: ${{ secrets.CODESTEP_SUPABASE_URL }}
+          CODESTEP_SUPABASE_SERVICE_KEY: ${{ secrets.CODESTEP_SUPABASE_SERVICE_KEY }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(courses/*.json)
+          cargo run -p codestep-studio --bin course-sync -- push "${files[@]}"

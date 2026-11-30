@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+#[allow(dead_code)]
 pub mod palette {
     pub const BG_WINDOW: u32 = 0x0b0e14;
     pub const BG_CARD: u32 = 0x0f131b;
@@ -1444,6 +1445,30 @@ fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<Toke
             break;
         }
 
+        // 2b. Char literals `'a'`, `'\''`, `'"'`, `'\u{...}'` -> plain (distinguished from lifetimes `'a` / `'static`)
+        if bytes[i] == b'\'' && i + 1 < len {
+            let start = i;
+            let mut j = i + 1;
+            let is_char_lit = if bytes[j] == b'\\' && j + 1 < len {
+                j += 2;
+                while j < len && bytes[j] != b'\'' && j - start <= 12 {
+                    j += 1;
+                }
+                j < len && bytes[j] == b'\''
+            } else if bytes[j] != b'\'' {
+                let ch_len = line[j..].chars().next().map_or(1, char::len_utf8);
+                j += ch_len;
+                j < len && bytes[j] == b'\''
+            } else {
+                false
+            };
+            if is_char_lit {
+                i = j + 1;
+                spans.push(plain_span(line[start..i].to_string()));
+                continue;
+            }
+        }
+
         // 3. String literals `"..."` -> auto_skip: true
         if bytes[i] == b'"' {
             let start = i;
@@ -1607,8 +1632,16 @@ fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<Toke
         let start = i;
         while i < len {
             let b = bytes[i];
+            if b == b'.' && i + 1 < len && bytes[i + 1] == b'.' {
+                i += 2;
+                if i < len && bytes[i] == b'=' {
+                    i += 1;
+                }
+                continue;
+            }
             if b.is_ascii_whitespace()
                 || b == b'"'
+                || (b == b'\'' && i > start)
                 || b.is_ascii_digit()
                 || is_ident_start(b)
                 || (b == b'/' && i + 1 < len && bytes[i + 1] == b'/')

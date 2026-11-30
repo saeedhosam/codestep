@@ -194,10 +194,29 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
         .collect())
 }
 
-pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
+fn percent_encode_query_value(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
+/// Fetches a published course bundle read-only from Supabase without modifying
+/// the local learner app's installed-course cache.
+pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
+    if slug.trim().is_empty() {
+        return Err("Course slug cannot be empty.".to_string());
+    }
     let (base_url, api_key) = supabase_config();
+    let encoded_slug = percent_encode_query_value(slug);
     let endpoint = format!(
-        "{base_url}/rest/v1/courses?slug=eq.{slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
+        "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
     );
 
     let resp = http_agent()
@@ -220,6 +239,11 @@ pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
     if bundle.seasons.is_empty() || bundle.total_episodes() == 0 {
         return Err(format!("Course '{slug}' has no episodes yet."));
     }
+    Ok(bundle)
+}
+
+pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
+    let bundle = fetch_remote_course(slug)?;
     save_installed_course(&bundle)?;
     Ok(bundle)
 }
@@ -271,14 +295,28 @@ fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
 fn course_file_path(slug: &str) -> Option<PathBuf> {
     let safe_slug: String = slug
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
+    if safe_slug.is_empty() || safe_slug.chars().all(|c| c == '_') {
+        return None;
+    }
     courses_dir().map(|dir| dir.join(format!("{safe_slug}.json")))
 }
 
 pub fn save_installed_course(bundle: &CourseBundle) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
     let Some(path) = course_file_path(&bundle.slug) else {
-        return Err("Unable to locate OS user-data directory.".to_string());
+        return Err("Invalid course slug or unable to locate OS user-data directory.".to_string());
     };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -286,9 +324,20 @@ pub fn save_installed_course(bundle: &CourseBundle) -> Result<(), String> {
     }
     let json = serde_json::to_string_pretty(bundle)
         .map_err(|e| format!("Failed to serialize course bundle: {e}"))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| format!("Failed to write course cache: {e}"))?;
-    std::fs::rename(&tmp, &path).map_err(|e| format!("Failed to finalize course cache: {e}"))?;
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
+    let write_res = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(json.as_bytes())?;
+        f.sync_all()
+    });
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Failed to write course cache: {e}"));
+    }
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Failed to finalize course cache: {e}"));
+    }
     Ok(())
 }
 

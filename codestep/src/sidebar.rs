@@ -3,13 +3,11 @@ use crate::curriculum::EpisodeData;
 use crate::glossary::palette;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
+use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::{Icon, IconName, Sizable as _};
 
 impl CodeStepApp {
-    pub(crate) fn render_sidebar(
-        &self,
-        metrics: &LayoutMetrics,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let course = self.active_course();
         let project_root = course.project_root_name().to_string();
         let ep = self.current_episode();
@@ -36,14 +34,18 @@ impl CodeStepApp {
             .map(String::as_str)
             .filter(|f| !f.contains('/'))
             .collect();
+        let other_files: Vec<&str> = ep
+            .project_files
+            .iter()
+            .map(String::as_str)
+            .filter(|f| f.contains('/') && !f.starts_with("src/") && !f.starts_with("tests/"))
+            .collect();
 
         let file_count = ep.project_files.len();
 
         div()
             .id("project-sidebar")
-            .w(px(metrics.project_sidebar_w))
-            .flex_shrink_0()
-            .h_full()
+            .size_full()
             .p_3()
             .rounded_xl()
             .bg(rgb(palette::BG_CARD))
@@ -52,7 +54,7 @@ impl CodeStepApp {
             .flex()
             .flex_col()
             .gap_2()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 div()
                     .flex()
@@ -159,6 +161,15 @@ impl CodeStepApp {
                                         )
                                     })
                                 })
+                                .children(other_files.iter().map(|&file| {
+                                    self.render_tree_file_row(
+                                        file,
+                                        file,
+                                        viewed_file == file,
+                                        ep.active_file == file,
+                                        cx,
+                                    )
+                                }))
                                 .children(root_files.iter().map(|&file| {
                                     self.render_tree_file_row(
                                         file,
@@ -184,8 +195,6 @@ impl CodeStepApp {
         let id: SharedString = format!("tree-dir-{dir_key}").into();
         let dir_key_owned = dir_key.to_string();
         let label_owned = label.to_string();
-        let chevron = if is_open { "▾" } else { "▸" };
-        let folder_icon = if is_open { "\u{f07c}" } else { "\u{f07b}" };
 
         div()
             .id(id)
@@ -206,27 +215,26 @@ impl CodeStepApp {
             .items_center()
             .gap_1p5()
             .child(
-                div()
-                    .w(px(12.0))
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .text_xs()
-                    .text_color(rgb(palette::TEXT_DIM))
-                    .child(chevron),
+                Icon::new(if is_open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .xsmall()
+                .text_color(rgb(palette::TEXT_DIM)),
             )
             .child(
-                div()
-                    .w(px(16.0))
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .font_family("JetBrainsMono Nerd Font")
-                    .text_xs()
-                    .text_color(rgb(if is_root {
-                        palette::ACCENT_CYAN
-                    } else {
-                        palette::ACCENT_SKY
-                    }))
-                    .child(folder_icon),
+                Icon::new(if is_open {
+                    IconName::FolderOpen
+                } else {
+                    IconName::Folder
+                })
+                .xsmall()
+                .text_color(rgb(if is_root {
+                    palette::ACCENT_CYAN
+                } else {
+                    palette::ACCENT_SKY
+                })),
             )
             .child(
                 div()
@@ -260,12 +268,12 @@ impl CodeStepApp {
         let row_id: SharedString = format!("tree-file-{full_path}").into();
         let full_path_owned = full_path.to_string();
         let label_owned = label.to_string();
-        let (icon_glyph, icon_color) = if label.ends_with(".rs") {
-            ("\u{e7a8}", 0xf97316u32)
+        let (icon_name, icon_color) = if label.ends_with(".rs") {
+            (IconName::FileText, 0xf97316u32)
         } else if label.ends_with(".toml") {
-            ("\u{e615}", palette::ACCENT_AMBER)
+            (IconName::Settings, palette::ACCENT_AMBER)
         } else {
-            ("\u{f15b}", palette::TEXT_DIM)
+            (IconName::File, palette::TEXT_DIM)
         };
 
         div()
@@ -312,16 +320,7 @@ impl CodeStepApp {
                     .min_w_0()
                     .flex_1()
                     .gap_2()
-                    .child(
-                        div()
-                            .w(px(16.0))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .font_family("JetBrainsMono Nerd Font")
-                            .text_sm()
-                            .text_color(rgb(icon_color))
-                            .child(icon_glyph),
-                    )
+                    .child(Icon::new(icon_name).xsmall().text_color(rgb(icon_color)))
                     .child(
                         div()
                             .min_w_0()
@@ -366,9 +365,7 @@ impl CodeStepApp {
         };
         div()
             .id("lore-sidebar")
-            .w(px(metrics.lore_sidebar_w))
-            .flex_shrink_0()
-            .h_full()
+            .size_full()
             .p(lore_pad)
             .rounded_xl()
             .bg(rgb(palette::BG_CARD))
@@ -377,7 +374,7 @@ impl CodeStepApp {
             .flex()
             .flex_col()
             .gap_3()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 div()
                     .pb_2()
@@ -388,13 +385,9 @@ impl CodeStepApp {
                     .items_center()
                     .gap_2()
                     .child(
-                        div()
-                            .font_family("JetBrainsMono Nerd Font")
-                            .text_sm()
-                            .whitespace_nowrap()
-                            .flex_shrink_0()
-                            .text_color(rgb(palette::ACCENT_PURPLE))
-                            .child("\u{f02d}"),
+                        Icon::new(IconName::BookOpen)
+                            .small()
+                            .text_color(rgb(palette::ACCENT_PURPLE)),
                     )
                     .child(
                         div()

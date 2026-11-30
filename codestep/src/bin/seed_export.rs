@@ -24,18 +24,18 @@ fn emit_course_sql(out: &mut String, course: &CourseBundle) {
     let runner_config_json = serde_json::to_string(&course.runner_config).unwrap();
     let glossary_json = serde_json::to_string(&course.glossary).unwrap();
 
-    writeln!(out, "do $$").unwrap();
-    writeln!(out, "declare").unwrap();
-    writeln!(out, "    v_course_id uuid;").unwrap();
-    writeln!(out, "    v_season_id uuid;").unwrap();
-    writeln!(out, "begin").unwrap();
+    let mut body = String::new();
+    writeln!(body, "declare").unwrap();
+    writeln!(body, "    v_course_id uuid;").unwrap();
+    writeln!(body, "    v_season_id uuid;").unwrap();
+    writeln!(body, "begin").unwrap();
     writeln!(
-        out,
+        body,
         "    insert into public.courses (slug, title, tagline, description, language, difficulty, accent_color, version, runner_kind, runner_config, glossary, published, updated_at)"
     )
     .unwrap();
     writeln!(
-        out,
+        body,
         "    values ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}::jsonb, {}::jsonb, true, now())",
         sql_quote(&course.slug),
         sql_quote(&course.title),
@@ -51,20 +51,20 @@ fn emit_course_sql(out: &mut String, course: &CourseBundle) {
     )
     .unwrap();
     writeln!(
-        out,
+        body,
         "    on conflict (slug) do update set\n        title = excluded.title,\n        tagline = excluded.tagline,\n        description = excluded.description,\n        language = excluded.language,\n        difficulty = excluded.difficulty,\n        accent_color = excluded.accent_color,\n        version = excluded.version,\n        runner_kind = excluded.runner_kind,\n        runner_config = excluded.runner_config,\n        glossary = excluded.glossary,\n        published = excluded.published,\n        updated_at = now()"
     )
     .unwrap();
-    writeln!(out, "    returning id into v_course_id;").unwrap();
+    writeln!(body, "    returning id into v_course_id;").unwrap();
     writeln!(
-        out,
+        body,
         "    delete from public.seasons where course_id = v_course_id;"
     )
     .unwrap();
 
     for (s_idx, season) in course.seasons.iter().enumerate() {
         writeln!(
-            out,
+            body,
             "    insert into public.seasons (course_id, sort_order, number, title) values (v_course_id, {}, {}, {}) returning id into v_season_id;",
             s_idx + 1,
             sql_quote(&season.number),
@@ -75,7 +75,7 @@ fn emit_course_sql(out: &mut String, course: &CourseBundle) {
         for (e_idx, ep) in season.episodes.iter().enumerate() {
             let files_json = serde_json::to_string(&ep.project_files).unwrap();
             writeln!(
-                out,
+                body,
                 "    insert into public.episodes (season_id, sort_order, slug, number, title, subtitle, active_file, project_files, lore, source) values (v_season_id, {}, {}, {}, {}, {}, {}, {}::jsonb, {}, {});",
                 e_idx + 1,
                 sql_quote(&ep.id),
@@ -91,7 +91,15 @@ fn emit_course_sql(out: &mut String, course: &CourseBundle) {
         }
     }
 
-    writeln!(out, "end $$;\n").unwrap();
+    writeln!(body, "end;").unwrap();
+
+    let mut tag = String::from("$codestep_seed$");
+    let mut n = 0usize;
+    while body.contains(&tag) {
+        n += 1;
+        tag = format!("$codestep_seed_{n}$");
+    }
+    writeln!(out, "do {tag}\n{body}{tag};\n").unwrap();
 }
 
 fn main() {

@@ -1351,22 +1351,24 @@ impl PreviewView {
         let note_text = presets[self.quick_note_draft % presets.len()];
         let spec_name = self.systems[self.selected_idx].name;
 
-        deferred(
-            div()
-                .absolute()
-                .bottom(px(16.0))
-                .right(px(16.0))
-                .w(px(260.0))
-                .p_3()
-                .rounded_md()
-                .bg(rgb(0x16221E))
-                .border_1()
-                .border_color(rgb(accent))
-                .shadow_lg()
-                .occlude()
-                .flex()
-                .flex_col()
-                .gap_2()
+        div().absolute().bottom(px(16.0)).right(px(16.0)).child(
+            deferred(
+                div()
+                    .id("quick-note-overlay")
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .w(px(260.0))
+                    .p_3()
+                    .rounded_md()
+                    .bg(rgb(0x16221E))
+                    .border_1()
+                    .border_color(rgb(accent))
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
                 .child(
                     div()
                         .flex()
@@ -1452,6 +1454,8 @@ impl PreviewView {
                                 .child("Log Note"),
                         ),
                 ),
+            )
+            .with_priority(11),
         )
     }
 }
