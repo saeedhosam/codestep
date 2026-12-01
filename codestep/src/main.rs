@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 pub(crate) use codestep::{courses, curriculum, glossary, layout, sandbox, storage};
 mod home;
 mod preview;
