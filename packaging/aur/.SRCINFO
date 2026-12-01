@@ -1,6 +1,6 @@
 pkgbase = codestep-bin
 	pkgdesc = Interactive step-by-step coding courses built with Rust and GPUI
-	pkgver = 0.1.0
+	pkgver = 0.1.3
 	pkgrel = 1
 	url = https://github.com/saeedhosam/codestep
 	arch = x86_64
@@ -15,7 +15,7 @@ pkgbase = codestep-bin
 	optdepends = ttf-jetbrains-mono-nerd: recommended monospace font for the editor
 	provides = codestep
 	conflicts = codestep
-	source = codestep-v0.1.0-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-v0.1.0-x86_64-linux.tar.gz
-	sha256sums = 3bfa0f00f9afd97162720122b49b04be8a3defd64d99a43e9b74db5af126d23f
+	source = codestep-v0.1.3-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.3/codestep-v0.1.3-x86_64-linux.tar.gz
+	sha256sums = e951a2ad36fbf4ee2e7979e22f14ebb49eb30b47aa7059e0f25682fd97dd1590
 
 pkgname = codestep-bin
