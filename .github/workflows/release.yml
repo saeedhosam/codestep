@@ -61,10 +61,10 @@ jobs:
             libxkbcommon-x11-dev \
             libvulkan-dev
 
-      - name: Build release binary
-        run: cargo build --release --locked --bin codestep
+      - name: Build release binaries
+        run: cargo build --release --locked -p codestep -p codestep-studio --bin codestep --bin codestep-studio
 
-      - name: Package Linux archive and .deb
+      - name: Package Linux archives, .deb, and Arch packages
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
@@ -75,6 +75,9 @@ jobs:
           else
             VERSION="0.0.0~dev.${GITHUB_SHA::7}"
           fi
+          BUILD_DATE="$(date +%s)"
+
+          # --- codestep ---
           STAGE="codestep-${TAG}-x86_64-linux"
           mkdir -p "$STAGE"
           cp target/release/codestep "$STAGE/codestep"
@@ -83,7 +86,7 @@ jobs:
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
 
-          # Build Debian/Ubuntu .deb package
+          # Build Debian/Ubuntu .deb package (codestep)
           DEB_DIR="codestep_${VERSION}_amd64"
           mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/usr/bin" "${DEB_DIR}/usr/share/applications"
           cp target/release/codestep "${DEB_DIR}/usr/bin/codestep"
@@ -103,14 +106,13 @@ jobs:
           dpkg-deb --build "${DEB_DIR}" "codestep-${TAG}-amd64.deb"
           sha256sum "codestep-${TAG}-amd64.deb" > "codestep-${TAG}-amd64.deb.sha256"
 
-          # Build Arch Linux .pkg.tar.zst package (installable directly via `pacman -U`)
+          # Build Arch Linux .pkg.tar.zst package (codestep)
           PKG_DIR="codestep-arch-pkg"
           mkdir -p "${PKG_DIR}/usr/bin" "${PKG_DIR}/usr/share/applications"
           cp target/release/codestep "${PKG_DIR}/usr/bin/codestep"
           chmod 755 "${PKG_DIR}/usr/bin/codestep"
           cp packaging/linux/codestep.desktop "${PKG_DIR}/usr/share/applications/codestep.desktop"
           INSTALLED_SIZE="$(du -sb "${PKG_DIR}" | awk '{print $1}')"
-          BUILD_DATE="$(date +%s)"
           cat > "${PKG_DIR}/.PKGINFO" <<EOF
           pkgname = codestep
           pkgbase = codestep
@@ -135,13 +137,75 @@ jobs:
           tar -C "${PKG_DIR}" --zstd -cf "${PKG_FILE}" .PKGINFO usr
           sha256sum "${PKG_FILE}" > "${PKG_FILE}.sha256"
 
-      - name: Package macOS archive
+          # --- codestep-studio ---
+          STUDIO_STAGE="codestep-studio-${TAG}-x86_64-linux"
+          mkdir -p "$STUDIO_STAGE"
+          cp target/release/codestep-studio "$STUDIO_STAGE/codestep-studio"
+          cp packaging/linux/codestep-studio.desktop "$STUDIO_STAGE/codestep-studio.desktop"
+          cp README.md "$STUDIO_STAGE/README.md"
+          tar -czf "${STUDIO_STAGE}.tar.gz" "$STUDIO_STAGE"
+          sha256sum "${STUDIO_STAGE}.tar.gz" > "${STUDIO_STAGE}.tar.gz.sha256"
+
+          # Build Debian/Ubuntu .deb package (codestep-studio)
+          STUDIO_DEB_DIR="codestep-studio_${VERSION}_amd64"
+          mkdir -p "${STUDIO_DEB_DIR}/DEBIAN" "${STUDIO_DEB_DIR}/usr/bin" "${STUDIO_DEB_DIR}/usr/share/applications"
+          cp target/release/codestep-studio "${STUDIO_DEB_DIR}/usr/bin/codestep-studio"
+          chmod 755 "${STUDIO_DEB_DIR}/usr/bin/codestep-studio"
+          cp packaging/linux/codestep-studio.desktop "${STUDIO_DEB_DIR}/usr/share/applications/codestep-studio.desktop"
+          cat > "${STUDIO_DEB_DIR}/DEBIAN/control" <<EOF
+          Package: codestep-studio
+          Version: ${VERSION}
+          Section: devel
+          Priority: optional
+          Architecture: amd64
+          Depends: libasound2t64 | libasound2, libfontconfig1, libssl3t64 | libssl3, libvulkan1, libwayland-client0, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxkbcommon0, libxkbcommon-x11-0
+          Maintainer: Saeed Hosam <saeed@codestep.dev>
+          Description: Course authoring studio for CodeStep (pre-alpha)
+           Author, validate, and publish interactive CodeStep courses with GPUI.
+          EOF
+          dpkg-deb --build "${STUDIO_DEB_DIR}" "codestep-studio-${TAG}-amd64.deb"
+          sha256sum "codestep-studio-${TAG}-amd64.deb" > "codestep-studio-${TAG}-amd64.deb.sha256"
+
+          # Build Arch Linux .pkg.tar.zst package (codestep-studio)
+          STUDIO_PKG_DIR="codestep-studio-arch-pkg"
+          mkdir -p "${STUDIO_PKG_DIR}/usr/bin" "${STUDIO_PKG_DIR}/usr/share/applications"
+          cp target/release/codestep-studio "${STUDIO_PKG_DIR}/usr/bin/codestep-studio"
+          chmod 755 "${STUDIO_PKG_DIR}/usr/bin/codestep-studio"
+          cp packaging/linux/codestep-studio.desktop "${STUDIO_PKG_DIR}/usr/share/applications/codestep-studio.desktop"
+          STUDIO_INSTALLED_SIZE="$(du -sb "${STUDIO_PKG_DIR}" | awk '{print $1}')"
+          cat > "${STUDIO_PKG_DIR}/.PKGINFO" <<EOF
+          pkgname = codestep-studio
+          pkgbase = codestep-studio
+          pkgver = ${VERSION}-1
+          pkgdesc = Course authoring studio for CodeStep built with Rust and GPUI
+          url = https://github.com/saeedhosam/codestep
+          builddate = ${BUILD_DATE}
+          packager = CodeStep CI <ci@codestep.dev>
+          size = ${STUDIO_INSTALLED_SIZE}
+          arch = x86_64
+          license = MIT
+          depend = fontconfig
+          depend = libxkbcommon
+          depend = libxkbcommon-x11
+          depend = vulkan-icd-loader
+          depend = wayland
+          depend = xcb-util-keysyms
+          optdepend = rust: validate and run Rust/GPUI course episodes locally
+          optdepend = ttf-jetbrains-mono-nerd: recommended monospace font for the editor
+          EOF
+          STUDIO_PKG_FILE="codestep-studio-${VERSION}-1-x86_64.pkg.tar.zst"
+          tar -C "${STUDIO_PKG_DIR}" --zstd -cf "${STUDIO_PKG_FILE}" .PKGINFO usr
+          sha256sum "${STUDIO_PKG_FILE}" > "${STUDIO_PKG_FILE}.sha256"
+
+      - name: Package macOS archives
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
           TAG="${GITHUB_REF_NAME}"
           RAW_VERSION="${TAG#v}"
           VERSION="${RAW_VERSION:-0.1.0}"
+
+          # --- codestep ---
           STAGE="codestep-${TAG}-aarch64-macos"
           mkdir -p "$STAGE/CodeStep.app/Contents/MacOS"
           cp target/release/codestep "$STAGE/codestep"
@@ -175,11 +239,47 @@ jobs:
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
 
-      - name: Package Windows archive
+          # --- codestep-studio ---
+          STUDIO_STAGE="codestep-studio-${TAG}-aarch64-macos"
+          mkdir -p "$STUDIO_STAGE/CodeStep Studio.app/Contents/MacOS"
+          cp target/release/codestep-studio "$STUDIO_STAGE/codestep-studio"
+          cp target/release/codestep-studio "$STUDIO_STAGE/CodeStep Studio.app/Contents/MacOS/codestep-studio"
+          chmod 755 "$STUDIO_STAGE/codestep-studio" "$STUDIO_STAGE/CodeStep Studio.app/Contents/MacOS/codestep-studio"
+          cat > "$STUDIO_STAGE/CodeStep Studio.app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key>
+            <string>codestep-studio</string>
+            <key>CFBundleIdentifier</key>
+            <string>dev.codestep.studio</string>
+            <key>CFBundleName</key>
+            <string>CodeStep Studio</string>
+            <key>CFBundleDisplayName</key>
+            <string>CodeStep Studio</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          cp README.md "$STUDIO_STAGE/README.md"
+          tar -czf "${STUDIO_STAGE}.tar.gz" "$STUDIO_STAGE"
+          shasum -a 256 "${STUDIO_STAGE}.tar.gz" > "${STUDIO_STAGE}.tar.gz.sha256"
+
+      - name: Package Windows archives
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
           $tag = $env:GITHUB_REF_NAME
+
+          # --- codestep ---
           $stage = "codestep-$tag-x86_64-windows"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target/release/codestep.exe" "$stage/codestep.exe"
@@ -187,6 +287,15 @@ jobs:
           Compress-Archive -Path "$stage/*" -DestinationPath "$stage.zip" -Force
           $hash = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $stage.zip" | Out-File -Encoding ascii "$stage.zip.sha256"
+
+          # --- codestep-studio ---
+          $studioStage = "codestep-studio-$tag-x86_64-windows"
+          New-Item -ItemType Directory -Force -Path $studioStage | Out-Null
+          Copy-Item "target/release/codestep-studio.exe" "$studioStage/codestep-studio.exe"
+          Copy-Item "README.md" "$studioStage/README.md"
+          Compress-Archive -Path "$studioStage/*" -DestinationPath "$studioStage.zip" -Force
+          $studioHash = (Get-FileHash "$studioStage.zip" -Algorithm SHA256).Hash.ToLower()
+          "$studioHash  $studioStage.zip" | Out-File -Encoding ascii "$studioStage.zip.sha256"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

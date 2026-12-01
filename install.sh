@@ -1,6 +1,35 @@
 #!/usr/bin/env sh
 set -eu
 
+IS_STUDIO=0
+if [ "${CODESTEP_APP:-}" = "studio" ]; then
+  IS_STUDIO=1
+fi
+
+for arg in "$@"; do
+  case "$arg" in
+    --studio) IS_STUDIO=1 ;;
+    -h|--help)
+      echo "Usage: install.sh [--studio]"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$IS_STUDIO" -eq 1 ]; then
+  APP_NAME="codestep-studio"
+  DISPLAY_NAME="CodeStep Studio"
+  DESKTOP_FILE="codestep-studio.desktop"
+else
+  APP_NAME="codestep"
+  DISPLAY_NAME="CodeStep"
+  DESKTOP_FILE="codestep.desktop"
+fi
+
 REPO="saeedhosam/codestep"
 INSTALL_DIR="${CODESTEP_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -32,13 +61,13 @@ if [ -z "$TAG" ]; then
   exit 1
 fi
 
-ARCHIVE="codestep-${TAG}-${ASSET_SUFFIX}"
+ARCHIVE="${APP_NAME}-${TAG}-${ASSET_SUFFIX}"
 URL="https://github.com/$REPO/releases/download/${TAG}/${ARCHIVE}"
 SHA_URL="${URL}.sha256"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-echo "Downloading CodeStep ${TAG} (${ARCHIVE})..."
+echo "Downloading ${DISPLAY_NAME} ${TAG} (${ARCHIVE})..."
 curl -fsSL "$URL" -o "$TMP_DIR/$ARCHIVE"
 curl -fsSL "$SHA_URL" -o "$TMP_DIR/${ARCHIVE}.sha256"
 
@@ -63,20 +92,24 @@ echo "Verified SHA-256 checksum."
 tar -xzf "$TMP_DIR/$ARCHIVE" -C "$TMP_DIR"
 
 mkdir -p "$INSTALL_DIR"
-BIN_PATH="$(find "$TMP_DIR" -maxdepth 2 -type f -name codestep | head -n1)"
-install -m 755 "$BIN_PATH" "$INSTALL_DIR/codestep"
+BIN_PATH="$(find "$TMP_DIR" -maxdepth 2 -type f -name "$APP_NAME" | head -n1)"
+if [ -z "$BIN_PATH" ]; then
+  echo "error: could not locate $APP_NAME binary inside archive" >&2
+  exit 1
+fi
+install -m 755 "$BIN_PATH" "$INSTALL_DIR/$APP_NAME"
 
 if [ "$OS" = "Linux" ]; then
-  DESKTOP_SRC="$(find "$TMP_DIR" -maxdepth 2 -type f -name codestep.desktop | head -n1 || true)"
+  DESKTOP_SRC="$(find "$TMP_DIR" -maxdepth 2 -type f -name "$DESKTOP_FILE" | head -n1 || true)"
   if [ -n "$DESKTOP_SRC" ]; then
     APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     mkdir -p "$APPS_DIR"
-    install -m 644 "$DESKTOP_SRC" "$APPS_DIR/codestep.desktop"
+    install -m 644 "$DESKTOP_SRC" "$APPS_DIR/$DESKTOP_FILE"
   fi
 fi
 
-echo "Installed codestep to $INSTALL_DIR/codestep"
+echo "Installed ${APP_NAME} to $INSTALL_DIR/$APP_NAME"
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
-  *) echo "Add $INSTALL_DIR to your PATH to run 'codestep' directly." ;;
+  *) echo "Add $INSTALL_DIR to your PATH to run '${APP_NAME}' directly." ;;
 esac

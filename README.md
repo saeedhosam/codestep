@@ -62,7 +62,7 @@ brew tap saeedhosam/tap
 brew install codestep
 ```
 
-**Arch Linux (`pacman`)**
+**Arch Linux (`pacman` / AUR)**
 ```bash
 sudo pacman -U https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-0.1.0-1-x86_64.pkg.tar.zst
 ```
@@ -73,6 +73,23 @@ sudo pacman -U https://github.com/saeedhosam/codestep/releases/download/v0.1.0/c
 ```bash
 cargo install --git https://github.com/saeedhosam/codestep.git codestep
 ```
+
+## CodeStep Studio (Course Authoring)
+
+**CodeStep Studio** (`codestep-studio`) is a separate desktop app for authoring, validating, and publishing CodeStep courses:
+
+- **Contributor Mode (default):** Create or edit courses locally, run validation, export canonical JSON, and open a PR against `courses/*.json`.
+- **Admin Mode:** Sign in via in-app Supabase Auth (or set `CODESTEP_SUPABASE_SERVICE_KEY`) to publish courses directly to the remote catalog.
+
+Install `codestep-studio` as a separate package:
+
+- **Linux & macOS (one-liner):** `curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh -s -- --studio` (or `curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | CODESTEP_APP=studio sh`)
+- **Windows (PowerShell):** `$env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex` (or download `install.ps1` and run `.\install.ps1 -Studio`)
+- **Scoop:** `scoop install codestep-studio`
+- **Homebrew:** `brew install codestep-studio`
+- **Arch Linux / AUR:** `codestep-studio-bin` or `pacman -U` with `codestep-studio-*.pkg.tar.zst` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases)
+- **Debian / Ubuntu (`.deb`):** download `codestep-studio-*-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-studio-*.deb`
+- **From Source (Cargo):** `cargo install --git https://github.com/saeedhosam/codestep.git codestep-studio`
 
 ## Contributing
 

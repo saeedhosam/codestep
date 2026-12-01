@@ -17,7 +17,11 @@ sudo apt-get update && sudo apt-get install -y \
 ## Running Locally
 
 ```bash
+# Learner app
 cargo run -p codestep
+
+# Course authoring studio
+cargo run -p codestep-studio
 ```
 
 ## Before Opening a PR
@@ -33,7 +37,12 @@ cargo run -p course-validate -- --check-cli
 
 Courses live as canonical JSON files in `courses/*.json` (bundled directly into `codestep`). See [`codestep/CONTENT_STANDARD.md`](codestep/CONTENT_STANDARD.md) for episode formatting and `/// @static` rules.
 
-Validate any course edits (zero GPUI dependencies required):
+You can author and validate courses visually with **CodeStep Studio** (`codestep-studio`, installable as a separate package via Scoop, Homebrew, AUR, `.deb`, or `install.sh --studio` / `install.ps1 -Studio`):
+
+- **Contributor Mode (default):** Edit existing courses or create new ones locally, validate them, export canonical JSON, and open a PR adding or updating `courses/*.json`.
+- **Admin Mode (maintainers):** Sign in via in-app Supabase Auth or set `CODESTEP_SUPABASE_SERVICE_KEY` to publish course updates directly to the remote catalog.
+
+Validate any course edits from the CLI (zero GPUI dependencies required):
 
 ```bash
 cargo run -p course-validate -- --check-cli courses/*.json

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=CodeStep Studio
+Comment=Course authoring studio for CodeStep
+Exec=codestep-studio
+Terminal=false
+Type=Application
+Categories=Development;Education;IDE;
+StartupWMClass=codestep-studio

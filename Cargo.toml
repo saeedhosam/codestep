@@ -2,13 +2,14 @@
 resolver = "2"
 members = [
     "codestep",
+    "codestep-studio",
     "course-validate",
 ]
 default-members = ["codestep"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.0"
+version = "0.1.3"
 license = "MIT"
 publish = false
 
