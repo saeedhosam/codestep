@@ -21,7 +21,7 @@
 
 - **Hands-on, not passive reading:** Type real, idiomatic code with inline token glossary tooltips on type, hover, or click.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
-- **Multi-course & offline-first:** Browse courses hosted on Supabase, download the ones you want locally, and keep coding offline.
+- **Offline-first out of the box:** Core courses are bundled directly inside the `codestep` binary so you can start Episode 1 offline in seconds, with optional remote catalog updates.
 
 | Course Catalog & Progress | Ghost-Type Editor & Terminal |
 | :---: | :---: |
@@ -33,6 +33,11 @@
 | :--- | :--- | :--- |
 | **The Rust Book — Hands-On** | 6 seasons · 25 episodes (Ch. 1–16: ownership, traits, lifetimes, concurrency) | `cargo run` |
 | **GPUI & HELIO-OS** | 7 seasons · 41 episodes (windows, entities, Taffy flexbox, overlays, custom elements) | `cargo check` + live preview |
+
+## Prerequisites
+
+- **Rust toolchain (`cargo` & `rustc`):** Required to compile and run episode sandboxes (`Ctrl+Enter`). Install via [rustup.rs](https://rustup.rs/).
+- **JetBrainsMono Nerd Font (recommended):** Used by the code editor and file tree icons.
 
 ## Install
 

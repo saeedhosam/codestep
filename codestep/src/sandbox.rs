@@ -1,19 +1,48 @@
 use crate::curriculum::{DEFAULT_GPUI_CARGO_TOML, RunnerConfig, RunnerKind};
 use crate::storage::sandbox_root_dir;
-use std::io::Read;
+use std::fmt;
+use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const CARGO_TIMEOUT: Duration = Duration::from_secs(20);
+const CARGO_COLD_BUILD_TIMEOUT: Duration = Duration::from_secs(180);
+const CARGO_RUN_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxError {
+    InvalidSlug,
+    CargoNotFound,
+    Io(String),
+    SpawnFailed(String),
+    PollFailed(String),
+}
+
+impl fmt::Display for SandboxError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidSlug => write!(f, "Invalid empty course slug for sandbox."),
+            Self::CargoNotFound => write!(
+                f,
+                "Rust's `cargo` was not found on your PATH.\nInstall Rust from https://rustup.rs and restart CodeStep."
+            ),
+            Self::Io(msg) | Self::SpawnFailed(msg) | Self::PollFailed(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for SandboxError {}
 
 pub struct SandboxCheckResult {
     pub ok: bool,
+    pub cancelled: bool,
     pub output: String,
     pub error_lines: Vec<usize>,
 }
 
-fn sandbox_dir(course_slug: &str) -> Result<PathBuf, String> {
+fn sandbox_dir(course_slug: &str) -> Result<PathBuf, SandboxError> {
     let safe_slug: String = course_slug
         .chars()
         .map(|c| {
@@ -25,11 +54,15 @@ fn sandbox_dir(course_slug: &str) -> Result<PathBuf, String> {
         })
         .collect();
     if safe_slug.is_empty() || safe_slug.chars().all(|c| c == '_') {
-        return Err("Invalid empty course slug for sandbox.".to_string());
+        return Err(SandboxError::InvalidSlug);
     }
     Ok(sandbox_root_dir()
         .map(|root| root.join(&safe_slug))
-        .unwrap_or_else(|| std::env::temp_dir().join("codestep-sandbox").join(safe_slug)))
+        .unwrap_or_else(|| {
+            std::env::temp_dir()
+                .join("codestep-sandbox")
+                .join(safe_slug)
+        }))
 }
 
 fn default_rust_cli_cargo_toml(project_name: &str) -> String {
@@ -78,9 +111,10 @@ fn ensure_sandbox_project(
     dir: &Path,
     cargo_toml: &str,
     extra_files: &std::collections::HashMap<String, String>,
-) -> Result<bool, String> {
+) -> Result<bool, SandboxError> {
     let src_dir = dir.join("src");
-    std::fs::create_dir_all(&src_dir).map_err(|e| format!("failed to create sandbox dir: {e}"))?;
+    std::fs::create_dir_all(&src_dir)
+        .map_err(|e| SandboxError::Io(format!("failed to create sandbox dir: {e}")))?;
 
     let toml_path = dir.join("Cargo.toml");
     let toml_changed = std::fs::read_to_string(&toml_path)
@@ -88,7 +122,7 @@ fn ensure_sandbox_project(
         .unwrap_or(true);
     if toml_changed {
         std::fs::write(&toml_path, cargo_toml)
-            .map_err(|e| format!("failed to write sandbox Cargo.toml: {e}"))?;
+            .map_err(|e| SandboxError::Io(format!("failed to write sandbox Cargo.toml: {e}")))?;
         let lock_path = dir.join("Cargo.lock");
         if lock_path.exists() {
             let _ = std::fs::remove_file(&lock_path);
@@ -99,15 +133,25 @@ fn ensure_sandbox_project(
         let Some(safe_rel) = sanitize_extra_file_path(rel_path) else {
             continue;
         };
-        let dst = dir.join(safe_rel);
+        let dst = dir.join(&safe_rel);
         if let Some(parent) = dst.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            std::fs::create_dir_all(parent).map_err(|e| {
+                SandboxError::Io(format!(
+                    "failed to create sandbox dir for {}: {e}",
+                    safe_rel.display()
+                ))
+            })?;
         }
         let needs_write = std::fs::read_to_string(&dst)
             .map(|existing| existing != *content)
             .unwrap_or(true);
         if needs_write {
-            let _ = std::fs::write(dst, content);
+            std::fs::write(&dst, content).map_err(|e| {
+                SandboxError::Io(format!(
+                    "failed to write sandbox file {}: {e}",
+                    safe_rel.display()
+                ))
+            })?;
         }
     }
 
@@ -144,21 +188,49 @@ pub fn parse_rustc_error_lines(output: &str, target_rel: &str) -> Vec<usize> {
     lines
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RunTermination {
+    Exited { ok: bool, code: i32 },
+    TimedOut,
+    Cancelled,
+}
+
+fn kill_child_process_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let pid = child.id();
+        let _ = Command::new("kill")
+            .args(["-9", &format!("-{pid}")])
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let pid = child.id();
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .status();
+    }
+    let _ = child.kill();
+}
+
 fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
-) -> Result<(bool, i32, bool, String, String), String> {
+    cancel: &AtomicBool,
+) -> Result<(RunTermination, String, String), SandboxError> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to spawn cargo: {e}"))?;
-    #[cfg(unix)]
-    let pid = child.id();
+    let mut child = cmd.spawn().map_err(|e| {
+        if e.kind() == ErrorKind::NotFound {
+            SandboxError::CargoNotFound
+        } else {
+            SandboxError::SpawnFailed(format!("failed to spawn cargo: {e}"))
+        }
+    })?;
 
     let mut stdout_pipe = child.stdout.take();
     let mut stderr_pipe = child.stderr.take();
@@ -179,39 +251,43 @@ fn run_command_with_timeout(
     });
 
     let start = Instant::now();
-    let mut timed_out = false;
-    let status = loop {
+    let termination = loop {
         match child.try_wait() {
-            Ok(Some(st)) => break st,
+            Ok(Some(st)) => {
+                break RunTermination::Exited {
+                    ok: st.success(),
+                    code: st.code().unwrap_or(-1),
+                };
+            }
             Ok(None) => {
+                if cancel.load(Ordering::Relaxed) {
+                    kill_child_process_tree(&mut child);
+                    let _ = child.wait();
+                    break RunTermination::Cancelled;
+                }
                 if start.elapsed() >= timeout {
-                    timed_out = true;
-                    #[cfg(unix)]
-                    {
-                        let _ = Command::new("kill")
-                            .args(["-9", &format!("-{pid}")])
-                            .status();
-                    }
-                    let _ = child.kill();
-                    break child
-                        .wait()
-                        .map_err(|e| format!("failed waiting for killed cargo process: {e}"))?;
+                    kill_child_process_tree(&mut child);
+                    let _ = child.wait();
+                    break RunTermination::TimedOut;
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
-            Err(e) => return Err(format!("failed polling cargo process: {e}")),
+            Err(e) => {
+                kill_child_process_tree(&mut child);
+                let _ = child.wait();
+                let _ = stdout_thread.join();
+                let _ = stderr_thread.join();
+                return Err(SandboxError::PollFailed(format!(
+                    "failed polling cargo process: {e}"
+                )));
+            }
         }
     };
 
-    if timed_out {
-        return Ok((false, -1, true, String::new(), String::new()));
-    }
-
+    // Always join reader threads so partial output is preserved and threads never leak.
     let stdout = stdout_thread.join().unwrap_or_default();
     let stderr = stderr_thread.join().unwrap_or_default();
-    let ok = status.success();
-    let code = status.code().unwrap_or(-1);
-    Ok((ok, code, false, stdout, stderr))
+    Ok((termination, stdout, stderr))
 }
 
 /// Runs the course's configured compiler/runner in an isolated user-data sandbox directory.
@@ -222,10 +298,12 @@ pub fn run_course_check(
     source: &str,
     is_bin: bool,
     ep_title: &str,
+    cancel: Arc<AtomicBool>,
 ) -> SandboxCheckResult {
     if runner_kind == RunnerKind::None {
         return SandboxCheckResult {
             ok: true,
+            cancelled: false,
             output: format!("✓ Verified episode \"{ep_title}\" (no external compiler required).\n"),
             error_lines: Vec::new(),
         };
@@ -236,16 +314,14 @@ pub fn run_course_check(
         Err(err) => {
             return SandboxCheckResult {
                 ok: false,
+                cancelled: false,
                 output: format!("error: {err}\n"),
                 error_lines: Vec::new(),
             };
         }
     };
 
-    let project_name = runner_config
-        .project_name
-        .as_deref()
-        .unwrap_or(course_slug);
+    let project_name = runner_config.project_name.as_deref().unwrap_or(course_slug);
     let bin_name = runner_config.bin_name.as_deref().unwrap_or(project_name);
 
     let cargo_toml = match &runner_config.cargo_toml {
@@ -254,17 +330,17 @@ pub fn run_course_check(
         None => default_rust_cli_cargo_toml(project_name),
     };
 
-    let toml_changed =
-        match ensure_sandbox_project(&dir, &cargo_toml, &runner_config.extra_files) {
-            Ok(changed) => changed,
-            Err(err) => {
-                return SandboxCheckResult {
-                    ok: false,
-                    output: format!("error: {err}\n"),
-                    error_lines: Vec::new(),
-                };
-            }
-        };
+    let toml_changed = match ensure_sandbox_project(&dir, &cargo_toml, &runner_config.extra_files) {
+        Ok(changed) => changed,
+        Err(err) => {
+            return SandboxCheckResult {
+                ok: false,
+                cancelled: false,
+                output: format!("error: {err}\n"),
+                error_lines: Vec::new(),
+            };
+        }
+    };
 
     let main_path = dir.join("src/main.rs");
     let lib_path = dir.join("src/lib.rs");
@@ -284,7 +360,7 @@ pub fn run_course_check(
                 &lib_path,
                 "--bin",
                 "check",
-                format!("cargo run --bin {bin_name}"),
+                format!("cargo check --bin {bin_name}"),
             ),
             (_, false) => (
                 &lib_path,
@@ -302,6 +378,7 @@ pub fn run_course_check(
     if let Err(err) = std::fs::write(target_path, source) {
         return SandboxCheckResult {
             ok: false,
+            cancelled: false,
             output: format!("error: failed to write learner source: {err}\n"),
             error_lines: Vec::new(),
         };
@@ -310,6 +387,11 @@ pub fn run_course_check(
     let manifest = dir.join("Cargo.toml");
     let target_dir = dir.join("target");
     let has_lock = !toml_changed && dir.join("Cargo.lock").exists();
+    let timeout = if has_lock {
+        CARGO_RUN_TIMEOUT
+    } else {
+        CARGO_COLD_BUILD_TIMEOUT
+    };
 
     let mut cmd = Command::new("cargo");
     cmd.arg(subcmd)
@@ -326,38 +408,158 @@ pub fn run_course_check(
         cmd.arg(target_flag);
     }
 
-    match run_command_with_timeout(cmd, CARGO_TIMEOUT) {
-        Ok((ok, code, timed_out, stdout, stderr)) => {
+    match run_command_with_timeout(cmd, timeout, &cancel) {
+        Ok((termination, stdout, stderr)) => {
             let mut log = format!("$ {cmd_label}\n{stdout}{stderr}");
-            if timed_out {
-                log.push_str(&format!(
-                    "error: command timed out after {}s (possible infinite loop)\n",
-                    CARGO_TIMEOUT.as_secs()
-                ));
-            } else if ok {
-                if runner_kind == RunnerKind::RustGpui {
+            match termination {
+                RunTermination::Cancelled => SandboxCheckResult {
+                    ok: false,
+                    cancelled: true,
+                    output: format!("{log}note: previous run cancelled.\n"),
+                    error_lines: Vec::new(),
+                },
+                RunTermination::TimedOut => {
+                    let hint = if has_lock {
+                        "possible infinite loop or slow build"
+                    } else {
+                        "first-time dependency download/build exceeded timeout; check your internet connection and re-run"
+                    };
                     log.push_str(&format!(
-                        "     Running `target/debug/{bin_name}` ({ep_title})\n"
+                        "error: command timed out after {}s ({hint})\n",
+                        timeout.as_secs()
                     ));
+                    SandboxCheckResult {
+                        ok: false,
+                        cancelled: false,
+                        output: log,
+                        error_lines: parse_rustc_error_lines(&stderr, target_rel),
+                    }
                 }
-            } else {
-                log.push_str(&format!("cargo exited with code {code}\n"));
-            }
-            let error_lines = if ok {
-                Vec::new()
-            } else {
-                parse_rustc_error_lines(&stderr, target_rel)
-            };
-            SandboxCheckResult {
-                ok,
-                output: log,
-                error_lines,
+                RunTermination::Exited { ok, code } => {
+                    if ok {
+                        if runner_kind == RunnerKind::RustGpui {
+                            log.push_str(&format!(
+                                "✓ Type-check passed — opening interactive preview ({ep_title})\n"
+                            ));
+                        }
+                    } else {
+                        log.push_str(&format!("cargo exited with code {code}\n"));
+                    }
+                    let error_lines = if ok {
+                        Vec::new()
+                    } else {
+                        parse_rustc_error_lines(&stderr, target_rel)
+                    };
+                    SandboxCheckResult {
+                        ok,
+                        cancelled: false,
+                        output: log,
+                        error_lines,
+                    }
+                }
             }
         }
         Err(err) => SandboxCheckResult {
             ok: false,
-            output: format!("$ {cmd_label}\n{err}\n"),
+            cancelled: false,
+            output: format!("$ {cmd_label}\nerror: {err}\n"),
             error_lines: Vec::new(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_rustc_error_lines_filters_target_and_deduplicates() {
+        let stderr = r#"
+error[E0425]: cannot find value `x` in this scope
+ --> src/main.rs:12:9
+  |
+12|         x
+  |         ^ not found in this scope
+ --> src/other.rs:4:1
+ --> /tmp/sandbox/src/main.rs:12:10
+ --> /tmp/sandbox/src/main.rs:27:5
+"#;
+        assert_eq!(parse_rustc_error_lines(stderr, "src/main.rs"), vec![12, 27]);
+    }
+
+    #[test]
+    fn sanitize_extra_file_path_blocks_traversal_and_reserved() {
+        assert!(sanitize_extra_file_path("../secret.rs").is_none());
+        assert!(sanitize_extra_file_path("/etc/passwd").is_none());
+        assert!(sanitize_extra_file_path("Cargo.toml").is_none());
+        assert!(sanitize_extra_file_path("build.rs").is_none());
+        assert!(sanitize_extra_file_path("src/main.rs").is_none());
+        assert!(sanitize_extra_file_path(".cargo/config.toml").is_none());
+        assert_eq!(
+            sanitize_extra_file_path("src/theme.rs"),
+            Some(PathBuf::from("src/theme.rs"))
+        );
+    }
+
+    #[test]
+    fn runner_none_succeeds_without_cargo() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let res = run_course_check(
+            "demo",
+            RunnerKind::None,
+            &RunnerConfig::default(),
+            "",
+            true,
+            "Intro",
+            cancel,
+        );
+        assert!(res.ok);
+        assert!(!res.cancelled);
+        assert!(res.output.contains("Intro"));
+    }
+
+    #[test]
+    fn invalid_slug_returns_error() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let res = run_course_check(
+            "///",
+            RunnerKind::RustCli,
+            &RunnerConfig::default(),
+            "fn main() {}",
+            true,
+            "Bad",
+            cancel,
+        );
+        assert!(!res.ok);
+        assert!(res.output.contains("Invalid empty course slug"));
+    }
+
+    #[test]
+    fn run_command_honors_cancellation() {
+        let cancel = Arc::new(AtomicBool::new(true));
+        #[cfg(unix)]
+        let cmd = {
+            let mut c = Command::new("sh");
+            c.args(["-c", "echo partial; sleep 5"]);
+            c
+        };
+        #[cfg(windows)]
+        let cmd = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "echo partial & ping -n 6 127.0.0.1 >nul"]);
+            c
+        };
+        let (term, _stdout, _stderr) =
+            run_command_with_timeout(cmd, Duration::from_secs(5), &cancel).unwrap();
+        assert_eq!(term, RunTermination::Cancelled);
+    }
+
+    #[test]
+    fn missing_binary_maps_to_cargo_not_found() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cmd = Command::new("definitely-nonexistent-cargo-binary-xyz");
+        let err = run_command_with_timeout(cmd, Duration::from_secs(1), &cancel).unwrap_err();
+        assert_eq!(err, SandboxError::CargoNotFound);
+        assert!(err.to_string().contains("https://rustup.rs"));
     }
 }

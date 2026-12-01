@@ -10,12 +10,8 @@ default-run = "codestep"
 name = "codestep"
 path = "src/main.rs"
 
-[[bin]]
-name = "seed-export"
-path = "src/bin/seed_export.rs"
-
 [features]
-default = ["hot-reload"]
+default = []
 hot-reload = ["gpui/hot-reload"]
 
 [dependencies]

@@ -67,7 +67,9 @@ impl LayoutMetrics {
         let max_selector_h = (vp_h - 110.0).max(180.0);
         let selector_max_h = max_selector_h.min(520.0);
 
-        let tooltip_w = (vp_w * 0.34).clamp(240.0, 360.0).min((vp_w - 48.0).max(200.0));
+        let tooltip_w = (vp_w * 0.34)
+            .clamp(240.0, 360.0)
+            .min((vp_w - 48.0).max(200.0));
 
         let modal_max_w = (vp_w - 24.0).max(320.0);
         let preview_modal_w = (vp_w - 48.0).clamp(480.0, 1080.0).min(modal_max_w);

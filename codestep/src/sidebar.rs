@@ -131,11 +131,7 @@ impl CodeStepApp {
                                 })
                                 .when(!test_files.is_empty(), |el| {
                                     el.child(self.render_tree_dir_row(
-                                        "tests",
-                                        "tests",
-                                        tests_open,
-                                        false,
-                                        cx,
+                                        "tests", "tests", tests_open, false, cx,
                                     ))
                                     .when(tests_open, |el| {
                                         el.child(
@@ -297,13 +293,7 @@ impl CodeStepApp {
             } else {
                 rgba(0x00000000)
             })
-            .hover(|s| {
-                if is_viewed {
-                    s
-                } else {
-                    s.bg(rgba(0xffffff08))
-                }
-            })
+            .hover(|s| if is_viewed { s } else { s.bg(rgba(0xffffff08)) })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_project_file(&full_path_owned, window, cx);
             }))

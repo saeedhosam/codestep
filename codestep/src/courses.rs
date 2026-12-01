@@ -11,6 +11,29 @@ use std::time::Duration;
 pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co";
 pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnPDw_109Hk1iJ";
 
+const BUNDLED_GPUI_JSON: &str = include_str!("../../courses/gpui-helio-os.json");
+const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.json");
+
+#[derive(Deserialize)]
+struct BundledCourseFile {
+    bundle: CourseBundle,
+}
+
+/// Returns the courses bundled directly inside the `codestep` binary so learners
+/// can start immediately on first launch with zero network access.
+pub fn bundled_courses() -> Vec<CourseBundle> {
+    let mut out = Vec::new();
+    for raw in [BUNDLED_GPUI_JSON, BUNDLED_RUST_BOOK_JSON] {
+        if let Ok(file) = serde_json::from_str::<BundledCourseFile>(raw)
+            && !file.bundle.seasons.is_empty()
+        {
+            out.push(file.bundle);
+        }
+    }
+    out.sort_by(|a, b| a.title.cmp(&b.title));
+    out
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CourseSummary {
     pub slug: String,
@@ -149,9 +172,20 @@ fn supabase_config() -> (String, String) {
 
 fn http_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(8))
-        .timeout_read(Duration::from_secs(15))
+        .timeout_connect(Duration::from_secs(5))
+        .timeout_read(Duration::from_secs(12))
         .build()
+}
+
+fn format_network_error(action: &str, err: ureq::Error) -> String {
+    match err {
+        ureq::Error::Transport(_) => format!(
+            "Offline or unable to reach the remote catalog while {action}. Bundled courses remain available offline."
+        ),
+        ureq::Error::Status(code, _) => format!(
+            "Remote catalog returned HTTP {code} while {action}. Try refreshing again shortly."
+        ),
+    }
 }
 
 pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
@@ -166,11 +200,11 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
         .set("Authorization", &format!("Bearer {api_key}"))
         .set("Accept", "application/json")
         .call()
-        .map_err(|e| format!("Could not reach CodeStep catalog: {e}"))?;
+        .map_err(|e| format_network_error("checking for course updates", e))?;
 
     let rows: Vec<CatalogCourseRow> = resp
         .into_json()
-        .map_err(|e| format!("Invalid catalog response: {e}"))?;
+        .map_err(|_| "Received an unreadable response from the course catalog.".to_string())?;
 
     Ok(rows
         .into_iter()
@@ -207,7 +241,7 @@ fn percent_encode_query_value(s: &str) -> String {
     out
 }
 
-/// Fetches a published course bundle read-only from Supabase without modifying
+/// Fetches a published course bundle read-only from the remote catalog without modifying
 /// the local learner app's installed-course cache.
 pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
     if slug.trim().is_empty() {
@@ -225,14 +259,16 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
         .set("Authorization", &format!("Bearer {api_key}"))
         .set("Accept", "application/json")
         .call()
-        .map_err(|e| format!("Failed to download course '{slug}': {e}"))?;
+        .map_err(|e| format_network_error(&format!("downloading '{slug}'"), e))?;
 
     let mut rows: Vec<RemoteCourseRow> = resp
         .into_json()
-        .map_err(|e| format!("Invalid course payload for '{slug}': {e}"))?;
+        .map_err(|_| format!("Received an unreadable course payload for '{slug}'."))?;
 
     let Some(row) = rows.pop() else {
-        return Err(format!("Course '{slug}' was not found on Supabase."));
+        return Err(format!(
+            "Course '{slug}' was not found in the remote catalog."
+        ));
     };
 
     let bundle = convert_remote_course(row);
@@ -341,26 +377,45 @@ pub fn save_installed_course(bundle: &CourseBundle) -> Result<(), String> {
     Ok(())
 }
 
+/// Lists all locally playable courses: bundled offline courses merged with any
+/// downloaded courses cached on disk (preferring newer cached versions).
 pub fn list_installed_courses() -> Vec<CourseBundle> {
-    let Some(dir) = courses_dir() else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut courses = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
-        }
-        if let Ok(raw) = std::fs::read_to_string(&path)
-            && let Ok(bundle) = serde_json::from_str::<CourseBundle>(&raw)
-            && !bundle.seasons.is_empty()
-        {
-            courses.push(bundle);
+    let mut by_slug: HashMap<String, CourseBundle> = bundled_courses()
+        .into_iter()
+        .map(|b| (b.slug.clone(), b))
+        .collect();
+
+    if let Some(dir) = courses_dir()
+        && let Ok(entries) = std::fs::read_dir(dir)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            match std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<CourseBundle>(&raw).ok())
+            {
+                Some(bundle) if !bundle.seasons.is_empty() => {
+                    let should_replace = by_slug
+                        .get(&bundle.slug)
+                        .is_none_or(|existing| bundle.version > existing.version);
+                    if should_replace {
+                        by_slug.insert(bundle.slug.clone(), bundle);
+                    }
+                }
+                _ => {
+                    eprintln!(
+                        "codestep: skipping unreadable cached course file {}",
+                        path.display()
+                    );
+                }
+            }
         }
     }
+
+    let mut courses: Vec<CourseBundle> = by_slug.into_values().collect();
     courses.sort_by(|a, b| a.title.cmp(&b.title));
     courses
 }
@@ -379,6 +434,23 @@ pub fn delete_installed_course(slug: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_courses_load_offline_with_episodes() {
+        let courses = bundled_courses();
+        assert!(
+            courses.len() >= 2,
+            "expected at least 2 bundled courses, got {}",
+            courses.len()
+        );
+        let slugs: Vec<&str> = courses.iter().map(|c| c.slug.as_str()).collect();
+        assert!(slugs.contains(&"gpui-helio-os"));
+        assert!(slugs.contains(&"rust-the-book"));
+        for c in &courses {
+            assert!(!c.seasons.is_empty());
+            assert!(c.total_episodes() > 0);
+        }
+    }
 
     #[test]
     fn remote_course_row_sorts_seasons_and_episodes() {

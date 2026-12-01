@@ -324,37 +324,32 @@ impl CodeStepApp {
             );
         }
 
-        div()
-            .absolute()
-            .top_full()
-            .left_0()
-            .mt_2()
-            .child(
-                deferred(
-                    div()
-                        .id("episode-selector-dropdown")
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _, _, cx| {
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .w(px(metrics.selector_w))
-                        .max_h(px(metrics.selector_max_h))
-                        .p_3()
-                        .rounded_xl()
-                        .bg(rgba(palette::BG_POPUP))
-                        .border_1()
-                        .border_color(rgb(palette::ACCENT_CYAN))
-                        .shadow_lg()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .overflow_y_scrollbar()
-                        .children(season_blocks),
-                )
-                .with_priority(8),
+        div().absolute().top_full().left_0().mt_2().child(
+            deferred(
+                div()
+                    .id("episode-selector-dropdown")
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|_, _, _, cx| {
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .w(px(metrics.selector_w))
+                    .max_h(px(metrics.selector_max_h))
+                    .p_3()
+                    .rounded_xl()
+                    .bg(rgba(palette::BG_POPUP))
+                    .border_1()
+                    .border_color(rgb(palette::ACCENT_CYAN))
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .overflow_y_scrollbar()
+                    .children(season_blocks),
             )
+            .with_priority(8),
+        )
     }
 }

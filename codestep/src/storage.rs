@@ -1,7 +1,32 @@
 use crate::curriculum::DEFAULT_GPUI_COURSE_SLUG;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorageError {
+    UnavailableDataDir,
+    SerializeFailed(String),
+    Io(String),
+}
+
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnavailableDataDir => {
+                write!(
+                    f,
+                    "Could not determine OS user-data directory for saving progress."
+                )
+            }
+            Self::SerializeFailed(msg) | Self::Io(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for StorageError {}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CourseProgress {
@@ -90,11 +115,11 @@ fn legacy_progress_path() -> Option<PathBuf> {
     app_data_root("learn-gpui").map(|d| d.join("progress.json"))
 }
 
-pub fn parse_progress_json(raw: &str) -> SavedProgress {
+pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
     if let Ok(parsed) = serde_json::from_str::<SavedProgress>(raw)
         && (!parsed.courses.is_empty() || parsed.last_course.is_some())
     {
-        return parsed;
+        return Ok(parsed);
     }
     if let Ok(legacy) = serde_json::from_str::<LegacySavedProgress>(raw) {
         let mut courses = HashMap::new();
@@ -111,7 +136,7 @@ pub fn parse_progress_json(raw: &str) -> SavedProgress {
                 },
             );
         }
-        return SavedProgress {
+        return Ok(SavedProgress {
             last_course: if courses.is_empty() {
                 None
             } else {
@@ -120,56 +145,107 @@ pub fn parse_progress_json(raw: &str) -> SavedProgress {
             code_font_px: legacy.code_font_px,
             muted_docs: legacy.muted_docs,
             courses,
-        };
+        });
     }
-    SavedProgress::default()
+    Err("progress.json is malformed or unreadable JSON".to_string())
 }
 
-pub fn load_progress() -> SavedProgress {
+pub fn parse_progress_json(raw: &str) -> SavedProgress {
+    parse_progress_json_strict(raw).unwrap_or_default()
+}
+
+fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup = path.with_extension(format!("json.corrupt.{ts}"));
+    if std::fs::rename(path, &backup).is_ok() {
+        Some(backup)
+    } else {
+        None
+    }
+}
+
+fn load_progress_from_path(path: &Path) -> (SavedProgress, Option<String>) {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return (SavedProgress::default(), None);
+    };
+    match parse_progress_json_strict(&raw) {
+        Ok(progress) => (progress, None),
+        Err(_) => {
+            let warn = if let Some(backup) = quarantine_corrupt_file(path) {
+                format!(
+                    "Recovered from corrupt progress file (backup saved to {}).",
+                    backup.display()
+                )
+            } else {
+                "Recovered from corrupt progress file.".to_string()
+            };
+            (SavedProgress::default(), Some(warn))
+        }
+    }
+}
+
+pub fn load_progress_with_warning() -> (SavedProgress, Option<String>) {
     if let Some(path) = progress_path()
-        && let Ok(raw) = std::fs::read_to_string(&path)
+        && path.exists()
     {
-        return parse_progress_json(&raw);
+        return load_progress_from_path(&path);
     }
     // One-time migration from legacy learn-gpui/progress.json
     if let Some(legacy_path) = legacy_progress_path()
         && let Ok(raw) = std::fs::read_to_string(&legacy_path)
     {
         let migrated = parse_progress_json(&raw);
-        save_progress(&migrated);
-        return migrated;
+        let _ = save_progress(&migrated);
+        return (migrated, None);
     }
-    SavedProgress::default()
+    (SavedProgress::default(), None)
 }
 
-pub fn save_progress(progress: &SavedProgress) {
+pub fn load_progress() -> SavedProgress {
+    load_progress_with_warning().0
+}
+
+fn save_progress_to_path(path: &Path, progress: &SavedProgress) -> Result<(), StorageError> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-    let Some(path) = progress_path() else {
-        return;
-    };
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)
+            .map_err(|e| StorageError::Io(format!("Failed to create progress directory: {e}")))?;
     }
-    let Ok(json) = serde_json::to_string_pretty(progress) else {
-        return;
-    };
+    let json = serde_json::to_string_pretty(progress)
+        .map_err(|e| StorageError::SerializeFailed(format!("Failed to serialize progress: {e}")))?;
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp_path = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
     let write_res = std::fs::File::create(&tmp_path).and_then(|mut f| {
         f.write_all(json.as_bytes())?;
         f.sync_all()
     });
-    if write_res.is_ok() {
-        if std::fs::rename(&tmp_path, &path).is_err() {
-            let _ = std::fs::remove_file(&tmp_path);
-        }
-    } else {
+    if let Err(e) = write_res {
         let _ = std::fs::remove_file(&tmp_path);
+        return Err(StorageError::Io(format!(
+            "Failed to write progress file: {e}"
+        )));
     }
+    if let Err(e) = std::fs::rename(&tmp_path, path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(StorageError::Io(format!(
+            "Failed to finalize progress file: {e}"
+        )));
+    }
+    Ok(())
+}
+
+pub fn save_progress(progress: &SavedProgress) -> Result<(), StorageError> {
+    let Some(path) = progress_path() else {
+        return Err(StorageError::UnavailableDataDir);
+    };
+    save_progress_to_path(&path, progress)
 }
 
 #[cfg(test)]
@@ -186,7 +262,10 @@ mod tests {
             "muted_docs": ["div"]
         }"#;
         let parsed = parse_progress_json(legacy_json);
-        assert_eq!(parsed.last_course.as_deref(), Some(DEFAULT_GPUI_COURSE_SLUG));
+        assert_eq!(
+            parsed.last_course.as_deref(),
+            Some(DEFAULT_GPUI_COURSE_SLUG)
+        );
         assert_eq!(parsed.code_font_px, 16.0);
         assert_eq!(parsed.muted_docs, vec!["div"]);
         let gpui = parsed.courses.get(DEFAULT_GPUI_COURSE_SLUG).unwrap();
@@ -219,5 +298,57 @@ mod tests {
         let round_trip = parse_progress_json(&raw);
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
         assert_eq!(round_trip.courses["rust-cli"].selected_episode, 3);
+    }
+
+    #[test]
+    fn corrupt_progress_file_is_quarantined_instead_of_silently_wiped() {
+        let dir = std::env::temp_dir().join(format!(
+            "codestep-storage-corrupt-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("progress.json");
+        std::fs::write(&path, "{not valid json!!!").unwrap();
+
+        let (progress, warning) = load_progress_from_path(&path);
+        assert!(progress.courses.is_empty());
+        assert!(warning.is_some());
+        assert!(
+            !path.exists(),
+            "original corrupt file should be renamed away"
+        );
+
+        let backups: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("progress.json.corrupt.")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1, "expected exactly 1 quarantined backup");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn atomic_save_and_reload_round_trips() {
+        let dir =
+            std::env::temp_dir().join(format!("codestep-storage-save-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("progress.json");
+        let saved = SavedProgress {
+            last_course: Some("rust-the-book".to_string()),
+            code_font_px: 16.0,
+            muted_docs: vec!["div".to_string()],
+            courses: HashMap::new(),
+        };
+        save_progress_to_path(&path, &saved).unwrap();
+        let (reloaded, warn) = load_progress_from_path(&path);
+        assert!(warn.is_none());
+        assert_eq!(reloaded.last_course.as_deref(), Some("rust-the-book"));
+        assert_eq!(reloaded.code_font_px, 16.0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

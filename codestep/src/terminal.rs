@@ -67,16 +67,14 @@ impl CodeStepApp {
                     .text_xs()
                     .text_color(rgb(color))
                     .when_some(jump_target, |el, (ln, col)| {
-                        el.cursor_pointer()
-                            .hover(|s| s.underline())
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, window, cx| {
-                                    this.jump_to_line_col(ln, col);
-                                    window.focus(&this.focus_handle, cx);
-                                    cx.notify();
-                                }),
-                            )
+                        el.cursor_pointer().hover(|s| s.underline()).on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                this.jump_to_line_col(ln, col);
+                                window.focus(&this.focus_handle, cx);
+                                cx.notify();
+                            }),
+                        )
                     })
                     .child(text)
                     .into_any_element()

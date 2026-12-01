@@ -34,16 +34,46 @@ fi
 
 ARCHIVE="codestep-${TAG}-${ASSET_SUFFIX}"
 URL="https://github.com/$REPO/releases/download/${TAG}/${ARCHIVE}"
+SHA_URL="${URL}.sha256"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading CodeStep ${TAG} (${ARCHIVE})..."
 curl -fsSL "$URL" -o "$TMP_DIR/$ARCHIVE"
+curl -fsSL "$SHA_URL" -o "$TMP_DIR/${ARCHIVE}.sha256"
+
+EXPECTED_SHA="$(awk '{print $1}' "$TMP_DIR/${ARCHIVE}.sha256")"
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL_SHA="$(sha256sum "$TMP_DIR/$ARCHIVE" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  ACTUAL_SHA="$(shasum -a 256 "$TMP_DIR/$ARCHIVE" | awk '{print $1}')"
+else
+  echo "Neither sha256sum nor shasum found; cannot verify download integrity." >&2
+  exit 1
+fi
+
+if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+  echo "SHA-256 checksum mismatch for ${ARCHIVE}!" >&2
+  echo "  expected: ${EXPECTED_SHA}" >&2
+  echo "  actual:   ${ACTUAL_SHA}" >&2
+  exit 1
+fi
+echo "Verified SHA-256 checksum."
+
 tar -xzf "$TMP_DIR/$ARCHIVE" -C "$TMP_DIR"
 
 mkdir -p "$INSTALL_DIR"
 BIN_PATH="$(find "$TMP_DIR" -maxdepth 2 -type f -name codestep | head -n1)"
 install -m 755 "$BIN_PATH" "$INSTALL_DIR/codestep"
+
+if [ "$OS" = "Linux" ]; then
+  DESKTOP_SRC="$(find "$TMP_DIR" -maxdepth 2 -type f -name codestep.desktop | head -n1 || true)"
+  if [ -n "$DESKTOP_SRC" ]; then
+    APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$APPS_DIR"
+    install -m 644 "$DESKTOP_SRC" "$APPS_DIR/codestep.desktop"
+  fi
+fi
 
 echo "Installed codestep to $INSTALL_DIR/codestep"
 case ":$PATH:" in

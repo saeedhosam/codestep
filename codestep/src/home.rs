@@ -552,18 +552,22 @@ impl CodeStepApp {
                                     .flex_row()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(Tag::info().outline().small().child(summary.language.clone()))
-                                    .child(Tag::secondary().small().child(summary.difficulty.clone())),
+                                    .child(
+                                        Tag::info()
+                                            .outline()
+                                            .small()
+                                            .child(summary.language.clone()),
+                                    )
+                                    .child(
+                                        Tag::secondary().small().child(summary.difficulty.clone()),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child(format!(
-                                        "{} seasons · {} eps",
-                                        summary.season_count, summary.episode_count
-                                    )),
-                            ),
+                            .child(div().text_xs().text_color(rgb(palette::TEXT_DIM)).child(
+                                format!(
+                                    "{} seasons · {} eps",
+                                    summary.season_count, summary.episode_count
+                                ),
+                            )),
                     )
                     .child(
                         div()

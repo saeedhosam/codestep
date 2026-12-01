@@ -10,16 +10,17 @@ env:
 
 jobs:
   check:
-    name: Clippy & Tests (Linux)
+    name: Format, Clippy, Tests & Course Validation (Linux)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain (matches rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
         with:
-          components: clippy
+          toolchain: 1.100.0
+          components: rustfmt, clippy
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -41,8 +42,37 @@ jobs:
             libxkbcommon-x11-dev \
             libvulkan-dev
 
-      - name: Clippy
-        run: cargo clippy -p codestep -- -D warnings
+      - name: Formatting check
+        run: cargo fmt --all -- --check
 
-      - name: Unit Tests
-        run: cargo test -p codestep
+      - name: Clippy (workspace, all targets)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Unit Tests (workspace)
+        run: cargo test --workspace
+
+      - name: Validate & compile CLI courses
+        run: cargo run -p course-validate -- --check-cli
+
+  cross-platform-check:
+    name: Cross-Platform Check (${{ matrix.os }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (matches rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.0
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cargo check & tests
+        run: cargo test --workspace

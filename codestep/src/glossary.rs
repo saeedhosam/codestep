@@ -22,10 +22,10 @@ pub mod palette {
 
     pub const TEXT_TYPED: u32 = 0xe6edf3;
     pub const TEXT_MUTED: u32 = 0x9da7b3;
-    pub const TEXT_DIM: u32 = 0x7d8590;
-    pub const TEXT_FOOTER: u32 = 0x6e7681;
-    pub const TEXT_LINE_NUM: u32 = 0x484f58;
-    pub const TEXT_GHOST: u32 = 0x3b4252;
+    pub const TEXT_DIM: u32 = 0x8b949e;
+    pub const TEXT_FOOTER: u32 = 0x8b949e;
+    pub const TEXT_LINE_NUM: u32 = 0x636d7a;
+    pub const TEXT_GHOST: u32 = 0x6b7588;
     pub const TEXT_ERROR: u32 = 0xf43f5e;
 
     pub const ACCENT_CYAN: u32 = 0x22d3ee;
@@ -77,7 +77,9 @@ pub const DOC_STR_LITERAL: TokenDoc = TokenDoc {
 pub const DOC_HEX_SKIP: TokenDoc = TokenDoc {
     badge: Cow::Borrowed("COLOR"),
     title: Cow::Borrowed("Hex Color Literal"),
-    summary: Cow::Borrowed("A hex color literal (RRGGBB or RRGGBBAA)—auto-skipped so you stay in flow."),
+    summary: Cow::Borrowed(
+        "A hex color literal (RRGGBB or RRGGBBAA)—auto-skipped so you stay in flow.",
+    ),
     accent: palette::ACCENT_AMBER,
 };
 
@@ -1678,9 +1680,22 @@ mod tests {
         assert_eq!(parsed.len(), 3);
 
         assert!(parsed[0].is_static);
-        assert_eq!(reconstruct(&parsed[0..1])[0], "use gpui::{div, prelude::*, rgb};");
-        assert!(parsed[0].spans.iter().any(|s| s.text == "use" && s.doc.is_some()));
-        assert!(parsed[0].spans.iter().any(|s| s.text == "prelude::*" && s.doc.is_some()));
+        assert_eq!(
+            reconstruct(&parsed[0..1])[0],
+            "use gpui::{div, prelude::*, rgb};"
+        );
+        assert!(
+            parsed[0]
+                .spans
+                .iter()
+                .any(|s| s.text == "use" && s.doc.is_some())
+        );
+        assert!(
+            parsed[0]
+                .spans
+                .iter()
+                .any(|s| s.text == "prelude::*" && s.doc.is_some())
+        );
 
         assert!(parsed[1].is_static);
         assert!(parsed[1].spans.is_empty());
@@ -1703,7 +1718,11 @@ mod tests {
         assert!(spans.iter().any(|s| s.text == "rgb" && s.doc.is_some()));
         assert!(spans.iter().any(|s| s.text == "0x0b0e14" && s.auto_skip));
         assert!(spans.iter().any(|s| s.text == ".child" && s.doc.is_some()));
-        assert!(spans.iter().any(|s| s.text == "\"WildAtlas\"" && s.auto_skip));
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "\"WildAtlas\"" && s.auto_skip)
+        );
     }
 
     #[test]
@@ -1721,7 +1740,12 @@ mod tests {
         assert!(parsed[0].spans[0].doc.is_some());
         assert!(parsed[1].spans[0].text == "actions!" && parsed[1].spans[0].doc.is_some());
         assert!(parsed[2].spans[0].text == "cx.listener" && parsed[2].spans[0].doc.is_some());
-        assert!(parsed[2].spans.iter().any(|s| s.text == "cx.notify" && s.doc.is_some()));
+        assert!(
+            parsed[2]
+                .spans
+                .iter()
+                .any(|s| s.text == "cx.notify" && s.doc.is_some())
+        );
     }
 
     #[test]
@@ -1800,28 +1824,35 @@ mod tests {
 
     #[test]
     fn all_episodes_round_trip_cleanly() {
-        for season in crate::curriculum::SEASONS {
-            for ep in season.episodes {
-                let parsed = parse_episode_source(ep.source);
-                assert!(!parsed.is_empty(), "empty parsed source for {}", ep.id);
-                let expected: Vec<String> = ep
-                    .source
-                    .lines()
-                    .map(|l| {
-                        let t = l.trim_start();
-                        if let Some(rest) = t.strip_prefix("/// @static") {
-                            rest.strip_prefix(' ').unwrap_or(rest).to_string()
-                        } else {
-                            l.to_string()
-                        }
-                    })
-                    .collect();
-                assert_eq!(
-                    reconstruct(&parsed),
-                    expected,
-                    "round-trip mismatch in {}",
-                    ep.id
-                );
+        for course in crate::courses::bundled_courses() {
+            for season in &course.seasons {
+                for ep in &season.episodes {
+                    let parsed = parse_episode_source_with_glossary(&ep.source, &course.glossary);
+                    assert!(!parsed.is_empty(), "empty parsed source for {}", ep.id);
+                    let expected: Vec<String> = ep
+                        .source
+                        .lines()
+                        .map(|l| {
+                            let t = l.trim_start();
+                            if let Some(rest) = t.strip_prefix("/// @static") {
+                                if rest.trim().is_empty() {
+                                    String::new()
+                                } else {
+                                    rest.strip_prefix(' ').unwrap_or(rest).to_string()
+                                }
+                            } else {
+                                l.to_string()
+                            }
+                        })
+                        .collect();
+                    assert_eq!(
+                        reconstruct(&parsed),
+                        expected,
+                        "round-trip mismatch in {} ({})",
+                        ep.id,
+                        course.slug
+                    );
+                }
             }
         }
     }

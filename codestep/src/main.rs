@@ -1,22 +1,19 @@
-mod courses;
-mod curriculum;
-mod glossary;
+pub(crate) use codestep::{courses, curriculum, glossary, layout, sandbox, storage};
 mod home;
-mod layout;
 mod preview;
-mod sandbox;
 mod shortcuts;
 mod sidebar;
-mod storage;
 mod terminal;
 mod topbar;
 
-use courses::{CourseSummary, delete_installed_course, download_course, fetch_catalog, list_installed_courses};
+use courses::{
+    CourseSummary, delete_installed_course, download_course, fetch_catalog, list_installed_courses,
+};
 use curriculum::*;
 use gpui::{
-    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, ScrollHandle,
-    SharedString, TitlebarOptions, Window, WindowBounds, WindowOptions, deferred, div, point,
-    prelude::*, px, rgb, rgba,
+    App, Context, Entity, FocusHandle, Focusable as _, FontWeight, KeyDownEvent, MouseButton,
+    ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    deferred, div, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
@@ -33,7 +30,9 @@ use layout::{
 use preview::PreviewView;
 use shortcuts::{render_shortcut, shortcut_hint};
 use std::collections::{HashMap, HashSet};
-use storage::{CourseProgress, SavedProgress, load_progress, save_progress};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppScreen {
@@ -78,6 +77,12 @@ pub(crate) struct CodeStepApp {
     pub(crate) terminal_open: bool,
     pub(crate) terminal_running: bool,
     run_generation: u64,
+    run_task: Option<Task<()>>,
+    run_cancel: Option<Arc<AtomicBool>>,
+    catalog_task: Option<Task<()>>,
+    download_tasks: HashMap<String, Task<()>>,
+    course_progress_cache: HashMap<String, (usize, usize)>,
+    ep_matched_cache: HashMap<String, usize>,
     pub(crate) terminal_status: SharedString,
     pub(crate) terminal_output: SharedString,
     pub(crate) terminal_scroll: ScrollHandle,
@@ -197,7 +202,7 @@ fn leading_spaces(s: &str) -> String {
 
 impl CodeStepApp {
     fn new(cx: &mut Context<Self>) -> Self {
-        let all_progress = load_progress();
+        let (all_progress, load_warning) = load_progress_with_warning();
         let installed_courses = list_installed_courses();
         let code_font_px = if all_progress.code_font_px >= 10.0 && all_progress.code_font_px <= 32.0
         {
@@ -207,13 +212,22 @@ impl CodeStepApp {
         };
         let muted_docs: HashSet<String> = all_progress.muted_docs.iter().cloned().collect();
         let preview_view = cx.new(|_| PreviewView::new());
+        let course_progress_cache: HashMap<String, (usize, usize)> = installed_courses
+            .iter()
+            .map(|c| {
+                (
+                    c.slug.clone(),
+                    Self::compute_course_progress(c, &all_progress),
+                )
+            })
+            .collect();
 
         let mut app = Self {
             screen: AppScreen::Home,
             installed_courses,
             remote_catalog: Vec::new(),
             catalog_loading: false,
-            catalog_error: None,
+            catalog_error: load_warning.map(SharedString::from),
             downloading_slugs: HashSet::new(),
             active_course: None,
             all_progress,
@@ -230,6 +244,12 @@ impl CodeStepApp {
             terminal_open: false,
             terminal_running: false,
             run_generation: 0,
+            run_task: None,
+            run_cancel: None,
+            catalog_task: None,
+            download_tasks: HashMap::new(),
+            course_progress_cache,
+            ep_matched_cache: HashMap::new(),
             terminal_status: "IDLE".into(),
             terminal_output: "Press ⌃ ↵ (Run) to compile your code.".into(),
             terminal_scroll: ScrollHandle::new(),
@@ -258,6 +278,15 @@ impl CodeStepApp {
         app
     }
 
+    fn cancel_active_run(&mut self) {
+        if let Some(cancel) = self.run_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.run_task = None;
+        self.run_generation = self.run_generation.wrapping_add(1);
+        self.terminal_running = false;
+    }
+
     pub(crate) fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
         if self.catalog_loading {
             return;
@@ -266,10 +295,11 @@ impl CodeStepApp {
         self.catalog_error = None;
         cx.notify();
 
-        cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             let res = cx.background_spawn(async move { fetch_catalog() }).await;
             let _ = this.update(cx, |view, cx| {
                 view.catalog_loading = false;
+                view.catalog_task = None;
                 match res {
                     Ok(catalog) => {
                         view.remote_catalog = catalog;
@@ -281,8 +311,8 @@ impl CodeStepApp {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.catalog_task = Some(task);
     }
 
     pub(crate) fn start_course_download(&mut self, slug: String, cx: &mut Context<Self>) {
@@ -292,15 +322,20 @@ impl CodeStepApp {
         self.catalog_error = None;
         cx.notify();
 
-        cx.spawn(async move |this, cx| {
+        let slug_key = slug.clone();
+        let task = cx.spawn(async move |this, cx| {
             let slug_bg = slug.clone();
             let res = cx
                 .background_spawn(async move { download_course(&slug_bg) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.downloading_slugs.remove(&slug);
+                view.download_tasks.remove(&slug);
                 match res {
                     Ok(bundle) => {
+                        let progress = Self::compute_course_progress(&bundle, &view.all_progress);
+                        view.course_progress_cache
+                            .insert(bundle.slug.clone(), progress);
                         if let Some(existing) = view
                             .installed_courses
                             .iter_mut()
@@ -318,8 +353,8 @@ impl CodeStepApp {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.download_tasks.insert(slug_key, task);
     }
 
     pub(crate) fn remove_installed_course(&mut self, slug: &str, cx: &mut Context<Self>) {
@@ -327,7 +362,9 @@ impl CodeStepApp {
             self.catalog_error = Some(err.into());
         } else {
             self.installed_courses.retain(|c| c.slug != slug);
+            self.course_progress_cache.remove(slug);
             if self.active_course.as_ref().is_some_and(|c| c.slug == slug) {
+                self.cancel_active_run();
                 self.active_course = None;
                 self.screen = AppScreen::Home;
             }
@@ -335,9 +372,12 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    pub(crate) fn course_episode_progress(&self, course: &CourseBundle) -> (usize, usize) {
+    fn compute_course_progress(
+        course: &CourseBundle,
+        all_progress: &SavedProgress,
+    ) -> (usize, usize) {
         let total_eps = course.total_episodes();
-        let saved = self.all_progress.courses.get(&course.slug);
+        let saved = all_progress.courses.get(&course.slug);
         let Some(cp) = saved else {
             return (0, total_eps);
         };
@@ -361,12 +401,14 @@ impl CodeStepApp {
         (completed, total_eps)
     }
 
-    pub(crate) fn open_course(
-        &mut self,
-        slug: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn course_episode_progress(&self, course: &CourseBundle) -> (usize, usize) {
+        self.course_progress_cache
+            .get(&course.slug)
+            .copied()
+            .unwrap_or_else(|| (0, course.total_episodes()))
+    }
+
+    pub(crate) fn open_course(&mut self, slug: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(course) = self
             .installed_courses
             .iter()
@@ -388,6 +430,7 @@ impl CodeStepApp {
             .unwrap_or_default();
 
         let mut ep_target_lens = HashMap::new();
+        let mut ep_matched_cache = HashMap::new();
         let mut saved_buffers_by_ep: HashMap<String, Vec<String>> = HashMap::new();
         for season in &course.seasons {
             for ep in &season.episodes {
@@ -398,8 +441,10 @@ impl CodeStepApp {
                 if let Some(saved_str) = saved_course.typed_by_ep.get(&ep.id)
                     && !saved_str.is_empty()
                 {
-                    saved_buffers_by_ep
-                        .insert(ep.id.clone(), restore_buffers(&parsed, &targets, saved_str));
+                    let bufs = restore_buffers(&parsed, &targets, saved_str);
+                    let matched = count_matched_chars(&parsed, &bufs, &targets);
+                    ep_matched_cache.insert(ep.id.clone(), matched);
+                    saved_buffers_by_ep.insert(ep.id.clone(), bufs);
                 }
             }
         }
@@ -412,9 +457,12 @@ impl CodeStepApp {
         } else {
             candidate_season
         };
-        let selected_episode = saved_course
-            .selected_episode
-            .min(course.seasons[selected_season].episodes.len().saturating_sub(1));
+        let selected_episode = saved_course.selected_episode.min(
+            course.seasons[selected_season]
+                .episodes
+                .len()
+                .saturating_sub(1),
+        );
         let active_ep = &course.seasons[selected_season].episodes[selected_episode];
         let current_lines = parse_episode_source_with_glossary(&active_ep.source, &course.glossary);
         let target_lines = build_target_lines(&current_lines);
@@ -424,6 +472,7 @@ impl CodeStepApp {
             .unwrap_or_else(|| build_empty_buffers(&current_lines, &target_lines));
         let (cursor_line, cursor_col) = Self::initial_cursor(&current_lines, &line_buffers);
 
+        self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
         self.screen = AppScreen::Workspace;
@@ -433,8 +482,6 @@ impl CodeStepApp {
         self.selector_open = false;
         self.preview_open = false;
         self.terminal_open = false;
-        self.terminal_running = false;
-        self.run_generation = self.run_generation.wrapping_add(1);
         self.terminal_status = "IDLE".into();
         self.terminal_output = "Press ⌃ ↵ (Run) to compile your code.".into();
         self.compiler_error_lines.clear();
@@ -445,6 +492,7 @@ impl CodeStepApp {
         self.cursor_col = cursor_col;
         self.saved_buffers_by_ep = saved_buffers_by_ep;
         self.ep_target_lens = ep_target_lens;
+        self.ep_matched_cache = ep_matched_cache;
         self.hovered_doc = None;
         self.pinned_doc = None;
         self.collapsed_dirs.clear();
@@ -466,8 +514,7 @@ impl CodeStepApp {
         self.pinned_doc = None;
         self.viewing_file = None;
         self.readonly_editor = None;
-        self.run_generation = self.run_generation.wrapping_add(1);
-        self.terminal_running = false;
+        self.cancel_active_run();
         self.terminal_status = "IDLE".into();
         self.screen = AppScreen::Home;
         window.focus(&self.focus_handle, cx);
@@ -513,6 +560,23 @@ impl CodeStepApp {
                     }
                 }
             }
+            let active_matched =
+                count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines);
+            self.ep_matched_cache
+                .insert(active_ep_id.clone(), active_matched);
+            let completed = course
+                .seasons
+                .iter()
+                .flat_map(|s| s.episodes.iter())
+                .filter(|ep| {
+                    let total = self.ep_target_lens.get(&ep.id).copied().unwrap_or(0);
+                    let matched = self.ep_matched_cache.get(&ep.id).copied().unwrap_or(0);
+                    total > 0 && matched >= total
+                })
+                .count();
+            self.course_progress_cache
+                .insert(course.slug.clone(), (completed, course.total_episodes()));
+
             self.all_progress.last_course = Some(course.slug.clone());
             self.all_progress.courses.insert(
                 course.slug,
@@ -528,7 +592,9 @@ impl CodeStepApp {
         muted.sort();
         self.all_progress.code_font_px = self.code_font_px;
         self.all_progress.muted_docs = muted;
-        save_progress(&self.all_progress);
+        if let Err(err) = save_progress(&self.all_progress) {
+            self.catalog_error = Some(format!("Progress save failed: {err}").into());
+        }
     }
 
     /// Neovim-style `scrolloff = 5` (vertical) and `6` chars (horizontal):
@@ -607,6 +673,7 @@ impl CodeStepApp {
             self.viewing_file = None;
             self.readonly_editor = None;
             self.pending_scroll_sync = true;
+            window.focus(&self.focus_handle, cx);
         } else {
             let source = self.readonly_file_source(path);
             let lang = if path.ends_with(".toml") {
@@ -620,13 +687,14 @@ impl CodeStepApp {
             ed.update(cx, |state, cx| {
                 state.set_value(source, window, cx);
             });
+            let editor_focus = ed.read(cx).focus_handle(cx);
             self.readonly_editor = Some(ed);
             self.viewing_file = Some(path.to_string());
             self.code_scroll.set_offset(point(px(0.0), px(0.0)));
+            window.focus(&editor_focus, cx);
         }
         self.hovered_doc = None;
         self.pinned_doc = None;
-        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
@@ -721,7 +789,11 @@ impl CodeStepApp {
         let course = self.active_course();
         let cur_season = self.current_season();
         if self.selected_episode + 1 < cur_season.episodes.len() {
-            Some((self.selected_season, self.selected_episode + 1, "Next Episode"))
+            Some((
+                self.selected_season,
+                self.selected_episode + 1,
+                "Next Episode",
+            ))
         } else {
             ((self.selected_season + 1)..course.seasons.len())
                 .find(|&s| !course.seasons[s].episodes.is_empty())
@@ -748,13 +820,8 @@ impl CodeStepApp {
         }
         let matched = if ep.id == self.current_episode().id {
             count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines)
-        } else if let Some(bufs) = self.saved_buffers_by_ep.get(&ep.id) {
-            let parsed =
-                parse_episode_source_with_glossary(&ep.source, &self.active_course().glossary);
-            let targets = build_target_lines(&parsed);
-            count_matched_chars(&parsed, bufs, &targets)
         } else {
-            0
+            self.ep_matched_cache.get(&ep.id).copied().unwrap_or(0)
         };
         ((matched.min(total) * 100) / total).min(100)
     }
@@ -783,6 +850,9 @@ impl CodeStepApp {
         };
 
         let prev_id = self.current_episode().id.clone();
+        let prev_matched =
+            count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines);
+        self.ep_matched_cache.insert(prev_id.clone(), prev_matched);
         let prev_bufs = std::mem::take(&mut self.line_buffers);
         self.saved_buffers_by_ep.insert(prev_id, prev_bufs);
 
@@ -808,8 +878,7 @@ impl CodeStepApp {
         self.viewing_file = None;
         self.readonly_editor = None;
         self.preview_open = false;
-        self.run_generation = self.run_generation.wrapping_add(1);
-        self.terminal_running = false;
+        self.cancel_active_run();
         self.terminal_status = "IDLE".into();
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
@@ -849,10 +918,12 @@ impl CodeStepApp {
         let is_bin = ep.source.contains("fn main()");
         let learner_source = self.assemble_learner_source();
 
+        self.cancel_active_run();
         self.terminal_open = true;
         self.terminal_running = true;
-        self.run_generation = self.run_generation.wrapping_add(1);
         let my_gen = self.run_generation;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.run_cancel = Some(cancel.clone());
         self.terminal_status = "RUNNING".into();
         self.selector_open = false;
         self.preview_open = false;
@@ -860,17 +931,19 @@ impl CodeStepApp {
 
         let cmd_label = match (runner_kind, is_bin) {
             (RunnerKind::None, _) => format!("codestep verify {ep_id}"),
-            (_, true) => format!("cargo run --bin {bin_name}"),
+            (RunnerKind::RustCli, true) => format!("cargo run --bin {bin_name}"),
+            (_, true) => format!("cargo check --bin {bin_name}"),
             (_, false) => "cargo check --lib".to_string(),
         };
-        self.terminal_output = format!("$ {cmd_label}\n   Checking {project_name} v0.1.0...").into();
+        self.terminal_output =
+            format!("$ {cmd_label}\n   Checking {project_name} v0.1.0...").into();
         self.pending_scroll_sync = true;
         self.pending_terminal_scroll = true;
         window.focus(&self.focus_handle, cx);
         cx.notify();
 
         let course_slug_check = course_slug.clone();
-        cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             let ep_title_bg = ep_title.clone();
             let result = cx
                 .background_spawn(async move {
@@ -881,14 +954,17 @@ impl CodeStepApp {
                         &learner_source,
                         is_bin,
                         &ep_title_bg,
+                        cancel,
                     )
                 })
                 .await;
 
             let _ = this.update(cx, |view, cx| {
-                if view.run_generation != my_gen {
+                if view.run_generation != my_gen || result.cancelled {
                     return;
                 }
+                view.run_task = None;
+                view.run_cancel = None;
                 view.terminal_running = false;
                 let still_same_episode = view.screen == AppScreen::Workspace
                     && view
@@ -912,7 +988,9 @@ impl CodeStepApp {
                 if result.ok && done && errors == 0 {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = result.output.into();
-                    if runner_kind == RunnerKind::RustGpui {
+                    if runner_kind == RunnerKind::RustGpui
+                        && course_slug_check == DEFAULT_GPUI_COURSE_SLUG
+                    {
                         view.preview_view.update(cx, |v, cx| {
                             v.set_episode(season_idx, ep_idx, ep_id, ep_title, ep_subtitle, cx)
                         });
@@ -932,8 +1010,8 @@ impl CodeStepApp {
                 view.pending_terminal_scroll = true;
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.run_task = Some(task);
     }
 
     pub(crate) fn move_cursor(&mut self, line_idx: usize, col: usize) {
@@ -1069,7 +1147,11 @@ impl CodeStepApp {
             let span_len = span.text.chars().count();
             let span_end = span_start + span_len;
             if span.auto_skip && self.cursor_col >= span_start && self.cursor_col < span_end {
-                let target_slice: String = span.text.chars().skip(self.cursor_col - span_start).collect();
+                let target_slice: String = span
+                    .text
+                    .chars()
+                    .skip(self.cursor_col - span_start)
+                    .collect();
                 // Avoid duplicating an auto-closed trailing quote if already present.
                 let cur_chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
                 let mut to_insert = target_slice;
@@ -1120,20 +1202,6 @@ impl CodeStepApp {
             self.cursor_col = self.line_buffers[next_ln].chars().count();
             return;
         }
-    }
-
-    fn reset(&mut self, cx: &mut Context<Self>) {
-        self.line_buffers = build_empty_buffers(&self.current_lines, &self.target_lines);
-        let ep_id = self.current_episode().id.clone();
-        self.saved_buffers_by_ep.remove(&ep_id);
-        let (ln, col) = Self::initial_cursor(&self.current_lines, &self.line_buffers);
-        self.cursor_line = ln;
-        self.cursor_col = col;
-        self.compiler_error_lines.clear();
-        self.pinned_doc = None;
-        self.code_scroll.set_offset(point(px(0.0), px(0.0)));
-        self.persist_progress();
-        cx.notify();
     }
 
     fn cursor_doc(&self) -> Option<(usize, usize, TokenDoc)> {
@@ -1261,14 +1329,16 @@ impl CodeStepApp {
                 self.selector_open = false;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
+            } else if self.pinned_doc.is_some() {
+                self.pinned_doc = None;
+                window.focus(&self.focus_handle, cx);
+                cx.notify();
             } else if self.viewing_file.is_some() {
                 self.viewing_file = None;
                 self.readonly_editor = None;
                 self.pending_scroll_sync = true;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
-            } else {
-                self.reset(cx);
             }
             return;
         }
@@ -1475,89 +1545,97 @@ impl CodeStepApp {
                     .occlude()
                     .size_full()
                     .bg(rgba(0x05070bcc))
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(backdrop_pad)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.preview_open = false;
-                        window.focus(&this.focus_handle, cx);
-                        cx.notify();
-                    }),
-                )
-                .child(
-                    div()
-                        .id("preview-modal-card")
-                        .occlude()
-                        .w(px(metrics.preview_modal_w))
-                        .h(px(metrics.preview_modal_h))
-                        .p(card_pad)
-                        .rounded_xl()
-                        .bg(rgb(palette::BG_WINDOW))
-                        .border_1()
-                        .border_color(rgb(palette::ACCENT_CYAN))
-                        .shadow_lg()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _, _, cx| {
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .pb_2()
-                                .border_b_1()
-                                .border_color(rgb(palette::BORDER_SUBTLE))
-                                .flex_shrink_0()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .gap_2()
-                                        .child(Tag::success().outline().small().child("RUNNING"))
-                                        .child(
-                                            div()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_sm()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(palette::TEXT_TYPED))
-                                                .child(format!(
-                                                    "HELIO-OS · {} ({})",
-                                                    ep.title, ep.active_file
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("preview-close-btn")
-                                        .secondary()
-                                        .small()
-                                        .icon(IconName::Close)
-                                        .label("Close (Esc)")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.preview_open = false;
-                                            window.focus(&this.focus_handle, cx);
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(div().flex_1().min_h_0().min_w_0().child(self.preview_view.clone())),
-                ),
-        )
-        .with_priority(10),
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(backdrop_pad)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.preview_open = false;
+                            window.focus(&this.focus_handle, cx);
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .id("preview-modal-card")
+                            .occlude()
+                            .w(px(metrics.preview_modal_w))
+                            .h(px(metrics.preview_modal_h))
+                            .p(card_pad)
+                            .rounded_xl()
+                            .bg(rgb(palette::BG_WINDOW))
+                            .border_1()
+                            .border_color(rgb(palette::ACCENT_CYAN))
+                            .shadow_lg()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, cx| {
+                                    cx.stop_propagation();
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .pb_2()
+                                    .border_b_1()
+                                    .border_color(rgb(palette::BORDER_SUBTLE))
+                                    .flex_shrink_0()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .gap_2()
+                                            .child(
+                                                Tag::success().outline().small().child("RUNNING"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(palette::TEXT_TYPED))
+                                                    .child(format!(
+                                                        "HELIO-OS · {} ({})",
+                                                        ep.title, ep.active_file
+                                                    )),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new("preview-close-btn")
+                                            .secondary()
+                                            .small()
+                                            .icon(IconName::Close)
+                                            .label("Close (Esc)")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.preview_open = false;
+                                                window.focus(&this.focus_handle, cx);
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .min_w_0()
+                                    .child(self.preview_view.clone()),
+                            ),
+                    ),
+            )
+            .with_priority(10),
         )
     }
 
@@ -1683,61 +1761,57 @@ impl CodeStepApp {
 
             if let Some(doc) = &span.doc {
                 let span_id: SharedString = format!("tok-{line_idx}-{span_idx}").into();
-                let is_hovered = self.hovered_doc.as_ref().is_some_and(|(h_line, h_span, _)| {
-                    *h_line == line_idx && *h_span == span_idx
-                });
+                let is_hovered = self
+                    .hovered_doc
+                    .as_ref()
+                    .is_some_and(|(h_line, h_span, _)| *h_line == line_idx && *h_span == span_idx);
                 let hover_for_span =
                     hover_doc.filter(|a| a.line_idx == line_idx && a.span_idx == span_idx);
                 let typing_for_span = typing_doc.filter(|a| {
-                    a.line_idx == line_idx
-                        && a.span_idx == span_idx
-                        && hover_for_span.is_none()
+                    a.line_idx == line_idx && a.span_idx == span_idx && hover_for_span.is_none()
                 });
                 let hover_doc_clone = doc.clone();
                 let pin_doc_clone = doc.clone();
 
-                let token_el = div()
-                    .id(span_id)
-                    .relative()
-                    .flex()
-                    .flex_row()
-                    .rounded_sm()
-                    .cursor_pointer()
-                    .when(is_hovered, |el| el.bg(rgba(palette::ACCENT_CYAN_HOVER)))
-                    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
-                        if *hovered {
-                            if !this.muted_docs.contains(hover_doc_clone.title.as_ref()) {
-                                this.hovered_doc =
-                                    Some((line_idx, span_idx, hover_doc_clone.clone()));
-                                this.last_trigger = TriggerSource::Hover;
+                let token_el =
+                    div()
+                        .id(span_id)
+                        .relative()
+                        .flex()
+                        .flex_row()
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .when(is_hovered, |el| el.bg(rgba(palette::ACCENT_CYAN_HOVER)))
+                        .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                            if *hovered {
+                                if !this.muted_docs.contains(hover_doc_clone.title.as_ref()) {
+                                    this.hovered_doc =
+                                        Some((line_idx, span_idx, hover_doc_clone.clone()));
+                                    this.last_trigger = TriggerSource::Hover;
+                                }
+                            } else if this.hovered_doc.as_ref().is_some_and(
+                                |(h_line, h_span, _)| *h_line == line_idx && *h_span == span_idx,
+                            ) {
+                                this.hovered_doc = None;
                             }
-                        } else if this
-                            .hovered_doc
-                            .as_ref()
-                            .is_some_and(|(h_line, h_span, _)| {
-                                *h_line == line_idx && *h_span == span_idx
-                            })
-                        {
-                            this.hovered_doc = None;
-                        }
-                        cx.notify();
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.pinned_doc = Some((line_idx, span_idx, pin_doc_clone.clone()));
-                            this.last_trigger = TriggerSource::Pinned;
                             cx.notify();
-                        }),
-                    )
-                    .children(char_elements)
-                    .when_some(typing_for_span, |el, active| {
-                        el.child(self.render_tooltip(active, metrics, cx))
-                    })
-                    .when_some(hover_for_span, |el, active| {
-                        el.child(self.render_tooltip(active, metrics, cx))
-                    });
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.pinned_doc = Some((line_idx, span_idx, pin_doc_clone.clone()));
+                                this.last_trigger = TriggerSource::Pinned;
+                                cx.notify();
+                            }),
+                        )
+                        .children(char_elements)
+                        .when_some(typing_for_span, |el, active| {
+                            el.child(self.render_tooltip(active, metrics, cx))
+                        })
+                        .when_some(hover_for_span, |el, active| {
+                            el.child(self.render_tooltip(active, metrics, cx))
+                        });
 
                 span_elements.push(token_el.into_any_element());
             } else {
@@ -1897,16 +1971,10 @@ impl CodeStepApp {
             TriggerSource::Hover => 3,
             TriggerSource::Pinned => 5,
         };
-        let card_id: SharedString = format!(
-            "tip-{}-{}-{}",
-            active.line_idx, active.span_idx, priority
-        )
-        .into();
-        let btn_id: SharedString = format!(
-            "mute-{}-{}-{}",
-            active.line_idx, active.span_idx, priority
-        )
-        .into();
+        let card_id: SharedString =
+            format!("tip-{}-{}-{}", active.line_idx, active.span_idx, priority).into();
+        let btn_id: SharedString =
+            format!("mute-{}-{}-{}", active.line_idx, active.span_idx, priority).into();
 
         div()
             .absolute()
@@ -2236,10 +2304,7 @@ impl Render for CodeStepApp {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette::ACCENT_EMERALD))
-                                .child(format!(
-                                    "Episode {} complete · 100% accuracy",
-                                    ep_number
-                                )),
+                                .child(format!("Episode {} complete · 100% accuracy", ep_number)),
                         )
                         .child(
                             div()
@@ -2373,23 +2438,21 @@ impl Render for CodeStepApp {
                                     IconName::Folder
                                 })
                                 .small()
-                                .text_color(rgb(if self.sidebar_open {
-                                    palette::ACCENT_CYAN
-                                } else {
-                                    palette::TEXT_MUTED
-                                })),
-                            )
-                            .child(
-                                div()
-                                    .w(px(4.0))
-                                    .h(px(14.0))
-                                    .rounded_full()
-                                    .bg(rgb(if self.sidebar_open {
+                                .text_color(rgb(
+                                    if self.sidebar_open {
                                         palette::ACCENT_CYAN
                                     } else {
-                                        palette::BORDER_BUTTON
-                                    })),
-                            ),
+                                        palette::TEXT_MUTED
+                                    },
+                                )),
+                            )
+                            .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
+                                if self.sidebar_open {
+                                    palette::ACCENT_CYAN
+                                } else {
+                                    palette::BORDER_BUTTON
+                                },
+                            ))),
                     ),
             )
             .child(div().flex_1().min_w_0().h_full().child(h_split))
@@ -2433,26 +2496,20 @@ impl Render for CodeStepApp {
                                 window.focus(&this.focus_handle, cx);
                                 cx.notify();
                             }))
-                            .child(
-                                Icon::new(IconName::BookOpen).small().text_color(rgb(
-                                    if self.lore_open {
-                                        palette::ACCENT_PURPLE
-                                    } else {
-                                        palette::TEXT_MUTED
-                                    },
-                                )),
-                            )
-                            .child(
-                                div()
-                                    .w(px(4.0))
-                                    .h(px(14.0))
-                                    .rounded_full()
-                                    .bg(rgb(if self.lore_open {
-                                        palette::ACCENT_PURPLE
-                                    } else {
-                                        palette::BORDER_BUTTON
-                                    })),
-                            ),
+                            .child(Icon::new(IconName::BookOpen).small().text_color(rgb(
+                                if self.lore_open {
+                                    palette::ACCENT_PURPLE
+                                } else {
+                                    palette::TEXT_MUTED
+                                },
+                            )))
+                            .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
+                                if self.lore_open {
+                                    palette::ACCENT_PURPLE
+                                } else {
+                                    palette::BORDER_BUTTON
+                                },
+                            ))),
                     ),
             );
 
@@ -2543,7 +2600,7 @@ impl Render for CodeStepApp {
                                 row.child(shortcut_hint(&["⌃", "W"], "Word"))
                             })
                             .child(shortcut_hint(&["⌃", "+/-"], "Zoom"))
-                            .child(shortcut_hint(&["⎋"], "Reset")),
+                            .child(shortcut_hint(&["⎋"], "Dismiss")),
                     ),
             )
             .when(self.preview_open, |el| {

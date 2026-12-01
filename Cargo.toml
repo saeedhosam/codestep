@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "codestep",
-    "codestep-studio",
+    "course-validate",
 ]
 default-members = ["codestep"]
 
@@ -11,6 +11,10 @@ edition = "2024"
 version = "0.1.0"
 license = "MIT"
 publish = false
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
 
 [workspace.dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14" }

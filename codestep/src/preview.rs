@@ -282,13 +282,7 @@ impl PreviewView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .w(px(10.0))
-                                    .h(px(10.0))
-                                    .rounded_full()
-                                    .bg(rgb(accent)),
-                            )
+                            .child(div().w(px(10.0)).h(px(10.0)).rounded_full().bg(rgb(accent)))
                             .child(
                                 div()
                                     .text_sm()
@@ -369,13 +363,12 @@ impl PreviewView {
                                             MouseButton::Left,
                                             cx.listener(|this, _, _, cx| {
                                                 this.sync_active = !this.sync_active;
-                                                this.last_event = SharedString::from(
-                                                    if this.sync_active {
+                                                this.last_event =
+                                                    SharedString::from(if this.sync_active {
                                                         "Hull telemetry resumed"
                                                     } else {
                                                         "Hull telemetry paused"
-                                                    },
-                                                );
+                                                    });
                                                 cx.notify();
                                             }),
                                         )
@@ -386,16 +379,13 @@ impl PreviewView {
                                                 .rounded_full()
                                                 .bg(rgba(pulse_alpha)),
                                         )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(0xCBD5E1))
-                                                .child(if self.sync_active {
-                                                    "Telemetry: Live"
-                                                } else {
-                                                    "Telemetry: Paused"
-                                                }),
-                                        ),
+                                        .child(div().text_xs().text_color(rgb(0xCBD5E1)).child(
+                                            if self.sync_active {
+                                                "Telemetry: Live"
+                                            } else {
+                                                "Telemetry: Paused"
+                                            },
+                                        )),
                                 )
                             }),
                     ),
@@ -421,57 +411,62 @@ impl PreviewView {
                                             .mr_1()
                                             .child("Alert:"),
                                     )
-                                    .children([
-                                        AlertTheme::Nominal,
-                                        AlertTheme::Caution,
-                                        AlertTheme::RedAlert,
-                                    ].into_iter().map(|theme| {
-                                        let active = self.theme == theme;
-                                        let t_accent = theme.accent();
-                                        div()
-                                            .id(SharedString::from(format!(
-                                                "biome-{}",
-                                                theme.label()
-                                            )))
-                                            .cursor_pointer()
-                                            .px_2()
-                                            .py(px(2.0))
-                                            .rounded_sm()
-                                            .text_xs()
-                                            .font_weight(if active {
-                                                FontWeight::SEMIBOLD
-                                            } else {
-                                                FontWeight::NORMAL
-                                            })
-                                            .bg(if active {
-                                                rgba((t_accent << 8) | 0x2E)
-                                            } else {
-                                                rgba(0xFFFFFF08)
-                                            })
-                                            .border_1()
-                                            .border_color(if active {
-                                                rgb(t_accent)
-                                            } else {
-                                                rgba(0xFFFFFF18)
-                                            })
-                                            .text_color(if active {
-                                                rgb(t_accent)
-                                            } else {
-                                                rgb(0x94A3B8)
-                                            })
-                                            .on_mouse_down(
-                                                MouseButton::Left,
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.theme = theme;
-                                                    this.last_event = SharedString::from(format!(
-                                                        "Alert mode -> {}",
-                                                        theme.label()
-                                                    ));
-                                                    cx.notify();
-                                                }),
-                                            )
-                                            .child(theme.label())
-                                    })),
+                                    .children(
+                                        [
+                                            AlertTheme::Nominal,
+                                            AlertTheme::Caution,
+                                            AlertTheme::RedAlert,
+                                        ]
+                                        .into_iter()
+                                        .map(|theme| {
+                                            let active = self.theme == theme;
+                                            let t_accent = theme.accent();
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "biome-{}",
+                                                    theme.label()
+                                                )))
+                                                .cursor_pointer()
+                                                .px_2()
+                                                .py(px(2.0))
+                                                .rounded_sm()
+                                                .text_xs()
+                                                .font_weight(if active {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::NORMAL
+                                                })
+                                                .bg(if active {
+                                                    rgba((t_accent << 8) | 0x2E)
+                                                } else {
+                                                    rgba(0xFFFFFF08)
+                                                })
+                                                .border_1()
+                                                .border_color(if active {
+                                                    rgb(t_accent)
+                                                } else {
+                                                    rgba(0xFFFFFF18)
+                                                })
+                                                .text_color(if active {
+                                                    rgb(t_accent)
+                                                } else {
+                                                    rgb(0x94A3B8)
+                                                })
+                                                .on_mouse_down(
+                                                    MouseButton::Left,
+                                                    cx.listener(move |this, _, _, cx| {
+                                                        this.theme = theme;
+                                                        this.last_event =
+                                                            SharedString::from(format!(
+                                                                "Alert mode -> {}",
+                                                                theme.label()
+                                                            ));
+                                                        cx.notify();
+                                                    }),
+                                                )
+                                                .child(theme.label())
+                                        }),
+                                    ),
                             )
                         })
                         .when(can_nav, |row| {
@@ -599,10 +594,7 @@ impl PreviewView {
                             )
                             .when(stage >= 3, |row| {
                                 row.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(rgb(0x94A3B8))
-                                        .child(spec.code),
+                                    div().text_xs().text_color(rgb(0x94A3B8)).child(spec.code),
                                 )
                             }),
                     )
@@ -621,9 +613,7 @@ impl PreviewView {
                                     } else {
                                         rgba(0xFFFFFF10)
                                     })
-                                    .when(can_theme, |el| {
-                                        el.border_1().border_color(rgb(accent))
-                                    })
+                                    .when(can_theme, |el| el.border_1().border_color(rgb(accent)))
                                     .text_xs()
                                     .text_color(if can_theme {
                                         rgb(accent)
@@ -651,23 +641,18 @@ impl PreviewView {
                     ),
             )
             .when(stage >= 3, |card| {
-                card.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(0xCBD5E1))
-                        .child(spec.notes),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .pt_1()
-                        .text_xs()
-                        .text_color(rgb(0x64748B))
-                        .child(format!("Status: {}", spec.status))
-                        .child(spec.load),
-                )
+                card.child(div().text_xs().text_color(rgb(0xCBD5E1)).child(spec.notes))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .pt_1()
+                            .text_xs()
+                            .text_color(rgb(0x64748B))
+                            .child(format!("Status: {}", spec.status))
+                            .child(spec.load),
+                    )
             })
     }
 
@@ -687,7 +672,9 @@ impl PreviewView {
             move |bounds: Bounds<Pixels>, _, window: &mut Window, _cx| {
                 let cx_pt = bounds.origin.x + bounds.size.width * 0.5;
                 let cy_pt = bounds.origin.y + bounds.size.height * 0.5;
-                let radius = (f32::from(bounds.size.width).min(f32::from(bounds.size.height)) * 0.42).max(16.0);
+                let radius = (f32::from(bounds.size.width).min(f32::from(bounds.size.height))
+                    * 0.42)
+                    .max(16.0);
 
                 // Concentric radar rings
                 for ring_scale in [0.35_f32, 0.68, 1.0] {
@@ -780,7 +767,11 @@ impl PreviewView {
                             .cursor_pointer()
                             .p_2()
                             .rounded_md()
-                            .bg(if selected { rgb(card_bg) } else { rgba(0xFFFFFF06) })
+                            .bg(if selected {
+                                rgb(card_bg)
+                            } else {
+                                rgba(0xFFFFFF06)
+                            })
                             .border_1()
                             .border_color(if selected {
                                 rgb(accent)
@@ -813,12 +804,7 @@ impl PreviewView {
                                             .bg(rgb(if s.online { 0x34D399 } else { 0x475569 })),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(0x94A3B8))
-                                    .child(s.sector),
-                            )
+                            .child(div().text_xs().text_color(rgb(0x94A3B8)).child(s.sector))
                     })),
             )
             .child(
@@ -850,10 +836,7 @@ impl PreviewView {
                                             .child(spec.name),
                                     )
                                     .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(accent))
-                                            .child(spec.code),
+                                        div().text_xs().text_color(rgb(accent)).child(spec.code),
                                     ),
                             )
                             .child(
@@ -1140,7 +1123,8 @@ impl PreviewView {
                                     this.s4_tags.remove(i);
                                 }
                                 if this.s4_tags.is_empty() {
-                                    this.s4_tags = vec!["Helios-Cipher", "Priority-1", "Future-Stamp"];
+                                    this.s4_tags =
+                                        vec!["Helios-Cipher", "Priority-1", "Future-Stamp"];
                                 }
                                 cx.notify();
                             }),
@@ -1227,8 +1211,7 @@ impl PreviewView {
                             MouseButton::Left,
                             cx.listener(|this, _, _, cx| {
                                 this.s6_history_step = this.s6_history_step.saturating_sub(1);
-                                this.s6_reactor_pct =
-                                    this.s6_reactor_pct.saturating_sub(8).max(20);
+                                this.s6_reactor_pct = this.s6_reactor_pct.saturating_sub(8).max(20);
                                 cx.notify();
                             }),
                         )
@@ -1254,15 +1237,10 @@ impl PreviewView {
                         )
                         .child("Redo"),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(accent))
-                        .child(format!(
-                            "History #{} · Reactor {}%",
-                            self.s6_history_step, self.s6_reactor_pct
-                        )),
-                )
+                .child(div().text_xs().text_color(rgb(accent)).child(format!(
+                    "History #{} · Reactor {}%",
+                    self.s6_history_step, self.s6_reactor_pct
+                )))
                 .into_any_element(),
             _ => div()
                 .flex()
@@ -1293,15 +1271,10 @@ impl PreviewView {
                             "A11y Rings: OFF"
                         }),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(0x34D399))
-                        .child(format!(
-                            "#[gpui::test] 4 passed · renders: {}",
-                            self.s7_renders
-                        )),
-                )
+                .child(div().text_xs().text_color(rgb(0x34D399)).child(format!(
+                    "#[gpui::test] 4 passed · renders: {}",
+                    self.s7_renders
+                )))
                 .into_any_element(),
         };
 
@@ -1329,7 +1302,10 @@ impl PreviewView {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(accent))
-                            .child(format!("ACTIVE MODULE · {} ({})", self.ep_title, self.ep_id)),
+                            .child(format!(
+                                "ACTIVE MODULE · {} ({})",
+                                self.ep_title, self.ep_id
+                            )),
                     )
                     .child(
                         div()
@@ -1369,91 +1345,91 @@ impl PreviewView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(accent))
-                                .child(format!("BRIDGE LOG · {}", spec_name)),
-                        )
-                        .child(
-                            div()
-                                .id("close-quick-note")
-                                .cursor_pointer()
-                                .text_xs()
-                                .text_color(rgb(0x94A3B8))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.quick_note_open = false;
-                                        cx.notify();
-                                    }),
-                                )
-                                .child("✕"),
-                        ),
-                )
-                .child(
-                    div()
-                        .p_2()
-                        .rounded_sm()
-                        .bg(rgba(0x00000033))
-                        .text_xs()
-                        .text_color(rgb(0xE2E8F0))
-                        .child(note_text),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child(
-                            div()
-                                .id("cycle-note-preset")
-                                .cursor_pointer()
-                                .px_2()
-                                .py(px(2.0))
-                                .rounded_sm()
-                                .bg(rgba(0xFFFFFF12))
-                                .text_xs()
-                                .text_color(rgb(0xCBD5E1))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.quick_note_draft += 1;
-                                        cx.notify();
-                                    }),
-                                )
-                                .child("Next Template"),
-                        )
-                        .child(
-                            div()
-                                .id("save-quick-note")
-                                .cursor_pointer()
-                                .px_2()
-                                .py(px(2.0))
-                                .rounded_sm()
-                                .bg(rgb(accent))
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0x06100C))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.last_event = SharedString::from(format!(
-                                            "Logged bridge note for {}",
-                                            spec_name
-                                        ));
-                                        this.quick_note_open = false;
-                                        cx.notify();
-                                    }),
-                                )
-                                .child("Log Note"),
-                        ),
-                ),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(accent))
+                                    .child(format!("BRIDGE LOG · {}", spec_name)),
+                            )
+                            .child(
+                                div()
+                                    .id("close-quick-note")
+                                    .cursor_pointer()
+                                    .text_xs()
+                                    .text_color(rgb(0x94A3B8))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.quick_note_open = false;
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child("✕"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .p_2()
+                            .rounded_sm()
+                            .bg(rgba(0x00000033))
+                            .text_xs()
+                            .text_color(rgb(0xE2E8F0))
+                            .child(note_text),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .id("cycle-note-preset")
+                                    .cursor_pointer()
+                                    .px_2()
+                                    .py(px(2.0))
+                                    .rounded_sm()
+                                    .bg(rgba(0xFFFFFF12))
+                                    .text_xs()
+                                    .text_color(rgb(0xCBD5E1))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.quick_note_draft += 1;
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child("Next Template"),
+                            )
+                            .child(
+                                div()
+                                    .id("save-quick-note")
+                                    .cursor_pointer()
+                                    .px_2()
+                                    .py(px(2.0))
+                                    .rounded_sm()
+                                    .bg(rgb(accent))
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(0x06100C))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.last_event = SharedString::from(format!(
+                                                "Logged bridge note for {}",
+                                                spec_name
+                                            ));
+                                            this.quick_note_open = false;
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child("Log Note"),
+                            ),
+                    ),
             )
             .with_priority(11),
         )
