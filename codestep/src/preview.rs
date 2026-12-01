@@ -108,11 +108,11 @@ impl Default for PreviewView {
 }
 
 pub struct PreviewView {
-    season_idx: usize,
-    ep_idx: usize,
-    ep_id: String,
-    ep_title: String,
-    ep_subtitle: String,
+    chapter_idx: usize,
+    lesson_idx: usize,
+    lesson_id: String,
+    lesson_title: String,
+    lesson_subtitle: String,
     systems: Vec<Subsystem>,
     selected_idx: usize,
     theme: AlertTheme,
@@ -121,7 +121,7 @@ pub struct PreviewView {
     last_event: SharedString,
     quick_note_open: bool,
     quick_note_draft: usize,
-    // Interactive Season 2–7 module state
+    // Interactive Chapter 2–7 module state
     s2_modal_open: bool,
     s2_toast_count: usize,
     s2_accordion_open: bool,
@@ -140,11 +140,11 @@ pub struct PreviewView {
 impl PreviewView {
     pub fn new() -> Self {
         Self {
-            season_idx: 0,
-            ep_idx: 0,
-            ep_id: "s1e01".to_string(),
-            ep_title: "Cold Boot Shell".to_string(),
-            ep_subtitle: "fn main(), open_window, Render, & Subsystem Card".to_string(),
+            chapter_idx: 0,
+            lesson_idx: 0,
+            lesson_id: "s1e01".to_string(),
+            lesson_title: "Cold Boot Shell".to_string(),
+            lesson_subtitle: "fn main(), open_window, Render, & Subsystem Card".to_string(),
             systems: default_subsystems(),
             selected_idx: 0,
             theme: AlertTheme::Nominal,
@@ -169,20 +169,20 @@ impl PreviewView {
         }
     }
 
-    pub fn set_episode(
+    pub fn set_lesson(
         &mut self,
-        season_idx: usize,
-        ep_idx: usize,
-        ep_id: String,
-        ep_title: String,
-        ep_subtitle: String,
+        chapter_idx: usize,
+        lesson_idx: usize,
+        lesson_id: String,
+        lesson_title: String,
+        lesson_subtitle: String,
         cx: &mut Context<Self>,
     ) {
-        self.season_idx = season_idx;
-        self.ep_idx = ep_idx;
-        self.ep_id = ep_id;
-        self.ep_title = ep_title;
-        self.ep_subtitle = ep_subtitle;
+        self.chapter_idx = chapter_idx;
+        self.lesson_idx = lesson_idx;
+        self.lesson_id = lesson_id;
+        self.lesson_title = lesson_title;
+        self.lesson_subtitle = lesson_subtitle;
         let stage = self.stage();
         if stage < 2 {
             self.theme = AlertTheme::Nominal;
@@ -191,28 +191,28 @@ impl PreviewView {
             self.quick_note_open = false;
         }
         self.last_event = SharedString::from(format!(
-            "Loaded S{:02}E{:02} · {}",
-            self.season_idx + 1,
-            self.ep_idx + 1,
-            self.ep_title
+            "Loaded C{:02}L{:02} · {}",
+            self.chapter_idx + 1,
+            self.lesson_idx + 1,
+            self.lesson_title
         ));
         cx.notify();
     }
 
     fn stage(&self) -> usize {
-        if self.season_idx == 0 {
-            self.ep_idx.min(6)
+        if self.chapter_idx == 0 {
+            self.lesson_idx.min(6)
         } else {
             7
         }
     }
 
-    fn episode_badge(&self) -> String {
+    fn lesson_badge(&self) -> String {
         format!(
-            "S{:02} E{:02} · {}",
-            self.season_idx + 1,
-            self.ep_idx + 1,
-            self.ep_title
+            "C{:02} L{:02} · {}",
+            self.chapter_idx + 1,
+            self.lesson_idx + 1,
+            self.lesson_title
         )
     }
 
@@ -298,7 +298,7 @@ impl PreviewView {
                                     .bg(rgba(0xFFFFFF10))
                                     .text_xs()
                                     .text_color(rgb(accent))
-                                    .child(self.episode_badge()),
+                                    .child(self.lesson_badge()),
                             ),
                     )
                     .child(
@@ -909,9 +909,9 @@ impl PreviewView {
             )
     }
 
-    fn render_season_module(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_chapter_module(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let accent = self.theme.accent();
-        let controls: gpui::AnyElement = match self.season_idx {
+        let controls: gpui::AnyElement = match self.chapter_idx {
             1 => div()
                 .flex()
                 .flex_row()
@@ -1304,14 +1304,14 @@ impl PreviewView {
                             .text_color(rgb(accent))
                             .child(format!(
                                 "ACTIVE MODULE · {} ({})",
-                                self.ep_title, self.ep_id
+                                self.lesson_title, self.lesson_id
                             )),
                     )
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(0xCBD5E1))
-                            .child(self.ep_subtitle.clone()),
+                            .child(self.lesson_subtitle.clone()),
                     ),
             )
             .child(controls)
@@ -1479,7 +1479,7 @@ impl Render for PreviewView {
                 )
             })
             .when(stage >= 2, |el| el.child(self.render_header(cx)))
-            .when(stage >= 7, |el| el.child(self.render_season_module(cx)))
+            .when(stage >= 7, |el| el.child(self.render_chapter_module(cx)))
             .child(
                 div()
                     .id("preview-body-scroll")

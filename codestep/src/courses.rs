@@ -1,5 +1,5 @@
 use crate::curriculum::{
-    CourseBundle, EpisodeData, RunnerConfig, RunnerKind, SeasonData, TokenDoc, parse_hex_color,
+    ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, TokenDoc, parse_hex_color,
 };
 use crate::glossary::palette;
 use crate::storage::courses_dir;
@@ -25,7 +25,7 @@ pub fn bundled_courses() -> Vec<CourseBundle> {
     let mut out = Vec::new();
     for raw in [BUNDLED_GPUI_JSON, BUNDLED_RUST_BOOK_JSON] {
         if let Ok(file) = serde_json::from_str::<BundledCourseFile>(raw)
-            && !file.bundle.seasons.is_empty()
+            && !file.bundle.chapters.is_empty()
         {
             out.push(file.bundle);
         }
@@ -45,20 +45,20 @@ pub struct CourseSummary {
     pub accent_color: u32,
     pub version: u32,
     pub runner_kind: RunnerKind,
-    pub season_count: usize,
-    pub episode_count: usize,
+    pub chapter_count: usize,
+    pub lesson_count: usize,
 }
 
 #[derive(Deserialize)]
-struct CatalogEpisodeRef {
+struct CatalogLessonRef {
     #[allow(dead_code)]
     id: String,
 }
 
 #[derive(Deserialize)]
-struct CatalogSeasonRef {
-    #[serde(default)]
-    episodes: Vec<CatalogEpisodeRef>,
+struct CatalogChapterRef {
+    #[serde(default, alias = "episodes")]
+    lessons: Vec<CatalogLessonRef>,
 }
 
 #[derive(Deserialize)]
@@ -79,12 +79,12 @@ struct CatalogCourseRow {
     version: u32,
     #[serde(default)]
     runner_kind: RunnerKind,
-    #[serde(default)]
-    seasons: Vec<CatalogSeasonRef>,
+    #[serde(default, alias = "seasons")]
+    chapters: Vec<CatalogChapterRef>,
 }
 
 #[derive(Deserialize)]
-struct RemoteEpisodeRow {
+struct RemoteLessonRow {
     #[serde(default)]
     sort_order: i32,
     slug: String,
@@ -103,13 +103,13 @@ struct RemoteEpisodeRow {
 }
 
 #[derive(Deserialize)]
-struct RemoteSeasonRow {
+struct RemoteChapterRow {
     #[serde(default)]
     sort_order: i32,
     number: String,
     title: String,
-    #[serde(default)]
-    episodes: Vec<RemoteEpisodeRow>,
+    #[serde(default, alias = "episodes")]
+    lessons: Vec<RemoteLessonRow>,
 }
 
 #[derive(Deserialize)]
@@ -134,8 +134,8 @@ struct RemoteCourseRow {
     runner_config: RunnerConfig,
     #[serde(default)]
     glossary: HashMap<String, TokenDoc>,
-    #[serde(default)]
-    seasons: Vec<RemoteSeasonRow>,
+    #[serde(default, alias = "seasons")]
+    chapters: Vec<RemoteChapterRow>,
 }
 
 fn default_lang() -> String {
@@ -209,8 +209,8 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
     Ok(rows
         .into_iter()
         .map(|row| {
-            let season_count = row.seasons.len();
-            let episode_count = row.seasons.iter().map(|s| s.episodes.len()).sum();
+            let chapter_count = row.chapters.len();
+            let lesson_count = row.chapters.iter().map(|c| c.lessons.len()).sum();
             CourseSummary {
                 slug: row.slug,
                 title: row.title,
@@ -221,8 +221,8 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
                 accent_color: parse_hex_color(&row.accent_color, palette::ACCENT_CYAN),
                 version: row.version,
                 runner_kind: row.runner_kind,
-                season_count,
-                episode_count,
+                chapter_count,
+                lesson_count,
             }
         })
         .collect())
@@ -272,8 +272,8 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
     };
 
     let bundle = convert_remote_course(row);
-    if bundle.seasons.is_empty() || bundle.total_episodes() == 0 {
-        return Err(format!("Course '{slug}' has no episodes yet."));
+    if bundle.chapters.is_empty() || bundle.total_lessons() == 0 {
+        return Err(format!("Course '{slug}' has no lessons yet."));
     }
     Ok(bundle)
 }
@@ -285,27 +285,27 @@ pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
 }
 
 fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
-    row.seasons.sort_by_key(|s| s.sort_order);
-    let seasons = row
-        .seasons
+    row.chapters.sort_by_key(|c| c.sort_order);
+    let chapters = row
+        .chapters
         .into_iter()
-        .map(|mut s| {
-            s.episodes.sort_by_key(|e| e.sort_order);
-            SeasonData {
-                number: s.number,
-                title: s.title,
-                episodes: s
-                    .episodes
+        .map(|mut c| {
+            c.lessons.sort_by_key(|l| l.sort_order);
+            ChapterData {
+                number: c.number,
+                title: c.title,
+                lessons: c
+                    .lessons
                     .into_iter()
-                    .map(|e| EpisodeData {
-                        id: e.slug,
-                        number: e.number,
-                        title: e.title,
-                        subtitle: e.subtitle,
-                        active_file: e.active_file,
-                        project_files: e.project_files,
-                        lore: e.lore,
-                        source: e.source,
+                    .map(|l| LessonData {
+                        id: l.slug,
+                        number: l.number,
+                        title: l.title,
+                        subtitle: l.subtitle,
+                        active_file: l.active_file,
+                        project_files: l.project_files,
+                        lore: l.lore,
+                        source: l.source,
                     })
                     .collect(),
             }
@@ -324,7 +324,7 @@ fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
         runner_kind: row.runner_kind,
         runner_config: row.runner_config,
         glossary: row.glossary,
-        seasons,
+        chapters,
     }
 }
 
@@ -397,7 +397,7 @@ pub fn list_installed_courses() -> Vec<CourseBundle> {
                 .ok()
                 .and_then(|raw| serde_json::from_str::<CourseBundle>(&raw).ok())
             {
-                Some(bundle) if !bundle.seasons.is_empty() => {
+                Some(bundle) if !bundle.chapters.is_empty() => {
                     let should_replace = by_slug
                         .get(&bundle.slug)
                         .is_none_or(|existing| bundle.version > existing.version);
@@ -436,7 +436,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bundled_courses_load_offline_with_episodes() {
+    fn bundled_courses_load_offline_with_lessons() {
         let courses = bundled_courses();
         assert!(
             courses.len() >= 2,
@@ -447,13 +447,13 @@ mod tests {
         assert!(slugs.contains(&"gpui-helio-os"));
         assert!(slugs.contains(&"rust-the-book"));
         for c in &courses {
-            assert!(!c.seasons.is_empty());
-            assert!(c.total_episodes() > 0);
+            assert!(!c.chapters.is_empty());
+            assert!(c.total_lessons() > 0);
         }
     }
 
     #[test]
-    fn remote_course_row_sorts_seasons_and_episodes() {
+    fn remote_course_row_sorts_chapters_and_lessons() {
         let json = r##"{
             "slug": "rust-cli",
             "title": "Rust CLI",
@@ -508,9 +508,9 @@ mod tests {
         let row: RemoteCourseRow = serde_json::from_str(json).unwrap();
         let bundle = convert_remote_course(row);
         assert_eq!(bundle.accent_color, 0x34d399);
-        assert_eq!(bundle.seasons[0].number, "01");
-        assert_eq!(bundle.seasons[1].number, "02");
-        assert_eq!(bundle.seasons[1].episodes[0].id, "s2e01");
-        assert_eq!(bundle.seasons[1].episodes[1].id, "s2e02");
+        assert_eq!(bundle.chapters[0].number, "01");
+        assert_eq!(bundle.chapters[1].number, "02");
+        assert_eq!(bundle.chapters[1].lessons[0].id, "s2e01");
+        assert_eq!(bundle.chapters[1].lessons[1].id, "s2e02");
     }
 }

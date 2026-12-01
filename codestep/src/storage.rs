@@ -30,10 +30,12 @@ impl std::error::Error for StorageError {}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CourseProgress {
-    pub selected_season: usize,
-    pub selected_episode: usize,
-    #[serde(default)]
-    pub typed_by_ep: HashMap<String, String>,
+    #[serde(default, alias = "selected_season")]
+    pub selected_chapter: usize,
+    #[serde(default, alias = "selected_episode")]
+    pub selected_lesson: usize,
+    #[serde(default, alias = "typed_by_ep")]
+    pub typed_by_lesson: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -130,9 +132,9 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             courses.insert(
                 DEFAULT_GPUI_COURSE_SLUG.to_string(),
                 CourseProgress {
-                    selected_season: legacy.selected_season,
-                    selected_episode: legacy.selected_episode,
-                    typed_by_ep: legacy.typed_by_ep,
+                    selected_chapter: legacy.selected_season,
+                    selected_lesson: legacy.selected_episode,
+                    typed_by_lesson: legacy.typed_by_ep,
                 },
             );
         }
@@ -269,11 +271,35 @@ mod tests {
         assert_eq!(parsed.code_font_px, 16.0);
         assert_eq!(parsed.muted_docs, vec!["div"]);
         let gpui = parsed.courses.get(DEFAULT_GPUI_COURSE_SLUG).unwrap();
-        assert_eq!(gpui.selected_season, 1);
-        assert_eq!(gpui.selected_episode, 2);
+        assert_eq!(gpui.selected_chapter, 1);
+        assert_eq!(gpui.selected_lesson, 2);
         assert_eq!(
-            gpui.typed_by_ep.get("s1e01").map(String::as_str),
+            gpui.typed_by_lesson.get("s1e01").map(String::as_str),
             Some("fn main() {}")
+        );
+    }
+
+    #[test]
+    fn deserializes_legacy_multi_course_progress_aliases() {
+        let old_multi_json = r#"{
+            "last_course": "gpui-helio-os",
+            "code_font_px": 15.0,
+            "muted_docs": [],
+            "courses": {
+                "gpui-helio-os": {
+                    "selected_season": 2,
+                    "selected_episode": 4,
+                    "typed_by_ep": { "s3e05": "let x = 42;" }
+                }
+            }
+        }"#;
+        let parsed = parse_progress_json(old_multi_json);
+        let cp = parsed.courses.get("gpui-helio-os").unwrap();
+        assert_eq!(cp.selected_chapter, 2);
+        assert_eq!(cp.selected_lesson, 4);
+        assert_eq!(
+            cp.typed_by_lesson.get("s3e05").map(String::as_str),
+            Some("let x = 42;")
         );
     }
 
@@ -283,9 +309,12 @@ mod tests {
         courses.insert(
             "rust-cli".to_string(),
             CourseProgress {
-                selected_season: 0,
-                selected_episode: 3,
-                typed_by_ep: HashMap::from([("e1".to_string(), "println!(\"hi\");".to_string())]),
+                selected_chapter: 0,
+                selected_lesson: 3,
+                typed_by_lesson: HashMap::from([(
+                    "e1".to_string(),
+                    "println!(\"hi\");".to_string(),
+                )]),
             },
         );
         let saved = SavedProgress {
@@ -297,7 +326,7 @@ mod tests {
         let raw = serde_json::to_string(&saved).unwrap();
         let round_trip = parse_progress_json(&raw);
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
-        assert_eq!(round_trip.courses["rust-cli"].selected_episode, 3);
+        assert_eq!(round_trip.courses["rust-cli"].selected_lesson, 3);
     }
 
     #[test]

@@ -1,10 +1,11 @@
-//! Token glossary, color palette, and episode source parser for Ghost-Type GPUI.
+//! Token glossary, color palette, and lesson source parser for Ghost-Type GPUI.
 //!
-//! `curriculum.rs` stores each episode as a clean, `rustfmt`-formatted Rust
-//! source string (`source: &'static str`) with `/// @static` line annotations.
-//! [`parse_episode_source`] converts that source into [`LineSpec`]s with
-//! automatic syntax highlighting, [`TokenDoc`] tooltips, and `auto_skip`
-//! masks for string literals and hex colors.
+//! `curriculum.rs` stores each lesson as a clean, `rustfmt`-formatted Rust
+//! source string (`source: String`) with `/// @static` line annotations
+//! and optional `/*@skip*/.../*@endskip*/` inline skip markers.
+//! [`parse_lesson_source_with_glossary`] converts that source into [`LineSpec`]s with
+//! automatic syntax highlighting, [`TokenDoc`] tooltips, and manually assigned
+//! `auto_skip` regions.
 
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -58,28 +59,32 @@ pub struct TokenSpan {
     pub auto_skip: bool,
 }
 
-/// A parsed line of an episode, either static (pre-filled) or typed by the learner.
+/// A parsed line of a lesson, either static (pre-filled) or typed by the learner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineSpec {
     pub spans: Vec<TokenSpan>,
     pub is_static: bool,
 }
 
-/// Auto-skipped documentation for string literals (`"..."`).
+/// Opening inline marker for manually skippable regions in lesson source.
+pub const SKIP_OPEN: &str = "/*@skip*/";
+
+/// Closing inline marker for manually skippable regions in lesson source.
+pub const SKIP_CLOSE: &str = "/*@endskip*/";
+
+/// Documentation for string literals (`"..."`).
 pub const DOC_STR_LITERAL: TokenDoc = TokenDoc {
     badge: Cow::Borrowed("STRING"),
     title: Cow::Borrowed("String Literal"),
-    summary: Cow::Borrowed("Display text literal—auto-skipped so you can focus on code structure."),
+    summary: Cow::Borrowed("A UTF-8 string slice literal (\"...\")."),
     accent: palette::ACCENT_EMERALD,
 };
 
-/// Auto-skipped documentation for 24-bit/32-bit hex color literals (`0x...`).
+/// Documentation for 24-bit/32-bit hex color literals (`0x...`).
 pub const DOC_HEX_SKIP: TokenDoc = TokenDoc {
     badge: Cow::Borrowed("COLOR"),
     title: Cow::Borrowed("Hex Color Literal"),
-    summary: Cow::Borrowed(
-        "A hex color literal (RRGGBB or RRGGBBAA)—auto-skipped so you stay in flow.",
-    ),
+    summary: Cow::Borrowed("A hex color literal (RRGGBB or RRGGBBAA)."),
     accent: palette::ACCENT_AMBER,
 };
 
@@ -1098,7 +1103,7 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
         ),
 
         // -------------------------------------------------------------------
-        // Seasons 2–7 Advanced GPUI APIs
+        // Chapters 2–7 Advanced GPUI APIs
         // -------------------------------------------------------------------
         "anchored" => doc(
             "OVERLAY",
@@ -1330,7 +1335,7 @@ pub fn lookup_doc(token: &str) -> Option<(u32, TokenDoc)> {
         ),
 
         // -------------------------------------------------------------------
-        // WildAtlas Domain Types (shared across Seasons 1–4)
+        // WildAtlas Domain Types (shared across Chapters 1–4)
         // -------------------------------------------------------------------
         "Specimen" => doc(
             "STRUCT",
@@ -1388,21 +1393,154 @@ pub fn lookup_doc_with_extra(
 
 /// Parses an annotated source string into [`LineSpec`]s using built-in docs.
 #[cfg(test)]
-pub fn parse_episode_source(source: &str) -> Vec<LineSpec> {
+pub fn parse_lesson_source(source: &str) -> Vec<LineSpec> {
     let empty = HashMap::new();
-    parse_episode_source_with_glossary(source, &empty)
+    parse_lesson_source_with_glossary(source, &empty)
+}
+
+/// Strips `/// @static` line prefixes and `/*@skip*/` / `/*@endskip*/` inline markers
+/// to produce the clean, compilable Rust source that the learner sees and runs.
+pub fn strip_source_annotations(source: &str) -> String {
+    let mut in_skip = false;
+    source
+        .lines()
+        .map(|raw_line| {
+            let trimmed = raw_line.trim_start();
+            let (is_static, code) = if let Some(rest) = trimmed.strip_prefix("/// @static") {
+                let stripped = rest.strip_prefix(' ').unwrap_or(rest);
+                (true, stripped)
+            } else {
+                (false, raw_line)
+            };
+            let (clean, _) = strip_skip_markers(code, &mut in_skip);
+            if is_static && clean.trim().is_empty() {
+                String::new()
+            } else {
+                clean
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Parses an annotated source string into [`LineSpec`]s, merging course-specific glossary docs
 /// over the built-in Rust/GPUI glossary.
-pub fn parse_episode_source_with_glossary(
+pub fn parse_lesson_source_with_glossary(
     source: &str,
     extra: &HashMap<String, TokenDoc>,
 ) -> Vec<LineSpec> {
-    source.lines().map(|l| parse_line(l, extra)).collect()
+    let mut in_skip = false;
+    source
+        .lines()
+        .map(|l| parse_line(l, extra, &mut in_skip))
+        .collect()
 }
 
-fn parse_line(raw_line: &str, extra: &HashMap<String, TokenDoc>) -> LineSpec {
+fn strip_skip_markers(line: &str, in_skip: &mut bool) -> (String, Vec<std::ops::Range<usize>>) {
+    let mut clean = String::with_capacity(line.len());
+    let mut ranges = Vec::new();
+    let mut current_start: Option<usize> = if *in_skip { Some(0) } else { None };
+    let mut i = 0;
+
+    while i < line.len() {
+        let rest = &line[i..];
+        if rest.starts_with(SKIP_OPEN) {
+            if !*in_skip {
+                *in_skip = true;
+                current_start = Some(clean.len());
+            }
+            i += SKIP_OPEN.len();
+        } else if rest.starts_with(SKIP_CLOSE) {
+            if *in_skip {
+                if let Some(start) = current_start.take()
+                    && clean.len() > start
+                {
+                    ranges.push(start..clean.len());
+                }
+                *in_skip = false;
+            }
+            i += SKIP_CLOSE.len();
+        } else if let Some(ch) = rest.chars().next() {
+            clean.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    if *in_skip
+        && let Some(start) = current_start
+        && clean.len() > start
+    {
+        ranges.push(start..clean.len());
+    }
+
+    (clean, ranges)
+}
+
+fn apply_skip_ranges(
+    spans: Vec<TokenSpan>,
+    skip_ranges: &[std::ops::Range<usize>],
+) -> Vec<TokenSpan> {
+    if skip_ranges.is_empty() {
+        return spans;
+    }
+
+    let mut out = Vec::with_capacity(spans.len());
+    let mut offset = 0usize;
+
+    for span in spans {
+        let span_start = offset;
+        let span_end = offset + span.text.len();
+        offset = span_end;
+
+        let mut cuts = Vec::new();
+        for r in skip_ranges {
+            if r.start > span_start
+                && r.start < span_end
+                && span.text.is_char_boundary(r.start - span_start)
+            {
+                cuts.push(r.start);
+            }
+            if r.end > span_start
+                && r.end < span_end
+                && span.text.is_char_boundary(r.end - span_start)
+            {
+                cuts.push(r.end);
+            }
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+
+        if cuts.is_empty() {
+            let skipped = skip_ranges
+                .iter()
+                .any(|r| r.start <= span_start && span_start < r.end);
+            out.push(TokenSpan {
+                auto_skip: skipped,
+                ..span
+            });
+        } else {
+            let mut prev = span_start;
+            for cut in cuts.into_iter().chain(std::iter::once(span_end)) {
+                if cut > prev {
+                    let skipped = skip_ranges.iter().any(|r| r.start <= prev && prev < r.end);
+                    out.push(TokenSpan {
+                        text: span.text[(prev - span_start)..(cut - span_start)].to_string(),
+                        accent: span.accent,
+                        doc: span.doc.clone(),
+                        auto_skip: skipped,
+                    });
+                    prev = cut;
+                }
+            }
+        }
+    }
+
+    out
+}
+
+fn parse_line(raw_line: &str, extra: &HashMap<String, TokenDoc>, in_skip: &mut bool) -> LineSpec {
     let trimmed = raw_line.trim_start();
     let (is_static, code) = if let Some(rest) = trimmed.strip_prefix("/// @static") {
         let stripped = rest.strip_prefix(' ').unwrap_or(rest);
@@ -1411,17 +1549,23 @@ fn parse_line(raw_line: &str, extra: &HashMap<String, TokenDoc>) -> LineSpec {
         (false, raw_line)
     };
 
-    if is_static && code.trim().is_empty() {
+    let (clean_code, skip_ranges) = strip_skip_markers(code, in_skip);
+
+    if is_static && clean_code.trim().is_empty() {
         return LineSpec {
             spans: Vec::new(),
             is_static: true,
         };
     }
 
-    LineSpec {
-        spans: tokenize_rust_line(code, extra),
-        is_static,
-    }
+    let spans = tokenize_rust_line(&clean_code, extra);
+    let spans = if is_static {
+        spans
+    } else {
+        apply_skip_ranges(spans, &skip_ranges)
+    };
+
+    LineSpec { spans, is_static }
 }
 
 fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<TokenSpan> {
@@ -1471,7 +1615,7 @@ fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<Toke
             }
         }
 
-        // 3. String literals `"..."` -> auto_skip: true
+        // 3. String literals `"..."` -> highlighted, not auto-skipped unless manually marked
         if bytes[i] == b'"' {
             let start = i;
             i += 1;
@@ -1490,7 +1634,7 @@ fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<Toke
                 text: line[start..i].to_string(),
                 accent: Some(DOC_STR_LITERAL.accent),
                 doc: Some(DOC_STR_LITERAL),
-                auto_skip: true,
+                auto_skip: false,
             });
             continue;
         }
@@ -1520,7 +1664,7 @@ fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<Toke
             continue;
         }
 
-        // 5. Hex literals `0x...` / `0X...` -> auto_skip: true
+        // 5. Hex literals `0x...` / `0X...` -> highlighted, not auto-skipped unless manually marked
         if bytes[i] == b'0'
             && i + 1 < len
             && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X')
@@ -1536,7 +1680,7 @@ fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<Toke
                 text: line[start..i].to_string(),
                 accent: Some(DOC_HEX_SKIP.accent),
                 doc: Some(DOC_HEX_SKIP),
-                auto_skip: true,
+                auto_skip: false,
             });
             continue;
         }
@@ -1676,7 +1820,7 @@ mod tests {
     #[test]
     fn parses_static_lines_and_spacers() {
         let src = "/// @static use gpui::{div, prelude::*, rgb};\n/// @static\nstruct WildAtlas;";
-        let parsed = parse_episode_source(src);
+        let parsed = parse_lesson_source(src);
         assert_eq!(parsed.len(), 3);
 
         assert!(parsed[0].is_static);
@@ -1707,7 +1851,7 @@ mod tests {
     #[test]
     fn tokenizes_builder_chain_strings_and_hex() {
         let src = r#"    div().flex().bg(rgb(0x0b0e14)).child("WildAtlas")"#;
-        let parsed = parse_episode_source(src);
+        let parsed = parse_lesson_source(src);
         assert_eq!(reconstruct(&parsed)[0], src);
 
         let spans = &parsed[0].spans;
@@ -1716,19 +1860,77 @@ mod tests {
         assert!(spans.iter().any(|s| s.text == ".flex" && s.doc.is_some()));
         assert!(spans.iter().any(|s| s.text == ".bg" && s.doc.is_some()));
         assert!(spans.iter().any(|s| s.text == "rgb" && s.doc.is_some()));
-        assert!(spans.iter().any(|s| s.text == "0x0b0e14" && s.auto_skip));
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "0x0b0e14" && !s.auto_skip && s.doc.is_some())
+        );
         assert!(spans.iter().any(|s| s.text == ".child" && s.doc.is_some()));
         assert!(
             spans
                 .iter()
-                .any(|s| s.text == "\"WildAtlas\"" && s.auto_skip)
+                .any(|s| s.text == "\"WildAtlas\"" && !s.auto_skip && s.doc.is_some())
         );
+    }
+
+    #[test]
+    fn manual_skip_markers_work_for_any_span_and_multiline() {
+        let src = concat!(
+            "    div().bg(/*@skip*/rgb(0x0b0e14)/*@endskip*/).child(\"/*@skip*/HELIO/*@endskip*/-OS\")\n",
+            "    /*@skip*/let a = 1;\n",
+            "    let b = 2;/*@endskip*/"
+        );
+        let parsed = parse_lesson_source(src);
+        assert_eq!(
+            reconstruct(&parsed),
+            vec![
+                r#"    div().bg(rgb(0x0b0e14)).child("HELIO-OS")"#,
+                "    let a = 1;",
+                "    let b = 2;",
+            ]
+        );
+        assert_eq!(
+            strip_source_annotations(src),
+            reconstruct(&parsed).join("\n")
+        );
+
+        let line0 = &parsed[0].spans;
+        assert!(line0.iter().any(|s| s.text == "div" && !s.auto_skip));
+        assert!(
+            line0
+                .iter()
+                .any(|s| s.text == "rgb" && s.auto_skip && s.doc.is_some())
+        );
+        assert!(
+            line0
+                .iter()
+                .any(|s| s.text == "0x0b0e14" && s.auto_skip && s.doc.is_some())
+        );
+        assert!(
+            line0
+                .iter()
+                .any(|s| s.text == "HELIO" && s.auto_skip && s.doc == Some(DOC_STR_LITERAL))
+        );
+        assert!(
+            line0
+                .iter()
+                .any(|s| s.text == "-OS\"" && !s.auto_skip && s.doc == Some(DOC_STR_LITERAL))
+        );
+
+        // Multiline skip covers `let a = 1;` and `    let b = 2;`
+        assert!(
+            parsed[1]
+                .spans
+                .iter()
+                .any(|s| s.text == "let" && s.auto_skip)
+        );
+        assert!(parsed[2].spans.iter().all(|s| s.auto_skip));
     }
 
     #[test]
     fn tokenizes_attributes_macros_and_cx_methods() {
         let src = "#[derive(IntoElement)]\nactions!(atlas, [NextSpecimen]);\ncx.listener(|this, _, _, cx| cx.notify())";
-        let parsed = parse_episode_source(src);
+        let parsed = parse_lesson_source(src);
         assert_eq!(
             reconstruct(&parsed),
             vec![
@@ -1749,7 +1951,7 @@ mod tests {
     }
 
     #[test]
-    fn covers_all_seasons_1_to_7_glossary_tokens() {
+    fn covers_all_chapters_1_to_7_glossary_tokens() {
         let required = [
             "anchored",
             "on_aux_click",
@@ -1823,33 +2025,22 @@ mod tests {
     }
 
     #[test]
-    fn all_episodes_round_trip_cleanly() {
+    fn all_lessons_round_trip_cleanly() {
         for course in crate::courses::bundled_courses() {
-            for season in &course.seasons {
-                for ep in &season.episodes {
-                    let parsed = parse_episode_source_with_glossary(&ep.source, &course.glossary);
-                    assert!(!parsed.is_empty(), "empty parsed source for {}", ep.id);
-                    let expected: Vec<String> = ep
-                        .source
+            for chapter in &course.chapters {
+                for lesson in &chapter.lessons {
+                    let parsed =
+                        parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
+                    assert!(!parsed.is_empty(), "empty parsed source for {}", lesson.id);
+                    let expected: Vec<String> = strip_source_annotations(&lesson.source)
                         .lines()
-                        .map(|l| {
-                            let t = l.trim_start();
-                            if let Some(rest) = t.strip_prefix("/// @static") {
-                                if rest.trim().is_empty() {
-                                    String::new()
-                                } else {
-                                    rest.strip_prefix(' ').unwrap_or(rest).to_string()
-                                }
-                            } else {
-                                l.to_string()
-                            }
-                        })
+                        .map(String::from)
                         .collect();
                     assert_eq!(
                         reconstruct(&parsed),
                         expected,
                         "round-trip mismatch in {} ({})",
-                        ep.id,
+                        lesson.id,
                         course.slug
                     );
                 }

@@ -30,7 +30,7 @@ pub struct RunnerConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct EpisodeData {
+pub struct LessonData {
     pub id: String,
     pub number: String,
     pub title: String,
@@ -41,10 +41,11 @@ pub struct EpisodeData {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct SeasonData {
+pub struct ChapterData {
     pub number: String,
     pub title: String,
-    pub episodes: Vec<EpisodeData>,
+    #[serde(alias = "episodes")]
+    pub lessons: Vec<LessonData>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -55,12 +56,13 @@ pub struct CourseBundle {
     pub runner_kind: RunnerKind,
     #[serde(default)]
     pub runner_config: RunnerConfig,
-    pub seasons: Vec<SeasonData>,
+    #[serde(alias = "seasons")]
+    pub chapters: Vec<ChapterData>,
 }
 
 impl CourseBundle {
-    pub fn total_episodes(&self) -> usize {
-        self.seasons.iter().map(|s| s.episodes.len()).sum()
+    pub fn total_lessons(&self) -> usize {
+        self.chapters.iter().map(|c| c.lessons.len()).sum()
     }
 }
 
@@ -115,7 +117,7 @@ pub fn strip_static_prefix(source: &str) -> String {
         .lines()
         .map(|raw| {
             let trimmed = raw.trim_start();
-            if let Some(rest) = trimmed.strip_prefix("/// @static") {
+            let line = if let Some(rest) = trimmed.strip_prefix("/// @static") {
                 if rest.trim().is_empty() {
                     String::new()
                 } else {
@@ -123,7 +125,8 @@ pub fn strip_static_prefix(source: &str) -> String {
                 }
             } else {
                 raw.to_string()
-            }
+            };
+            line.replace("/*@skip*/", "").replace("/*@endskip*/", "")
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -146,9 +149,9 @@ pub fn validate_bundle_all(bundle: &CourseBundle) -> Vec<String> {
             bundle.slug
         ));
     }
-    if bundle.seasons.is_empty() || bundle.total_episodes() == 0 {
+    if bundle.chapters.is_empty() || bundle.total_lessons() == 0 {
         errors.push(format!(
-            "Course '{}' must contain at least one season and episode.",
+            "Course '{}' must contain at least one chapter and lesson.",
             bundle.slug
         ));
     }
@@ -161,71 +164,75 @@ pub fn validate_bundle_all(bundle: &CourseBundle) -> Vec<String> {
         }
     }
 
-    let mut seen_season_numbers = HashSet::new();
-    // Enforce course-wide unique episode IDs because progress.json keys typed_by_ep by ep.id.
-    let mut seen_episode_ids = HashSet::new();
+    let mut seen_chapter_numbers = HashSet::new();
+    // Enforce course-wide unique lesson IDs because progress.json keys typed_by_lesson by lesson.id.
+    let mut seen_lesson_ids = HashSet::new();
 
-    for (s_idx, season) in bundle.seasons.iter().enumerate() {
-        if season.number.trim().is_empty() {
+    for (c_idx, chapter) in bundle.chapters.iter().enumerate() {
+        if chapter.number.trim().is_empty() {
             errors.push(format!(
-                "Course '{}': season {} has an empty number.",
+                "Course '{}': chapter {} has an empty number.",
                 bundle.slug,
-                s_idx + 1
+                c_idx + 1
             ));
         }
-        if season.title.trim().is_empty() {
+        if chapter.title.trim().is_empty() {
             errors.push(format!(
-                "Course '{}' S{}: season has an empty title.",
-                bundle.slug, season.number
+                "Course '{}' C{}: chapter has an empty title.",
+                bundle.slug, chapter.number
             ));
         }
-        if !season.number.trim().is_empty() && !seen_season_numbers.insert(season.number.as_str()) {
+        if !chapter.number.trim().is_empty()
+            && !seen_chapter_numbers.insert(chapter.number.as_str())
+        {
             errors.push(format!(
-                "Course '{}': duplicate season number '{}'.",
-                bundle.slug, season.number
+                "Course '{}': duplicate chapter number '{}'.",
+                bundle.slug, chapter.number
             ));
         }
-        if season.episodes.is_empty() {
+        if chapter.lessons.is_empty() {
             errors.push(format!(
-                "Course '{}' S{}: season must contain at least one episode.",
-                bundle.slug, season.number
+                "Course '{}' C{}: chapter must contain at least one lesson.",
+                bundle.slug, chapter.number
             ));
         }
-        for (e_idx, ep) in season.episodes.iter().enumerate() {
-            if ep.id.trim().is_empty() {
+        for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
+            if lesson.id.trim().is_empty() {
                 errors.push(format!(
-                    "Course '{}' S{}: episode {} has an empty id.",
+                    "Course '{}' C{}: lesson {} has an empty id.",
                     bundle.slug,
-                    season.number,
-                    e_idx + 1
+                    chapter.number,
+                    l_idx + 1
                 ));
-            } else if !seen_episode_ids.insert(ep.id.as_str()) {
+            } else if !seen_lesson_ids.insert(lesson.id.as_str()) {
                 errors.push(format!(
-                    "Course '{}': duplicate episode id '{}' (must be unique across the entire course).",
-                    bundle.slug, ep.id
-                ));
-            }
-            if ep.title.trim().is_empty() {
-                errors.push(format!(
-                    "Course '{}' S{}E{} ({}): empty episode title.",
-                    bundle.slug, season.number, ep.number, ep.id
+                    "Course '{}': duplicate lesson id '{}' (must be unique across the entire course).",
+                    bundle.slug, lesson.id
                 ));
             }
-            if ep.active_file.trim().is_empty() {
+            if lesson.title.trim().is_empty() {
                 errors.push(format!(
-                    "Course '{}' S{}E{} ({}): empty active_file.",
-                    bundle.slug, season.number, ep.number, ep.id
-                ));
-            } else if !ep.project_files.is_empty() && !ep.project_files.contains(&ep.active_file) {
-                errors.push(format!(
-                    "Course '{}' S{}E{} ({}): active_file '{}' is missing from project_files.",
-                    bundle.slug, season.number, ep.number, ep.id, ep.active_file
+                    "Course '{}' C{}L{} ({}): empty lesson title.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
             }
-            if ep.source.trim().is_empty() {
+            if lesson.active_file.trim().is_empty() {
                 errors.push(format!(
-                    "Course '{}' S{}E{} ({}): empty episode source.",
-                    bundle.slug, season.number, ep.number, ep.id
+                    "Course '{}' C{}L{} ({}): empty active_file.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id
+                ));
+            } else if !lesson.project_files.is_empty()
+                && !lesson.project_files.contains(&lesson.active_file)
+            {
+                errors.push(format!(
+                    "Course '{}' C{}L{} ({}): active_file '{}' is missing from project_files.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id, lesson.active_file
+                ));
+            }
+            if lesson.source.trim().is_empty() {
+                errors.push(format!(
+                    "Course '{}' C{}L{} ({}): empty lesson source.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
             }
         }
@@ -259,7 +266,7 @@ pub fn validate_bundle_json(json: &str) -> Result<Vec<String>, String> {
     Ok(validate_bundle_all(&bundle))
 }
 
-pub fn check_cli_episodes(bundle: &CourseBundle) -> Result<usize, String> {
+pub fn check_cli_lessons(bundle: &CourseBundle) -> Result<usize, String> {
     validate_bundle(bundle)?;
     if bundle.runner_kind != RunnerKind::RustCli {
         return Ok(0);
@@ -299,10 +306,10 @@ pub fn check_cli_episodes(bundle: &CourseBundle) -> Result<usize, String> {
 
     let mut checked = 0usize;
     let target_dir = tmp_dir.join("target");
-    for season in &bundle.seasons {
-        for ep in &season.episodes {
-            let src = strip_static_prefix(&ep.source);
-            let is_bin = ep.active_file.ends_with("main.rs") || src.contains("fn main(");
+    for chapter in &bundle.chapters {
+        for lesson in &chapter.lessons {
+            let src = strip_static_prefix(&lesson.source);
+            let is_bin = lesson.active_file.ends_with("main.rs") || src.contains("fn main(");
             let (target_file, other_file, flag) = if is_bin {
                 (
                     tmp_dir.join("src/main.rs"),
@@ -318,7 +325,7 @@ pub fn check_cli_episodes(bundle: &CourseBundle) -> Result<usize, String> {
             };
             let _ = std::fs::remove_file(&other_file);
             std::fs::write(&target_file, &src)
-                .map_err(|e| format!("failed to write episode {}: {e}", ep.id))?;
+                .map_err(|e| format!("failed to write lesson {}: {e}", lesson.id))?;
 
             let out = Command::new("cargo")
                 .args(["check", "--manifest-path"])
@@ -327,13 +334,13 @@ pub fn check_cli_episodes(bundle: &CourseBundle) -> Result<usize, String> {
                 .arg(&target_dir)
                 .arg(flag)
                 .output()
-                .map_err(|e| format!("failed to run cargo check for {}: {e}", ep.id))?;
+                .map_err(|e| format!("failed to run cargo check for {}: {e}", lesson.id))?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr);
                 let _ = std::fs::remove_dir_all(&tmp_dir);
                 return Err(format!(
-                    "Course '{}' S{}E{} ({}) failed `cargo check`:\n{stderr}",
-                    bundle.slug, season.number, ep.number, ep.id
+                    "Course '{}' C{}L{} ({}) failed `cargo check`:\n{stderr}",
+                    bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
             }
             checked += 1;
@@ -354,11 +361,11 @@ mod tests {
             title: "Sample".to_string(),
             runner_kind: RunnerKind::RustCli,
             runner_config: RunnerConfig::default(),
-            seasons: vec![
-                SeasonData {
+            chapters: vec![
+                ChapterData {
                     number: "01".to_string(),
-                    title: "Season 1".to_string(),
-                    episodes: vec![EpisodeData {
+                    title: "Chapter 1".to_string(),
+                    lessons: vec![LessonData {
                         id: "s1e01".to_string(),
                         number: "01".to_string(),
                         title: "Hello".to_string(),
@@ -367,10 +374,10 @@ mod tests {
                         source: "fn main() {}".to_string(),
                     }],
                 },
-                SeasonData {
+                ChapterData {
                     number: "02".to_string(),
-                    title: "Season 2".to_string(),
-                    episodes: vec![EpisodeData {
+                    title: "Chapter 2".to_string(),
+                    lessons: vec![LessonData {
                         id: "s2e01".to_string(),
                         number: "01".to_string(),
                         title: "World".to_string(),
@@ -460,27 +467,55 @@ fn main() {
     }
 
     #[test]
-    fn rejects_duplicate_season_numbers() {
+    fn rejects_duplicate_chapter_numbers() {
         let mut b = sample_bundle();
-        b.seasons[1].number = "01".to_string();
+        b.chapters[1].number = "01".to_string();
         let err = validate_bundle(&b).unwrap_err();
-        assert!(err.contains("duplicate season number"), "got: {err}");
+        assert!(err.contains("duplicate chapter number"), "got: {err}");
     }
 
     #[test]
-    fn rejects_duplicate_episode_ids_across_seasons() {
+    fn rejects_duplicate_lesson_ids_across_chapters() {
         let mut b = sample_bundle();
-        b.seasons[1].episodes[0].id = "s1e01".to_string();
+        b.chapters[1].lessons[0].id = "s1e01".to_string();
         let err = validate_bundle(&b).unwrap_err();
-        assert!(err.contains("duplicate episode id"), "got: {err}");
+        assert!(err.contains("duplicate lesson id"), "got: {err}");
     }
 
     #[test]
     fn rejects_active_file_not_in_project_files() {
         let mut b = sample_bundle();
-        b.seasons[0].episodes[0].active_file = "src/missing.rs".to_string();
+        b.chapters[0].lessons[0].active_file = "src/missing.rs".to_string();
         let err = validate_bundle(&b).unwrap_err();
         assert!(err.contains("missing from project_files"), "got: {err}");
+    }
+
+    #[test]
+    fn deserializes_legacy_seasons_and_episodes_aliases() {
+        let legacy_json = r#"{
+            "slug": "legacy-course",
+            "title": "Legacy",
+            "seasons": [
+                {
+                    "number": "01",
+                    "title": "Season 1",
+                    "episodes": [
+                        {
+                            "id": "s1e01",
+                            "number": "01",
+                            "title": "Intro",
+                            "active_file": "src/main.rs",
+                            "project_files": ["src/main.rs"],
+                            "source": "fn main() {}"
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let bundle: CourseBundle = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(bundle.chapters.len(), 1);
+        assert_eq!(bundle.total_lessons(), 1);
+        assert!(validate_bundle(&bundle).is_ok());
     }
 
     #[test]

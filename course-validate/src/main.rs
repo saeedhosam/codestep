@@ -1,4 +1,4 @@
-use course_validate::{CourseBundle, CourseFile, check_cli_episodes, validate_bundle};
+use course_validate::{CourseBundle, CourseFile, check_cli_lessons, validate_bundle};
 use std::path::{Path, PathBuf};
 
 fn print_help() {
@@ -10,7 +10,7 @@ USAGE:
     course-validate [--check-cli]               (validates all courses/*.json)
 
 FLAGS:
-    --check-cli    Compile every rust_cli episode with `cargo check` in a temp sandbox
+    --check-cli    Compile every rust_cli lesson with `cargo check` in a temp sandbox
     -h, --help     Print this help message"
     );
 }
@@ -87,22 +87,22 @@ fn main() {
             continue;
         }
         if check_cli {
-            match check_cli_episodes(&bundle) {
+            match check_cli_lessons(&bundle) {
                 Ok(n) if n > 0 => {
                     println!(
-                        "OK   {} ({} seasons, {} episodes, {} CLI episodes compiled)",
+                        "OK   {} ({} chapters, {} lessons, {} CLI lessons compiled)",
                         path.display(),
-                        bundle.seasons.len(),
-                        bundle.total_episodes(),
+                        bundle.chapters.len(),
+                        bundle.total_lessons(),
                         n
                     );
                 }
                 Ok(_) => {
                     println!(
-                        "OK   {} ({} seasons, {} episodes)",
+                        "OK   {} ({} chapters, {} lessons)",
                         path.display(),
-                        bundle.seasons.len(),
-                        bundle.total_episodes()
+                        bundle.chapters.len(),
+                        bundle.total_lessons()
                     );
                 }
                 Err(err) => {
@@ -112,10 +112,10 @@ fn main() {
             }
         } else {
             println!(
-                "OK   {} ({} seasons, {} episodes)",
+                "OK   {} ({} chapters, {} lessons)",
                 path.display(),
-                bundle.seasons.len(),
-                bundle.total_episodes()
+                bundle.chapters.len(),
+                bundle.total_lessons()
             );
         }
     }

@@ -306,14 +306,16 @@ pub fn run_course_check(
     runner_config: &RunnerConfig,
     source: &str,
     is_bin: bool,
-    ep_title: &str,
+    lesson_title: &str,
     cancel: Arc<AtomicBool>,
 ) -> SandboxCheckResult {
     if runner_kind == RunnerKind::None {
         return SandboxCheckResult {
             ok: true,
             cancelled: false,
-            output: format!("✓ Verified episode \"{ep_title}\" (no external compiler required).\n"),
+            output: format!(
+                "✓ Verified lesson \"{lesson_title}\" (no external compiler required).\n"
+            ),
             error_lines: Vec::new(),
         };
     }
@@ -448,7 +450,7 @@ pub fn run_course_check(
                     if ok {
                         if runner_kind == RunnerKind::RustGpui {
                             log.push_str(&format!(
-                                "✓ Type-check passed — opening interactive preview ({ep_title})\n"
+                                "✓ Type-check passed — opening interactive preview ({lesson_title})\n"
                             ));
                         }
                     } else {

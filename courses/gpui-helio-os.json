@@ -5,7 +5,7 @@
     "slug": "gpui-helio-os",
     "title": "GPUI & HELIO-OS",
     "tagline": "Build a GPU-accelerated desktop UI in Rust with Zed's GPUI",
-    "description": "7 seasons of hands-on GPUI mastery: windows, entities, Taffy flexbox, floating overlays, virtual lists, custom elements, springs, and headless testing.",
+    "description": "7 chapters of hands-on GPUI mastery: windows, entities, Taffy flexbox, floating overlays, virtual lists, custom elements, springs, and headless testing.",
     "language": "Rust",
     "difficulty": "Intermediate",
     "accent_color": 2282478,
@@ -21,11 +21,11 @@
       }
     },
     "glossary": {},
-    "seasons": [
+    "chapters": [
       {
         "number": "01",
         "title": "Cold Boot · Core GPUI",
-        "episodes": [
+        "lessons": [
           {
             "id": "s1e01",
             "number": "01",
@@ -142,7 +142,7 @@
       {
         "number": "02",
         "title": "Bulkhead & Overrides · Overlays",
-        "episodes": [
+        "lessons": [
           {
             "id": "s2e01",
             "number": "01",
@@ -283,7 +283,7 @@
       {
         "number": "03",
         "title": "Black Box Archive · Virtual Lists",
-        "episodes": [
+        "lessons": [
           {
             "id": "s3e01",
             "number": "01",
@@ -390,7 +390,7 @@
       {
         "number": "04",
         "title": "Signal Decoder · Text & Forms",
-        "episodes": [
+        "lessons": [
           {
             "id": "s4e01",
             "number": "01",
@@ -496,7 +496,7 @@
       {
         "number": "05",
         "title": "Hull Cameras & Drone Bay · Media",
-        "episodes": [
+        "lessons": [
           {
             "id": "s5e01",
             "number": "01",
@@ -602,7 +602,7 @@
       {
         "number": "06",
         "title": "Warp Core · Motion & Native Chrome",
-        "episodes": [
+        "lessons": [
           {
             "id": "s6e01",
             "number": "01",
@@ -689,7 +689,7 @@
       {
         "number": "07",
         "title": "Escape Velocity · Production GPUI",
-        "episodes": [
+        "lessons": [
           {
             "id": "s7e01",
             "number": "01",

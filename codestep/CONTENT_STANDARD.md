@@ -2,9 +2,9 @@
 
 This document defines the authoring standard for all canonical courses in `courses/*.json` (including **HELIO-OS** in `courses/gpui-helio-os.json` and **The Rust Book** in `courses/rust-the-book.json`).
 
-## 1. Episode Source Format
+## 1. Lesson Source Format
 
-Every episode in `courses/*.json` stores a `source` string containing real, `rustfmt`-formatted Rust code rather than hand-written `TokenSpan` arrays. `codestep::glossary::parse_episode_source_with_glossary` converts `source` into `Vec<LineSpec>` at runtime.
+Every lesson in `courses/*.json` stores a `source` string containing real, `rustfmt`-formatted Rust code rather than hand-written `TokenSpan` arrays. `codestep::glossary::parse_lesson_source_with_glossary` converts `source` into `Vec<LineSpec>` at runtime.
 
 ### Static Lines (`/// @static`)
 
@@ -16,6 +16,13 @@ Every episode in `courses/*.json` stores a `source` string containing real, `rus
   - Top-of-file `use ...;` imports
   - Blank spacer lines between top-level sections (`/// @static`)
 
+### Manual Skip Regions (`/*@skip*/.../*@endskip*/`)
+
+- Wrap any span of code (on a single line or across multiple lines) in `/*@skip*/.../*@endskip*/` to mark it as skippable with `Tab` (`⇥`) in the learner editor.
+- In **CodeStep Studio**, highlight any part of the lesson source and click **Toggle `/*@skip*/` (`⌃K`)** to wrap or unwrap it.
+- Markers are stripped before display and compilation while preserving full syntax highlighting and hover tooltips inside the skipped region.
+- Nothing is auto-skipped implicitly (neither string literals nor hex color literals).
+
 ### Typed Lines
 
 - All non-`@static` lines are `is_static: false` and form the learner's typing target.
@@ -24,7 +31,7 @@ Every episode in `courses/*.json` stores a `source` string containing real, `rus
 
 ## 2. Logical Top-to-Bottom Code Order
 
-Every episode must read like a real, self-contained Rust file—no "magic" structs or actions appearing out of nowhere:
+Every lesson must read like a real, self-contained Rust file—no "magic" structs or actions appearing out of nowhere:
 
 1. `/// @static` `use ...;` imports
 2. `/// @static` spacer
@@ -39,13 +46,14 @@ Every episode must read like a real, self-contained Rust file—no "magic" struc
 
 ## 4. Automatic Tokenization & Glossary (`codestep/src/glossary.rs`)
 
-`parse_episode_source_with_glossary` merges course-specific `bundle.glossary` entries with built-in Rust/GPUI entries:
+`parse_lesson_source_with_glossary` merges course-specific `bundle.glossary` entries with built-in Rust/GPUI entries:
 
 | Construct | Behavior |
 | --- | --- |
 | Leading spaces / whitespace | Plain (`doc: None`, `auto_skip: false`) |
-| `"..."` string literals | `auto_skip: true` with `DOC_STR_LITERAL` |
-| `0x...` hex color literals | `auto_skip: true` with `DOC_HEX_SKIP` |
+| `"..."` string literals | Highlighted with `DOC_STR_LITERAL` (`auto_skip: false` unless inside `/*@skip*/.../*@endskip*/`) |
+| `0x...` hex color literals | Highlighted with `DOC_HEX_SKIP` (`auto_skip: false` unless inside `/*@skip*/.../*@endskip*/`) |
+| `/*@skip*/.../*@endskip*/` | Marks any enclosed range `auto_skip: true` (stripped before display/compile) |
 | `#[...]` attributes | Looked up in glossary (e.g. `#[derive(IntoElement)]`, `#[gpui::test]`) |
 | `actions!` / `prelude::*` | Looked up in glossary |
 | `cx.<method>` / `window.<method>` | Looked up in glossary (e.g. `cx.listener`, `cx.notify`) |
@@ -53,9 +61,9 @@ Every episode must read like a real, self-contained Rust file—no "magic" struc
 | Rust keywords & GPUI types | Looked up in glossary (`struct`, `impl`, `Context`, `Render`, `div`, `rgb`, ...) |
 | Punctuation & delimiters | Plain (`doc: None`, `auto_skip: false`) |
 
-## 5. Episode Metadata & Validation Checklist
+## 5. Lesson Metadata & Validation Checklist
 
-Every episode in `courses/*.json` must provide:
+Every lesson in `courses/*.json` must provide:
 - `id`: **course-wide unique** slug (e.g. `"s1e01"`)
 - `number`: e.g. `"01"`
 - `title` & `subtitle`

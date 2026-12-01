@@ -1,5 +1,5 @@
 use crate::CodeStepApp;
-use crate::curriculum::EpisodeData;
+use crate::curriculum::LessonData;
 use crate::glossary::palette;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
@@ -10,38 +10,38 @@ impl CodeStepApp {
     pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let course = self.active_course();
         let project_root = course.project_root_name().to_string();
-        let ep = self.current_episode();
-        let viewed_file = self.viewing_file.as_deref().unwrap_or(&ep.active_file);
+        let lesson = self.current_lesson();
+        let viewed_file = self.viewing_file.as_deref().unwrap_or(&lesson.active_file);
         let root_open = !self.collapsed_dirs.contains(&project_root);
         let src_open = !self.collapsed_dirs.contains("src");
         let tests_open = !self.collapsed_dirs.contains("tests");
 
-        let src_files: Vec<&str> = ep
+        let src_files: Vec<&str> = lesson
             .project_files
             .iter()
             .map(String::as_str)
             .filter(|f| f.starts_with("src/"))
             .collect();
-        let test_files: Vec<&str> = ep
+        let test_files: Vec<&str> = lesson
             .project_files
             .iter()
             .map(String::as_str)
             .filter(|f| f.starts_with("tests/"))
             .collect();
-        let root_files: Vec<&str> = ep
+        let root_files: Vec<&str> = lesson
             .project_files
             .iter()
             .map(String::as_str)
             .filter(|f| !f.contains('/'))
             .collect();
-        let other_files: Vec<&str> = ep
+        let other_files: Vec<&str> = lesson
             .project_files
             .iter()
             .map(String::as_str)
             .filter(|f| f.contains('/') && !f.starts_with("src/") && !f.starts_with("tests/"))
             .collect();
 
-        let file_count = ep.project_files.len();
+        let file_count = lesson.project_files.len();
 
         div()
             .id("project-sidebar")
@@ -122,7 +122,7 @@ impl CodeStepApp {
                                                         file,
                                                         name,
                                                         viewed_file == file,
-                                                        ep.active_file == file,
+                                                        lesson.active_file == file,
                                                         cx,
                                                     )
                                                 })),
@@ -150,7 +150,7 @@ impl CodeStepApp {
                                                         file,
                                                         name,
                                                         viewed_file == file,
-                                                        ep.active_file == file,
+                                                        lesson.active_file == file,
                                                         cx,
                                                     )
                                                 })),
@@ -162,7 +162,7 @@ impl CodeStepApp {
                                         file,
                                         file,
                                         viewed_file == file,
-                                        ep.active_file == file,
+                                        lesson.active_file == file,
                                         cx,
                                     )
                                 }))
@@ -171,7 +171,7 @@ impl CodeStepApp {
                                         file,
                                         file,
                                         viewed_file == file,
-                                        ep.active_file == file,
+                                        lesson.active_file == file,
                                         cx,
                                     )
                                 })),
@@ -345,7 +345,7 @@ impl CodeStepApp {
 
     pub(crate) fn render_lore_sidebar(
         &self,
-        ep: &EpisodeData,
+        lesson: &LessonData,
         metrics: &LayoutMetrics,
     ) -> impl IntoElement {
         let lore_pad = if metrics.tier == ScreenTier::Compact {
@@ -392,7 +392,7 @@ impl CodeStepApp {
                     .flex()
                     .flex_col()
                     .gap_2p5()
-                    .children(ep.lore.split("\n\n").map(|para| {
+                    .children(lesson.lore.split("\n\n").map(|para| {
                         let color = if para.starts_with('[') {
                             palette::TEXT_DIM
                         } else if para.starts_with("VEX:") {

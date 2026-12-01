@@ -6,11 +6,11 @@ mod preview_pane;
 mod supabase_admin;
 mod tree;
 
-use codestep::curriculum::{EpisodeData, RunnerKind, SeasonData, parse_hex_color};
+use codestep::curriculum::{ChapterData, LessonData, RunnerKind, parse_hex_color};
 use codestep::editor_kit::{
     init_editor_kit, new_code_editor, new_multiline_input, new_single_line_input,
 };
-use codestep::glossary::{TokenDoc, palette};
+use codestep::glossary::{SKIP_CLOSE, SKIP_OPEN, TokenDoc, palette, strip_source_annotations};
 use codestep::layout::{LayoutMetrics, MIN_WINDOW_SIZE, initial_window_bounds};
 use codestep::sandbox::run_course_check;
 use gpui::{
@@ -52,18 +52,18 @@ pub(crate) enum StudioMode {
     Contributor,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Selection {
     CourseSettings(usize),
     CourseGlossary(usize),
-    Season {
+    Chapter {
         course_idx: usize,
-        season_idx: usize,
+        chapter_idx: usize,
     },
-    Episode {
+    Lesson {
         course_idx: usize,
-        season_idx: usize,
-        ep_idx: usize,
+        chapter_idx: usize,
+        lesson_idx: usize,
     },
 }
 
@@ -72,8 +72,8 @@ impl Selection {
         match self {
             Self::CourseSettings(c)
             | Self::CourseGlossary(c)
-            | Self::Season { course_idx: c, .. }
-            | Self::Episode { course_idx: c, .. } => c,
+            | Self::Chapter { course_idx: c, .. }
+            | Self::Lesson { course_idx: c, .. } => c,
         }
     }
 }
@@ -128,19 +128,19 @@ pub(crate) struct StudioApp {
     c_bin_name: Entity<InputState>,
     c_cargo_toml: Entity<EditorState>,
 
-    // Season inputs
-    s_number: Entity<InputState>,
-    s_title: Entity<InputState>,
+    // Chapter inputs
+    ch_number: Entity<InputState>,
+    ch_title: Entity<InputState>,
 
-    // Episode inputs
-    e_slug: Entity<InputState>,
-    e_number: Entity<InputState>,
-    e_title: Entity<InputState>,
-    e_subtitle: Entity<InputState>,
-    e_active_file: Entity<InputState>,
-    e_project_files: Entity<InputState>,
-    e_lore: Entity<TextareaState>,
-    e_source: Entity<EditorState>,
+    // Lesson inputs
+    l_slug: Entity<InputState>,
+    l_number: Entity<InputState>,
+    l_title: Entity<InputState>,
+    l_subtitle: Entity<InputState>,
+    l_active_file: Entity<InputState>,
+    l_project_files: Entity<InputState>,
+    l_lore: Entity<TextareaState>,
+    l_source: Entity<EditorState>,
 
     // Glossary inputs
     g_token: Entity<InputState>,
@@ -153,13 +153,14 @@ pub(crate) struct StudioApp {
     _subs: Vec<Subscription>,
 }
 
-fn labeled_input(label: &'static str, state: &Entity<InputState>) -> impl IntoElement {
+fn labeled_input(label: &'static str, state: &Entity<InputState>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
         .gap_1()
-        .flex_1()
+        .w_full()
         .min_w_0()
+        .flex_shrink_0()
         .child(
             div()
                 .text_xs()
@@ -170,13 +171,14 @@ fn labeled_input(label: &'static str, state: &Entity<InputState>) -> impl IntoEl
         .child(Input::new(state))
 }
 
-fn labeled_textarea(label: &'static str, state: &Entity<TextareaState>) -> impl IntoElement {
+fn labeled_textarea(label: &'static str, state: &Entity<TextareaState>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
         .gap_1()
-        .flex_1()
+        .w_full()
         .min_w_0()
+        .flex_shrink_0()
         .child(
             div()
                 .text_xs()
@@ -187,25 +189,182 @@ fn labeled_textarea(label: &'static str, state: &Entity<TextareaState>) -> impl 
         .child(Textarea::new(state))
 }
 
-fn labeled_editor(
-    label: &'static str,
-    state: &Entity<EditorState>,
-    height: f32,
-) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .flex_1()
-        .min_w_0()
-        .child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(palette::TEXT_MUTED))
-                .child(label),
-        )
-        .child(div().w_full().h(px(height)).child(Editor::new(state)))
+fn is_valid_hex_color(raw: &str) -> bool {
+    parse_hex_color(raw, 0x0000_0000) == parse_hex_color(raw, 0x00ff_ffff)
+}
+
+fn next_unique_lesson_id(chapters: &[ChapterData], ch_idx: usize) -> (usize, String) {
+    let mut next_num = chapters.get(ch_idx).map_or(1, |ch| ch.lessons.len() + 1);
+    let mut lesson_id = format!("c{}l{:02}", ch_idx + 1, next_num);
+    while chapters
+        .iter()
+        .flat_map(|ch| ch.lessons.iter())
+        .any(|l| l.id == lesson_id)
+    {
+        next_num += 1;
+        lesson_id = format!("c{}l{:02}", ch_idx + 1, next_num);
+    }
+    (next_num, lesson_id)
+}
+
+fn course_settings_horizontal_split(vp_w: f32) -> bool {
+    vp_w >= 1080.0
+}
+
+fn remap_index_after_move(idx: usize, from: usize, to: usize) -> usize {
+    if idx == from {
+        to
+    } else if from < to && idx > from && idx <= to {
+        idx - 1
+    } else if to < from && idx >= to && idx < from {
+        idx + 1
+    } else {
+        idx
+    }
+}
+
+fn reorder_chapter_in_course(
+    chapters: &mut Vec<ChapterData>,
+    course_idx: usize,
+    from: usize,
+    to: usize,
+    selection: Option<Selection>,
+) -> (bool, Option<Selection>) {
+    if from == to || from >= chapters.len() || to >= chapters.len() {
+        return (false, selection);
+    }
+    let item = chapters.remove(from);
+    chapters.insert(to, item);
+    let next_selection = selection.map(|sel| match sel {
+        Selection::Chapter {
+            course_idx: c,
+            chapter_idx: ch,
+        } if c == course_idx => Selection::Chapter {
+            course_idx: c,
+            chapter_idx: remap_index_after_move(ch, from, to),
+        },
+        Selection::Lesson {
+            course_idx: c,
+            chapter_idx: ch,
+            lesson_idx: l,
+        } if c == course_idx => Selection::Lesson {
+            course_idx: c,
+            chapter_idx: remap_index_after_move(ch, from, to),
+            lesson_idx: l,
+        },
+        other => other,
+    });
+    (true, next_selection)
+}
+
+fn reorder_lesson_in_chapter(
+    lessons: &mut Vec<LessonData>,
+    course_idx: usize,
+    chapter_idx: usize,
+    from: usize,
+    to: usize,
+    selection: Option<Selection>,
+) -> (bool, Option<Selection>) {
+    if from == to || from >= lessons.len() || to >= lessons.len() {
+        return (false, selection);
+    }
+    let item = lessons.remove(from);
+    lessons.insert(to, item);
+    let next_selection = selection.map(|sel| match sel {
+        Selection::Lesson {
+            course_idx: c,
+            chapter_idx: ch,
+            lesson_idx: l,
+        } if c == course_idx && ch == chapter_idx => Selection::Lesson {
+            course_idx: c,
+            chapter_idx: ch,
+            lesson_idx: remap_index_after_move(l, from, to),
+        },
+        other => other,
+    });
+    (true, next_selection)
+}
+
+fn move_lesson_in_course(
+    chapters: &mut [ChapterData],
+    course_idx: usize,
+    from_chapter: usize,
+    from_lesson: usize,
+    to_chapter: usize,
+    to_lesson: Option<usize>,
+    selection: Option<Selection>,
+) -> (bool, Option<Selection>) {
+    if from_chapter >= chapters.len()
+        || to_chapter >= chapters.len()
+        || from_lesson >= chapters[from_chapter].lessons.len()
+    {
+        return (false, selection);
+    }
+
+    if from_chapter == to_chapter {
+        let Some(target_lesson) = to_lesson else {
+            return (false, selection);
+        };
+        return reorder_lesson_in_chapter(
+            &mut chapters[from_chapter].lessons,
+            course_idx,
+            from_chapter,
+            from_lesson,
+            target_lesson,
+            selection,
+        );
+    }
+
+    let target_len = chapters[to_chapter].lessons.len();
+    let insert_at = match to_lesson {
+        Some(idx) if idx <= target_len => idx,
+        Some(_) => return (false, selection),
+        None => target_len,
+    };
+
+    let item = chapters[from_chapter].lessons.remove(from_lesson);
+    chapters[to_chapter].lessons.insert(insert_at, item);
+
+    let next_selection = selection.map(|sel| match sel {
+        Selection::Lesson {
+            course_idx: c,
+            chapter_idx: ch,
+            lesson_idx: l,
+        } if c == course_idx => {
+            if ch == from_chapter {
+                if l == from_lesson {
+                    Selection::Lesson {
+                        course_idx: c,
+                        chapter_idx: to_chapter,
+                        lesson_idx: insert_at,
+                    }
+                } else if l > from_lesson {
+                    Selection::Lesson {
+                        course_idx: c,
+                        chapter_idx: ch,
+                        lesson_idx: l - 1,
+                    }
+                } else {
+                    sel
+                }
+            } else if ch == to_chapter {
+                if l >= insert_at {
+                    Selection::Lesson {
+                        course_idx: c,
+                        chapter_idx: ch,
+                        lesson_idx: l + 1,
+                    }
+                } else {
+                    sel
+                }
+            } else {
+                sel
+            }
+        }
+        other => other,
+    });
+
+    (true, next_selection)
 }
 
 impl StudioApp {
@@ -225,21 +384,26 @@ impl StudioApp {
         let c_language = new_single_line_input("Rust", window, cx);
         let c_difficulty = new_single_line_input("Beginner -> Intermediate", window, cx);
         let c_accent = new_single_line_input("#22d3ee", window, cx);
-        let c_project_name = new_single_line_input("project-name", window, cx);
-        let c_bin_name = new_single_line_input("bin-name", window, cx);
-        let c_cargo_toml = new_code_editor("toml", "[package]\nname = ...", window, cx);
+        let c_project_name = new_single_line_input("Optional — e.g. hello_rust", window, cx);
+        let c_bin_name = new_single_line_input("Optional — matches [[bin]] name", window, cx);
+        let c_cargo_toml = new_code_editor(
+            "toml",
+            "[package]\nname = \"my-course-lab\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            window,
+            cx,
+        );
 
-        let s_number = new_single_line_input("01", window, cx);
-        let s_title = new_single_line_input("Season title", window, cx);
+        let ch_number = new_single_line_input("01", window, cx);
+        let ch_title = new_single_line_input("Chapter title", window, cx);
 
-        let e_slug = new_single_line_input("s1e01", window, cx);
-        let e_number = new_single_line_input("01", window, cx);
-        let e_title = new_single_line_input("Episode title", window, cx);
-        let e_subtitle = new_single_line_input("Short subtitle", window, cx);
-        let e_active_file = new_single_line_input("src/main.rs", window, cx);
-        let e_project_files = new_single_line_input("Cargo.toml, src/main.rs", window, cx);
-        let e_lore = new_multiline_input("Episode dialogue or intro", 3, 8, window, cx);
-        let e_source = new_code_editor(
+        let l_slug = new_single_line_input("c1l01", window, cx);
+        let l_number = new_single_line_input("01", window, cx);
+        let l_title = new_single_line_input("Lesson title", window, cx);
+        let l_subtitle = new_single_line_input("Short subtitle", window, cx);
+        let l_active_file = new_single_line_input("src/main.rs", window, cx);
+        let l_project_files = new_single_line_input("Cargo.toml, src/main.rs", window, cx);
+        let l_lore = new_multiline_input("Lesson dialogue or intro", 3, 8, window, cx);
+        let l_source = new_code_editor(
             "rust",
             "/// @static use std::io;\nfn main() {\n    println!(\"hi\");\n}",
             window,
@@ -270,14 +434,14 @@ impl StudioApp {
             &c_accent,
             &c_project_name,
             &c_bin_name,
-            &s_number,
-            &s_title,
-            &e_slug,
-            &e_number,
-            &e_title,
-            &e_subtitle,
-            &e_active_file,
-            &e_project_files,
+            &ch_number,
+            &ch_title,
+            &l_slug,
+            &l_number,
+            &l_title,
+            &l_subtitle,
+            &l_active_file,
+            &l_project_files,
         ];
         let mut _subs: Vec<Subscription> = watched_inputs
             .into_iter()
@@ -290,7 +454,7 @@ impl StudioApp {
             })
             .collect();
 
-        for ta in [&c_description, &e_lore] {
+        for ta in [&c_description, &l_lore] {
             _subs.push(cx.subscribe(ta, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.apply_inputs_to_model(cx);
@@ -298,7 +462,7 @@ impl StudioApp {
             }));
         }
 
-        for ed in [&c_cargo_toml, &e_source] {
+        for ed in [&c_cargo_toml, &l_source] {
             _subs.push(cx.subscribe(ed, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.apply_inputs_to_model(cx);
@@ -352,16 +516,16 @@ impl StudioApp {
             c_project_name,
             c_bin_name,
             c_cargo_toml,
-            s_number,
-            s_title,
-            e_slug,
-            e_number,
-            e_title,
-            e_subtitle,
-            e_active_file,
-            e_project_files,
-            e_lore,
-            e_source,
+            ch_number,
+            ch_title,
+            l_slug,
+            l_number,
+            l_title,
+            l_subtitle,
+            l_active_file,
+            l_project_files,
+            l_lore,
+            l_source,
             g_token,
             g_badge,
             g_title,
@@ -912,49 +1076,50 @@ impl StudioApp {
                 self.g_accent
                     .update(cx, |i, cx| i.set_value(String::new(), window, cx));
             }
-            Selection::Season {
+            Selection::Chapter {
                 course_idx,
-                season_idx,
+                chapter_idx,
             } => {
-                if let Some(s) = self
+                if let Some(ch) = self
                     .courses
                     .get(course_idx)
-                    .and_then(|c| c.bundle.seasons.get(season_idx))
+                    .and_then(|c| c.bundle.chapters.get(chapter_idx))
                 {
-                    self.s_number
-                        .update(cx, |i, cx| i.set_value(s.number.clone(), window, cx));
-                    self.s_title
-                        .update(cx, |i, cx| i.set_value(s.title.clone(), window, cx));
+                    self.ch_number
+                        .update(cx, |i, cx| i.set_value(ch.number.clone(), window, cx));
+                    self.ch_title
+                        .update(cx, |i, cx| i.set_value(ch.title.clone(), window, cx));
                 }
             }
-            Selection::Episode {
+            Selection::Lesson {
                 course_idx,
-                season_idx,
-                ep_idx,
+                chapter_idx,
+                lesson_idx,
             } => {
-                if let Some(ep) = self
+                if let Some(lesson) = self
                     .courses
                     .get(course_idx)
-                    .and_then(|c| c.bundle.seasons.get(season_idx))
-                    .and_then(|s| s.episodes.get(ep_idx))
+                    .and_then(|c| c.bundle.chapters.get(chapter_idx))
+                    .and_then(|ch| ch.lessons.get(lesson_idx))
                 {
-                    self.e_slug
-                        .update(cx, |i, cx| i.set_value(ep.id.clone(), window, cx));
-                    self.e_number
-                        .update(cx, |i, cx| i.set_value(ep.number.clone(), window, cx));
-                    self.e_title
-                        .update(cx, |i, cx| i.set_value(ep.title.clone(), window, cx));
-                    self.e_subtitle
-                        .update(cx, |i, cx| i.set_value(ep.subtitle.clone(), window, cx));
-                    self.e_active_file
-                        .update(cx, |i, cx| i.set_value(ep.active_file.clone(), window, cx));
-                    self.e_project_files.update(cx, |i, cx| {
-                        i.set_value(ep.project_files.join(", "), window, cx)
+                    self.l_slug
+                        .update(cx, |i, cx| i.set_value(lesson.id.clone(), window, cx));
+                    self.l_number
+                        .update(cx, |i, cx| i.set_value(lesson.number.clone(), window, cx));
+                    self.l_title
+                        .update(cx, |i, cx| i.set_value(lesson.title.clone(), window, cx));
+                    self.l_subtitle
+                        .update(cx, |i, cx| i.set_value(lesson.subtitle.clone(), window, cx));
+                    self.l_active_file.update(cx, |i, cx| {
+                        i.set_value(lesson.active_file.clone(), window, cx)
                     });
-                    self.e_lore
-                        .update(cx, |i, cx| i.set_value(ep.lore.clone(), window, cx));
-                    self.e_source
-                        .update(cx, |e, cx| e.set_value(ep.source.clone(), window, cx));
+                    self.l_project_files.update(cx, |i, cx| {
+                        i.set_value(lesson.project_files.join(", "), window, cx)
+                    });
+                    self.l_lore
+                        .update(cx, |i, cx| i.set_value(lesson.lore.clone(), window, cx));
+                    self.l_source
+                        .update(cx, |e, cx| e.set_value(lesson.source.clone(), window, cx));
                 }
             }
         }
@@ -1034,49 +1199,51 @@ impl StudioApp {
                 }
             }
             Selection::CourseGlossary(_) => {}
-            Selection::Season { season_idx, .. } => {
-                let number = self.s_number.read(cx).value().trim().to_string();
-                let title = self.s_title.read(cx).value().to_string();
-                if let Some(s) = self.courses[c_idx].bundle.seasons.get_mut(season_idx) {
-                    s.number = number;
-                    s.title = title;
+            Selection::Chapter { chapter_idx, .. } => {
+                let number = self.ch_number.read(cx).value().trim().to_string();
+                let title = self.ch_title.read(cx).value().to_string();
+                if let Some(ch) = self.courses[c_idx].bundle.chapters.get_mut(chapter_idx) {
+                    ch.number = number;
+                    ch.title = title;
                 }
             }
-            Selection::Episode {
-                season_idx, ep_idx, ..
+            Selection::Lesson {
+                chapter_idx,
+                lesson_idx,
+                ..
             } => {
-                let id = self.e_slug.read(cx).value().trim().to_string();
-                let number = self.e_number.read(cx).value().trim().to_string();
-                let title = self.e_title.read(cx).value().to_string();
-                let subtitle = self.e_subtitle.read(cx).value().to_string();
-                let active_file = self.e_active_file.read(cx).value().trim().to_string();
+                let id = self.l_slug.read(cx).value().trim().to_string();
+                let number = self.l_number.read(cx).value().trim().to_string();
+                let title = self.l_title.read(cx).value().to_string();
+                let subtitle = self.l_subtitle.read(cx).value().to_string();
+                let active_file = self.l_active_file.read(cx).value().trim().to_string();
                 let project_files: Vec<String> = self
-                    .e_project_files
+                    .l_project_files
                     .read(cx)
                     .value()
                     .split(',')
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .collect();
-                let lore = self.e_lore.read(cx).value().to_string();
-                let source = self.e_source.read(cx).value().to_string();
+                let lore = self.l_lore.read(cx).value().to_string();
+                let source = self.l_source.read(cx).value().to_string();
 
-                if let Some(ep) = self.courses[c_idx]
+                if let Some(lesson) = self.courses[c_idx]
                     .bundle
-                    .seasons
-                    .get_mut(season_idx)
-                    .and_then(|s| s.episodes.get_mut(ep_idx))
+                    .chapters
+                    .get_mut(chapter_idx)
+                    .and_then(|ch| ch.lessons.get_mut(lesson_idx))
                 {
                     if !id.is_empty() {
-                        ep.id = id;
+                        lesson.id = id;
                     }
-                    ep.number = number;
-                    ep.title = title;
-                    ep.subtitle = subtitle;
-                    ep.active_file = active_file;
-                    ep.project_files = project_files;
-                    ep.lore = lore;
-                    ep.source = source;
+                    lesson.number = number;
+                    lesson.title = title;
+                    lesson.subtitle = subtitle;
+                    lesson.active_file = active_file;
+                    lesson.project_files = project_files;
+                    lesson.lore = lore;
+                    lesson.source = source;
                 }
             }
         }
@@ -1087,10 +1254,10 @@ impl StudioApp {
     }
 
     fn toggle_static_on_source_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.selection, Some(Selection::Episode { .. })) {
+        if !matches!(self.selection, Some(Selection::Lesson { .. })) {
             return;
         }
-        self.e_source.update(cx, |editor, cx| {
+        self.l_source.update(cx, |editor, cx| {
             let pos = editor.cursor_position();
             let row = pos.line as usize;
             let full = editor.value().to_string();
@@ -1108,6 +1275,30 @@ impl StudioApp {
                 editor.set_cursor_position(pos, window, cx);
             }
         });
+    }
+
+    fn toggle_skip_on_source_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.selection, Some(Selection::Lesson { .. })) {
+            return;
+        }
+        let mut applied = false;
+        self.l_source.update(cx, |editor, cx| {
+            let full = editor.value().to_string();
+            let range = editor.selected_range();
+            if let Some((updated, new_sel)) = toggle_skip_in_source(&full, range) {
+                editor.replace_all(updated, window, cx);
+                editor.set_selected_range(new_sel, cx);
+                applied = true;
+            }
+        });
+        if !applied {
+            window.push_notification(
+                Notification::info(
+                    "Highlight any code in Source Code, then press ⌃K to mark it skippable.",
+                ),
+                cx,
+            );
+        }
     }
 
     fn mark_dirty(&mut self, slug: String) {
@@ -1234,165 +1425,177 @@ impl StudioApp {
         .detach();
     }
 
-    pub(crate) fn add_season(&mut self, c_idx: usize, cx: &mut Context<Self>) {
+    pub(crate) fn add_chapter(&mut self, c_idx: usize, cx: &mut Context<Self>) {
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
-        let mut next_num = course.bundle.seasons.len() + 1;
+        let mut next_num = course.bundle.chapters.len() + 1;
         while course
             .bundle
-            .seasons
+            .chapters
             .iter()
-            .any(|s| s.number == format!("{next_num:02}"))
+            .any(|ch| ch.number == format!("{next_num:02}"))
         {
             next_num += 1;
         }
-        course.bundle.seasons.push(SeasonData {
+        course.bundle.chapters.push(ChapterData {
             number: format!("{next_num:02}"),
-            title: format!("Season {next_num}"),
-            episodes: Vec::new(),
+            title: format!("Chapter {next_num}"),
+            lessons: Vec::new(),
         });
-        let s_idx = course.bundle.seasons.len() - 1;
+        let ch_idx = course.bundle.chapters.len() - 1;
         let slug = course.bundle.slug.clone();
         self.mark_dirty(slug);
         self.select(
-            Selection::Season {
+            Selection::Chapter {
                 course_idx: c_idx,
-                season_idx: s_idx,
+                chapter_idx: ch_idx,
             },
             cx,
         );
     }
 
-    pub(crate) fn delete_season(&mut self, c_idx: usize, s_idx: usize, cx: &mut Context<Self>) {
+    pub(crate) fn delete_chapter(&mut self, c_idx: usize, ch_idx: usize, cx: &mut Context<Self>) {
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
-        if s_idx < course.bundle.seasons.len() {
-            course.bundle.seasons.remove(s_idx);
+        if ch_idx < course.bundle.chapters.len() {
+            course.bundle.chapters.remove(ch_idx);
             let slug = course.bundle.slug.clone();
             self.mark_dirty(slug);
             self.select(Selection::CourseSettings(c_idx), cx);
         }
     }
 
-    pub(crate) fn move_season(
+    pub(crate) fn reorder_chapter(
         &mut self,
-        c_idx: usize,
-        s_idx: usize,
-        delta: isize,
+        drag_course_idx: usize,
+        target_course_idx: usize,
+        from: usize,
+        to: usize,
         cx: &mut Context<Self>,
     ) {
-        let Some(course) = self.courses.get_mut(c_idx) else {
-            return;
-        };
-        let target = s_idx as isize + delta;
-        if target < 0 || target as usize >= course.bundle.seasons.len() {
+        if drag_course_idx != target_course_idx {
             return;
         }
-        course.bundle.seasons.swap(s_idx, target as usize);
-        let slug = course.bundle.slug.clone();
-        self.mark_dirty(slug);
-        self.select(
-            Selection::Season {
-                course_idx: c_idx,
-                season_idx: target as usize,
-            },
-            cx,
+        let Some(course) = self.courses.get_mut(target_course_idx) else {
+            return;
+        };
+        let (changed, next_sel) = reorder_chapter_in_course(
+            &mut course.bundle.chapters,
+            target_course_idx,
+            from,
+            to,
+            self.selection,
         );
+        if !changed {
+            return;
+        }
+        let slug = course.bundle.slug.clone();
+        if self.selection != next_sel && self.compile_running {
+            self.cancel_test_compile(false, cx);
+            self.compile_output = None;
+        }
+        self.selection = next_sel;
+        self.mark_dirty(slug);
+        cx.notify();
     }
 
-    pub(crate) fn add_episode(&mut self, c_idx: usize, s_idx: usize, cx: &mut Context<Self>) {
+    pub(crate) fn add_lesson(&mut self, c_idx: usize, ch_idx: usize, cx: &mut Context<Self>) {
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
-        let Some(season) = course.bundle.seasons.get_mut(s_idx) else {
+        if ch_idx >= course.bundle.chapters.len() {
             return;
-        };
-        let mut next_num = season.episodes.len() + 1;
-        let mut ep_id = format!("s{}e{:02}", s_idx + 1, next_num);
-        while season.episodes.iter().any(|e| e.id == ep_id) {
-            next_num += 1;
-            ep_id = format!("s{}e{:02}", s_idx + 1, next_num);
         }
-        season.episodes.push(EpisodeData {
-            id: ep_id,
+        let (next_num, lesson_id) = next_unique_lesson_id(&course.bundle.chapters, ch_idx);
+        let chapter = &mut course.bundle.chapters[ch_idx];
+        chapter.lessons.push(LessonData {
+            id: lesson_id,
             number: format!("{next_num:02}"),
-            title: format!("Episode {next_num}"),
-            subtitle: "Short episode subtitle".to_string(),
+            title: format!("Lesson {next_num}"),
+            subtitle: "Short lesson subtitle".to_string(),
             active_file: "src/main.rs".to_string(),
             project_files: vec!["Cargo.toml".to_string(), "src/main.rs".to_string()],
             lore: "[Intro]\n\nDescribe what the learner will build.".to_string(),
             source: "fn main() {\n    println!(\"step\");\n}".to_string(),
         });
-        let ep_idx = season.episodes.len() - 1;
+        let lesson_idx = chapter.lessons.len() - 1;
         let slug = course.bundle.slug.clone();
         self.mark_dirty(slug);
         self.select(
-            Selection::Episode {
+            Selection::Lesson {
                 course_idx: c_idx,
-                season_idx: s_idx,
-                ep_idx,
+                chapter_idx: ch_idx,
+                lesson_idx,
             },
             cx,
         );
     }
 
-    pub(crate) fn delete_episode(
+    pub(crate) fn delete_lesson(
         &mut self,
         c_idx: usize,
-        s_idx: usize,
-        ep_idx: usize,
+        ch_idx: usize,
+        lesson_idx: usize,
         cx: &mut Context<Self>,
     ) {
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
-        if let Some(season) = course.bundle.seasons.get_mut(s_idx)
-            && ep_idx < season.episodes.len()
+        if let Some(chapter) = course.bundle.chapters.get_mut(ch_idx)
+            && lesson_idx < chapter.lessons.len()
         {
-            season.episodes.remove(ep_idx);
+            chapter.lessons.remove(lesson_idx);
             let slug = course.bundle.slug.clone();
             self.mark_dirty(slug);
             self.select(
-                Selection::Season {
+                Selection::Chapter {
                     course_idx: c_idx,
-                    season_idx: s_idx,
+                    chapter_idx: ch_idx,
                 },
                 cx,
             );
         }
     }
 
-    pub(crate) fn move_episode(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn move_lesson(
         &mut self,
-        c_idx: usize,
-        s_idx: usize,
-        ep_idx: usize,
-        delta: isize,
+        drag_course_idx: usize,
+        drag_chapter_idx: usize,
+        drag_lesson_idx: usize,
+        target_course_idx: usize,
+        target_chapter_idx: usize,
+        target_lesson_idx: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let Some(course) = self.courses.get_mut(c_idx) else {
-            return;
-        };
-        let Some(season) = course.bundle.seasons.get_mut(s_idx) else {
-            return;
-        };
-        let target = ep_idx as isize + delta;
-        if target < 0 || target as usize >= season.episodes.len() {
+        if drag_course_idx != target_course_idx {
             return;
         }
-        season.episodes.swap(ep_idx, target as usize);
-        let slug = course.bundle.slug.clone();
-        self.mark_dirty(slug);
-        self.select(
-            Selection::Episode {
-                course_idx: c_idx,
-                season_idx: s_idx,
-                ep_idx: target as usize,
-            },
-            cx,
+        let Some(course) = self.courses.get_mut(target_course_idx) else {
+            return;
+        };
+        let (changed, next_sel) = move_lesson_in_course(
+            &mut course.bundle.chapters,
+            target_course_idx,
+            drag_chapter_idx,
+            drag_lesson_idx,
+            target_chapter_idx,
+            target_lesson_idx,
+            self.selection,
         );
+        if !changed {
+            return;
+        }
+        let slug = course.bundle.slug.clone();
+        if self.selection != next_sel && self.compile_running {
+            self.cancel_test_compile(false, cx);
+            self.compile_output = None;
+        }
+        self.selection = next_sel;
+        self.mark_dirty(slug);
+        cx.notify();
     }
 
     pub(crate) fn confirm_delete_course(
@@ -1446,45 +1649,46 @@ impl StudioApp {
         });
     }
 
-    pub(crate) fn confirm_delete_season(
+    pub(crate) fn confirm_delete_chapter(
         &mut self,
         c_idx: usize,
-        s_idx: usize,
+        ch_idx: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((course_slug, season_num, season_title)) = self.courses.get(c_idx).and_then(|c| {
-            c.bundle
-                .seasons
-                .get(s_idx)
-                .map(|s| (c.bundle.slug.clone(), s.number.clone(), s.title.clone()))
-        }) else {
+        let Some((course_slug, chapter_num, chapter_title)) =
+            self.courses.get(c_idx).and_then(|c| {
+                c.bundle
+                    .chapters
+                    .get(ch_idx)
+                    .map(|ch| (c.bundle.slug.clone(), ch.number.clone(), ch.title.clone()))
+            })
+        else {
             return;
         };
-        let label = format!("S{season_num} · {season_title}");
+        let label = format!("C{chapter_num} · {chapter_title}");
         let entity = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let entity = entity.clone();
             let course_slug = course_slug.clone();
-            let season_num = season_num.clone();
-            let season_title = season_title.clone();
+            let chapter_num = chapter_num.clone();
+            let chapter_title = chapter_title.clone();
             alert
                 .confirm()
-                .title(format!("Delete season \"{label}\"?"))
-                .description("All episodes inside this season will be removed.")
+                .title(format!("Delete chapter \"{label}\"?"))
+                .description("All lessons inside this chapter will be removed.")
                 .on_ok(move |_, _, cx| {
                     let _ = entity.update(cx, |this, cx| {
                         if let Some(ci) = this
                             .courses
                             .iter()
                             .position(|c| c.bundle.slug == course_slug)
-                            && let Some(si) = this.courses[ci]
-                                .bundle
-                                .seasons
-                                .iter()
-                                .position(|s| s.number == season_num && s.title == season_title)
+                            && let Some(chi) =
+                                this.courses[ci].bundle.chapters.iter().position(|ch| {
+                                    ch.number == chapter_num && ch.title == chapter_title
+                                })
                         {
-                            this.delete_season(ci, si, cx);
+                            this.delete_chapter(ci, chi, cx);
                         }
                     });
                     true
@@ -1492,53 +1696,55 @@ impl StudioApp {
         });
     }
 
-    pub(crate) fn confirm_delete_episode(
+    pub(crate) fn confirm_delete_lesson(
         &mut self,
         c_idx: usize,
-        s_idx: usize,
-        ep_idx: usize,
+        ch_idx: usize,
+        lesson_idx: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((course_slug, season_num, ep_id, label)) = self.courses.get(c_idx).and_then(|c| {
-            let season = c.bundle.seasons.get(s_idx)?;
-            let ep = season.episodes.get(ep_idx)?;
-            Some((
-                c.bundle.slug.clone(),
-                season.number.clone(),
-                ep.id.clone(),
-                format!("E{} · {}", ep.number, ep.title),
-            ))
-        }) else {
+        let Some((course_slug, chapter_num, lesson_id, label)) =
+            self.courses.get(c_idx).and_then(|c| {
+                let chapter = c.bundle.chapters.get(ch_idx)?;
+                let lesson = chapter.lessons.get(lesson_idx)?;
+                Some((
+                    c.bundle.slug.clone(),
+                    chapter.number.clone(),
+                    lesson.id.clone(),
+                    format!("L{} · {}", lesson.number, lesson.title),
+                ))
+            })
+        else {
             return;
         };
         let entity = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let entity = entity.clone();
             let course_slug = course_slug.clone();
-            let season_num = season_num.clone();
-            let ep_id = ep_id.clone();
+            let chapter_num = chapter_num.clone();
+            let lesson_id = lesson_id.clone();
             alert
                 .confirm()
-                .title(format!("Delete episode \"{label}\"?"))
-                .description("This removes the episode from the current season.")
+                .title(format!("Delete lesson \"{label}\"?"))
+                .description("This removes the lesson from the current chapter.")
                 .on_ok(move |_, _, cx| {
                     let _ = entity.update(cx, |this, cx| {
                         if let Some(ci) = this
                             .courses
                             .iter()
                             .position(|c| c.bundle.slug == course_slug)
-                            && let Some(si) = this.courses[ci]
+                            && let Some(chi) = this.courses[ci]
                                 .bundle
-                                .seasons
+                                .chapters
                                 .iter()
-                                .position(|s| s.number == season_num)
-                            && let Some(ei) = this.courses[ci].bundle.seasons[si]
-                                .episodes
+                                .position(|ch| ch.number == chapter_num)
+                            && let Some(li) = this.courses[ci].bundle.chapters[chi]
+                                .lessons
                                 .iter()
-                                .position(|e| e.id == ep_id)
+                                .position(|l| l.id == lesson_id)
                         {
-                            this.delete_episode(ci, si, ei, cx);
+                            this.delete_lesson(ci, chi, li, cx);
                         }
                     });
                     true
@@ -1957,8 +2163,8 @@ impl StudioApp {
     pub(crate) fn run_test_compile(
         &mut self,
         c_idx: usize,
-        s_idx: usize,
-        ep_idx: usize,
+        ch_idx: usize,
+        lesson_idx: usize,
         cx: &mut Context<Self>,
     ) {
         self.cancel_test_compile(false, cx);
@@ -1966,11 +2172,11 @@ impl StudioApp {
         let Some(course) = self.courses.get(c_idx) else {
             return;
         };
-        let Some(ep) = course
+        let Some(lesson) = course
             .bundle
-            .seasons
-            .get(s_idx)
-            .and_then(|s| s.episodes.get(ep_idx))
+            .chapters
+            .get(ch_idx)
+            .and_then(|ch| ch.lessons.get(lesson_idx))
         else {
             return;
         };
@@ -1978,21 +2184,9 @@ impl StudioApp {
         let slug = course.bundle.slug.clone();
         let runner_kind = course.bundle.runner_kind;
         let runner_config = course.bundle.runner_config.clone();
-        let ep_title = ep.title.clone();
-        let clean_source: String = ep
-            .source
-            .lines()
-            .map(|l| {
-                let t = l.trim_start();
-                if let Some(rest) = t.strip_prefix("/// @static") {
-                    rest.strip_prefix(' ').unwrap_or(rest)
-                } else {
-                    l
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let is_bin = ep.active_file.ends_with("main.rs") || clean_source.contains("fn main(");
+        let lesson_title = lesson.title.clone();
+        let clean_source = strip_source_annotations(&lesson.source);
+        let is_bin = lesson.active_file.ends_with("main.rs") || clean_source.contains("fn main(");
 
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel_flag);
@@ -2012,7 +2206,7 @@ impl StudioApp {
                         &runner_config,
                         &clean_source,
                         is_bin,
-                        &ep_title,
+                        &lesson_title,
                         cancel_bg,
                     )
                 })
@@ -2025,10 +2219,10 @@ impl StudioApp {
                 view.compile_cancel = None;
                 view.compile_task = None;
                 let still_selected = view.selection
-                    == Some(Selection::Episode {
+                    == Some(Selection::Lesson {
                         course_idx: c_idx,
-                        season_idx: s_idx,
-                        ep_idx,
+                        chapter_idx: ch_idx,
+                        lesson_idx,
                     });
                 if still_selected {
                     if res.cancelled {
@@ -2094,12 +2288,13 @@ impl StudioApp {
             match event.keystroke.key.as_str() {
                 "s" => self.save_selected_course(cx),
                 "/" => self.toggle_static_on_source_cursor(window, cx),
+                "k" => self.toggle_skip_on_source_selection(window, cx),
                 _ => {}
             }
         }
     }
 
-    fn render_center_pane(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_center_pane(&self, vp_w: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(sel) = self.selection else {
             return div()
                 .flex_1()
@@ -2114,19 +2309,32 @@ impl StudioApp {
                 .justify_center()
                 .text_sm()
                 .text_color(rgb(palette::TEXT_DIM))
-                .child("Select a course, season, or episode on the left — or click + Course.")
+                .child("Select a course, chapter, or lesson on the left — or click + Course.")
                 .into_any_element();
         };
 
         let body: gpui::AnyElement = match sel {
             Selection::CourseSettings(c_idx) => {
-                let course = &self.courses[c_idx];
+                let Some(course) = self.courses.get(c_idx) else {
+                    return div().into_any_element();
+                };
                 let published = course.published;
                 let runner = course.bundle.runner_kind;
                 let accent = course.bundle.accent_color;
                 let version = course.bundle.version;
+                let horizontal_split = course_settings_horizontal_split(vp_w);
+                let slug_input = self.c_slug.read(cx).value();
+                let slug_trimmed = slug_input.trim();
+                let slug_duplicate = !slug_trimmed.is_empty()
+                    && self
+                        .courses
+                        .iter()
+                        .enumerate()
+                        .any(|(i, c)| i != c_idx && c.bundle.slug == slug_trimmed);
+                let accent_raw = self.c_accent.read(cx).value();
+                let accent_invalid = !is_valid_hex_color(accent_raw.as_ref());
 
-                div()
+                let form_inner = div()
                     .flex()
                     .flex_col()
                     .gap_3()
@@ -2134,8 +2342,248 @@ impl StudioApp {
                         div()
                             .flex()
                             .flex_row()
+                            .items_start()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(labeled_input("Slug", &self.c_slug))
+                                    .when(slug_duplicate, |col| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(palette::TEXT_ERROR))
+                                                .child("Slug already used by another course."),
+                                        )
+                                    }),
+                            )
+                            .child(labeled_input("Title", &self.c_title).flex_1()),
+                    )
+                    .child(labeled_input("Tagline", &self.c_tagline))
+                    .child(labeled_textarea("Description", &self.c_description))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .gap_3()
+                            .child(labeled_input("Language", &self.c_language).flex_1())
+                            .child(labeled_input("Difficulty", &self.c_difficulty).flex_1()),
+                    )
+                    .child(
+                        div()
+                            .w(px(200.0))
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .child("Accent Hex"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(Input::new(&self.c_accent)),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("st-accent-swatch")
+                                            .w(px(28.0))
+                                            .h(px(28.0))
+                                            .rounded_md()
+                                            .bg(rgb(accent))
+                                            .border_1()
+                                            .border_color(rgb(if accent_invalid {
+                                                palette::TEXT_ERROR
+                                            } else {
+                                                palette::BORDER_BUTTON
+                                            }))
+                                            .flex_shrink_0(),
+                                    ),
+                            )
+                            .when(accent_invalid, |col| {
+                                col.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(palette::TEXT_ERROR))
+                                        .child("Use #RRGGBB (e.g. #22d3ee)."),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .child("Runner Kind"),
+                            )
+                            .child(
+                                ButtonGroup::new("st-runner-group").small().children(
+                                    [
+                                        (
+                                            RunnerKind::RustCli,
+                                            "Rust CLI",
+                                            "Compiles and runs each lesson with cargo run",
+                                        ),
+                                        (
+                                            RunnerKind::RustGpui,
+                                            "GPUI Preview",
+                                            "Type-checks and launches GPUI preview windows",
+                                        ),
+                                        (
+                                            RunnerKind::None,
+                                            "Typing Only",
+                                            "Ghost-typing practice only — no Cargo runner",
+                                        ),
+                                    ]
+                                    .into_iter()
+                                    .map(|(rk, label, tip)| {
+                                        let active = runner == rk;
+                                        let id: SharedString = format!("st-rk-{label}").into();
+                                        let btn = Button::new(id)
+                                            .small()
+                                            .label(label)
+                                            .tooltip(tip)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if let Some(c) = this.courses.get_mut(c_idx) {
+                                                    c.bundle.runner_kind = rk;
+                                                    let slug = c.bundle.slug.clone();
+                                                    this.mark_dirty(slug);
+                                                    cx.notify();
+                                                }
+                                            }));
+                                        if active {
+                                            btn.primary()
+                                        } else {
+                                            btn.secondary()
+                                        }
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_3()
+                            .child(labeled_input("Project Name", &self.c_project_name).flex_1())
+                            .child(labeled_input("Binary Name", &self.c_bin_name).flex_1()),
+                    );
+
+                let form_col: gpui::AnyElement = if horizontal_split {
+                    form_inner
+                        .id("st-course-settings-form")
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .pr_2()
+                        .into_any_element()
+                } else {
+                    form_inner.w_full().flex_shrink_0().into_any_element()
+                };
+
+                let code_col = div()
+                    .when(horizontal_split, |el| el.flex_1().min_w_0().min_h_0())
+                    .when(!horizontal_split, |el| el.w_full().flex_shrink_0())
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .child("Sandbox Cargo.toml"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_DIM))
+                                    .child(if runner == RunnerKind::None {
+                                        "Not used when Runner Kind is Typing Only"
+                                    } else {
+                                        "Cargo manifest used to compile and run lessons in this course"
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .when(horizontal_split, |el| el.flex_1().min_h(px(220.0)))
+                            .when(!horizontal_split, |el| el.h(px(280.0)).flex_shrink_0())
+                            .child(Editor::new(&self.c_cargo_toml).h_full()),
+                    );
+
+                let split_body: gpui::AnyElement = if horizontal_split {
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .gap_4()
+                        .child(form_col)
+                        .child(code_col)
+                        .into_any_element()
+                } else {
+                    div()
+                        .id("st-course-settings-split")
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_y_scrollbar()
+                        .pr_2()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .child(form_col)
+                        .child(code_col)
+                        .into_any_element()
+                };
+
+                div()
+                    .size_full()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_row()
                             .items_center()
                             .justify_between()
+                            .pb_2()
+                            .border_b_1()
+                            .border_color(rgb(palette::BORDER_SUBTLE))
                             .child(
                                 div()
                                     .text_sm()
@@ -2162,100 +2610,14 @@ impl StudioApp {
                                     })),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_3()
-                            .child(labeled_input("Slug", &self.c_slug))
-                            .child(labeled_input("Title", &self.c_title)),
-                    )
-                    .child(labeled_input("Tagline", &self.c_tagline))
-                    .child(labeled_textarea("Description", &self.c_description))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_end()
-                            .gap_3()
-                            .child(labeled_input("Language", &self.c_language))
-                            .child(labeled_input("Difficulty", &self.c_difficulty))
-                            .child(labeled_input("Accent Hex", &self.c_accent))
-                            .child(
-                                div()
-                                    .w(px(28.0))
-                                    .h(px(28.0))
-                                    .rounded_md()
-                                    .bg(rgb(accent))
-                                    .border_1()
-                                    .border_color(rgb(palette::BORDER_BUTTON))
-                                    .flex_shrink_0(),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .child("Runner Kind"),
-                            )
-                            .child(
-                                ButtonGroup::new("st-runner-group").small().children(
-                                    [
-                                        (RunnerKind::RustCli, "rust_cli (cargo run)"),
-                                        (RunnerKind::RustGpui, "rust_gpui (cargo check + preview)"),
-                                        (RunnerKind::None, "none (typing only)"),
-                                    ]
-                                    .into_iter()
-                                    .map(|(rk, label)| {
-                                        let active = runner == rk;
-                                        let id: SharedString = format!("st-rk-{label}").into();
-                                        let btn = Button::new(id).small().label(label).on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                if let Some(c) = this.courses.get_mut(c_idx) {
-                                                    c.bundle.runner_kind = rk;
-                                                    let slug = c.bundle.slug.clone();
-                                                    this.mark_dirty(slug);
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        );
-                                        if active {
-                                            btn.primary()
-                                        } else {
-                                            btn.secondary()
-                                        }
-                                    }),
-                                ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_3()
-                            .child(labeled_input("Project Name", &self.c_project_name))
-                            .child(labeled_input("Binary Name", &self.c_bin_name)),
-                    )
-                    .child(labeled_editor(
-                        "Sandbox Cargo.toml",
-                        &self.c_cargo_toml,
-                        190.0,
-                    ))
+                    .child(split_body)
                     .into_any_element()
             }
             Selection::CourseGlossary(c_idx) => {
-                let mut keys: Vec<String> = self.courses[c_idx]
-                    .bundle
-                    .glossary
-                    .keys()
-                    .cloned()
-                    .collect();
+                let Some(course) = self.courses.get(c_idx) else {
+                    return div().into_any_element();
+                };
+                let mut keys: Vec<String> = course.bundle.glossary.keys().cloned().collect();
                 keys.sort();
 
                 let token_rows: Vec<gpui::AnyElement> = keys
@@ -2357,11 +2719,20 @@ impl StudioApp {
                     .collect();
 
                 div()
+                    .id("st-glossary-pane")
+                    .size_full()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .pr_2()
                     .flex()
                     .flex_col()
                     .gap_3()
                     .child(
                         div()
+                            .pb_2()
+                            .border_b_1()
+                            .border_color(rgb(palette::BORDER_SUBTLE))
+                            .flex_shrink_0()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(palette::TEXT_TYPED))
@@ -2371,15 +2742,20 @@ impl StudioApp {
                         div()
                             .flex()
                             .flex_row()
-                            .gap_2()
-                            .child(labeled_input("Token Key", &self.g_token))
-                            .child(labeled_input("Badge", &self.g_badge))
-                            .child(labeled_input("Accent Hex", &self.g_accent)),
+                            .gap_3()
+                            .flex_shrink_0()
+                            .child(labeled_input("Token Key", &self.g_token).flex_1())
+                            .child(labeled_input("Badge", &self.g_badge).flex_1())
+                            .child(
+                                labeled_input("Accent Hex", &self.g_accent)
+                                    .w(px(136.0))
+                                    .flex_shrink_0(),
+                            ),
                     )
                     .child(labeled_input("Display Title", &self.g_title))
                     .child(labeled_textarea("Tooltip Summary", &self.g_summary))
                     .child(
-                        div().flex().flex_row().child(
+                        div().flex().flex_row().flex_shrink_0().child(
                             Button::new("st-save-gloss-btn")
                                 .primary()
                                 .small()
@@ -2390,30 +2766,56 @@ impl StudioApp {
                                 })),
                         ),
                     )
-                    .child(div().flex().flex_col().gap_1p5().children(token_rows))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .flex_shrink_0()
+                            .children(token_rows),
+                    )
                     .into_any_element()
             }
-            Selection::Season { .. } => div()
+            Selection::Chapter { .. } => div()
+                .id("st-chapter-pane")
+                .size_full()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .pr_2()
                 .flex()
                 .flex_col()
                 .gap_3()
                 .child(
                     div()
+                        .pb_2()
+                        .border_b_1()
+                        .border_color(rgb(palette::BORDER_SUBTLE))
+                        .flex_shrink_0()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(palette::TEXT_TYPED))
-                        .child("Season Settings"),
+                        .child("Chapter Settings"),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_row()
                         .gap_3()
-                        .child(labeled_input("Number (e.g. 01)", &self.s_number))
-                        .child(labeled_input("Season Title", &self.s_title)),
+                        .flex_shrink_0()
+                        .child(
+                            labeled_input("Number (e.g. 01)", &self.ch_number)
+                                .w(px(140.0))
+                                .flex_shrink_0(),
+                        )
+                        .child(labeled_input("Chapter Title", &self.ch_title).flex_1()),
                 )
                 .into_any_element(),
-            Selection::Episode { .. } => div()
+            Selection::Lesson { .. } => div()
+                .id("st-lesson-pane")
+                .size_full()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .pr_2()
                 .flex()
                 .flex_col()
                 .gap_3()
@@ -2421,59 +2823,84 @@ impl StudioApp {
                     div()
                         .flex()
                         .flex_row()
-                        .gap_2()
-                        .child(labeled_input("Episode Slug", &self.e_slug))
-                        .child(labeled_input("Number", &self.e_number))
-                        .child(labeled_input("Active File", &self.e_active_file)),
+                        .gap_3()
+                        .flex_shrink_0()
+                        .child(labeled_input("Lesson Slug", &self.l_slug).flex_1())
+                        .child(
+                            labeled_input("Number", &self.l_number)
+                                .w(px(110.0))
+                                .flex_shrink_0(),
+                        )
+                        .child(labeled_input("Active File", &self.l_active_file).flex_1()),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_row()
-                        .gap_2()
-                        .child(labeled_input("Title", &self.e_title))
-                        .child(labeled_input("Subtitle", &self.e_subtitle)),
+                        .gap_3()
+                        .flex_shrink_0()
+                        .child(labeled_input("Title", &self.l_title).flex_1())
+                        .child(labeled_input("Subtitle", &self.l_subtitle).flex_1()),
                 )
                 .child(labeled_input(
                     "Project Files (comma-separated)",
-                    &self.e_project_files,
+                    &self.l_project_files,
                 ))
-                .child(labeled_textarea("Lore / Context", &self.e_lore))
+                .child(labeled_textarea("Lore / Context", &self.l_lore))
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap_1p5()
+                        .flex_shrink_0()
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
+                                .flex_wrap()
                                 .items_center()
                                 .justify_between()
+                                .gap_2()
                                 .child(
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(palette::TEXT_MUTED))
                                         .child(
-                                            "Source Code (prefix static lines with /// @static)",
+                                            "Source Code (/// @static lines · /*@skip*/.../*@endskip*/ skips)",
                                         ),
                                 )
                                 .child(
-                                    Button::new("st-toggle-static-btn")
-                                        .secondary()
-                                        .xsmall()
-                                        .label("Toggle /// @static (⌃/)")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.toggle_static_on_source_cursor(window, cx);
-                                        })),
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            Button::new("st-toggle-skip-btn")
+                                                .secondary()
+                                                .xsmall()
+                                                .label("Toggle /*@skip*/ (⌃K)")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.toggle_skip_on_source_selection(window, cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("st-toggle-static-btn")
+                                                .secondary()
+                                                .xsmall()
+                                                .label("Toggle /// @static (⌃/)")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.toggle_static_on_source_cursor(window, cx);
+                                                })),
+                                        ),
                                 ),
                         )
                         .child(
                             div()
                                 .w_full()
-                                .h(px(340.0))
-                                .child(Editor::new(&self.e_source)),
+                                .h(px(360.0))
+                                .child(Editor::new(&self.l_source).h_full()),
                         ),
                 )
                 .into_any_element(),
@@ -2482,12 +2909,12 @@ impl StudioApp {
         div()
             .id("studio-center-pane")
             .size_full()
+            .min_h_0()
             .p_4()
             .rounded_xl()
             .bg(rgb(palette::BG_CARD))
             .border_1()
             .border_color(rgb(palette::BORDER_SUBTLE))
-            .overflow_y_scrollbar()
             .child(body)
             .into_any_element()
     }
@@ -2541,12 +2968,12 @@ impl Render for StudioApp {
             .admin_auth
             .as_ref()
             .is_some_and(|a| !a.is_service_key());
-        let selected_ep = match self.selection {
-            Some(Selection::Episode {
+        let selected_lesson = match self.selection {
+            Some(Selection::Lesson {
                 course_idx,
-                season_idx,
-                ep_idx,
-            }) => Some((course_idx, season_idx, ep_idx)),
+                chapter_idx,
+                lesson_idx,
+            }) => Some((course_idx, chapter_idx, lesson_idx)),
             _ => None,
         };
 
@@ -2561,16 +2988,16 @@ impl Render for StudioApp {
             .child(
                 resizable_panel()
                     .size_range(px(320.0)..px(2400.0))
-                    .child(self.render_center_pane(cx)),
+                    .child(self.render_center_pane(metrics.vp_w, cx)),
             )
             .child(
                 resizable_panel()
-                    .visible(selected_ep.is_some())
+                    .visible(selected_lesson.is_some())
                     .fixed()
                     .size(px(preview_w))
                     .size_range(px(260.0)..px(600.0))
-                    .when_some(selected_ep, |p, (c, s, e)| {
-                        p.child(self.render_episode_preview_pane(c, s, e, cx))
+                    .when_some(selected_lesson, |p, (c, ch, l)| {
+                        p.child(self.render_lesson_preview_pane(c, ch, l, cx))
                     }),
             );
 
@@ -2760,6 +3187,67 @@ impl Render for StudioApp {
     }
 }
 
+fn toggle_skip_in_source(
+    source: &str,
+    range: std::ops::Range<usize>,
+) -> Option<(String, std::ops::Range<usize>)> {
+    let start = range.start.min(source.len());
+    let end = range.end.min(source.len());
+    if !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+        return None;
+    }
+
+    if start < end {
+        let selected = &source[start..end];
+        if let Some(inner) = selected
+            .strip_prefix(SKIP_OPEN)
+            .and_then(|s| s.strip_suffix(SKIP_CLOSE))
+        {
+            let mut out = String::with_capacity(source.len() - SKIP_OPEN.len() - SKIP_CLOSE.len());
+            out.push_str(&source[..start]);
+            out.push_str(inner);
+            out.push_str(&source[end..]);
+            return Some((out, start..(start + inner.len())));
+        }
+
+        if source[..start].ends_with(SKIP_OPEN) && source[end..].starts_with(SKIP_CLOSE) {
+            let new_start = start - SKIP_OPEN.len();
+            let mut out = String::with_capacity(source.len() - SKIP_OPEN.len() - SKIP_CLOSE.len());
+            out.push_str(&source[..new_start]);
+            out.push_str(selected);
+            out.push_str(&source[(end + SKIP_CLOSE.len())..]);
+            return Some((out, new_start..(new_start + selected.len())));
+        }
+
+        let mut out = String::with_capacity(source.len() + SKIP_OPEN.len() + SKIP_CLOSE.len());
+        out.push_str(&source[..start]);
+        out.push_str(SKIP_OPEN);
+        out.push_str(selected);
+        out.push_str(SKIP_CLOSE);
+        out.push_str(&source[end..]);
+        let new_start = start + SKIP_OPEN.len();
+        return Some((out, new_start..(new_start + selected.len())));
+    }
+
+    // Collapsed cursor: if inside an existing `/*@skip*/.../*@endskip*/`, unwrap it.
+    let before = &source[..start];
+    let open_pos = before.rfind(SKIP_OPEN)?;
+    let after_open = open_pos + SKIP_OPEN.len();
+    if before[after_open..].contains(SKIP_CLOSE) {
+        return None;
+    }
+    let close_rel = source[start..].find(SKIP_CLOSE)?;
+    let close_pos = start + close_rel;
+    let inner = &source[after_open..close_pos];
+
+    let mut out = String::with_capacity(source.len() - SKIP_OPEN.len() - SKIP_CLOSE.len());
+    out.push_str(&source[..open_pos]);
+    out.push_str(inner);
+    out.push_str(&source[(close_pos + SKIP_CLOSE.len())..]);
+    let new_cursor = start.saturating_sub(SKIP_OPEN.len());
+    Some((out, new_cursor..new_cursor))
+}
+
 fn main() {
     application()
         .with_assets(gpui_kit_assets::Assets)
@@ -2785,4 +3273,349 @@ fn main() {
             .unwrap();
             cx.activate(true);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Selection, course_settings_horizontal_split, is_valid_hex_color, move_lesson_in_course,
+        next_unique_lesson_id, reorder_chapter_in_course, reorder_lesson_in_chapter,
+        toggle_skip_in_source,
+    };
+    use codestep::curriculum::{ChapterData, LessonData};
+
+    fn sample_lesson(id: &str, num: &str, title: &str) -> LessonData {
+        LessonData {
+            id: id.to_string(),
+            number: num.to_string(),
+            title: title.to_string(),
+            subtitle: String::new(),
+            active_file: "src/main.rs".to_string(),
+            project_files: vec!["src/main.rs".to_string()],
+            lore: String::new(),
+            source: "fn main() {}".to_string(),
+        }
+    }
+
+    fn sample_chapter(num: &str, title: &str) -> ChapterData {
+        ChapterData {
+            number: num.to_string(),
+            title: title.to_string(),
+            lessons: vec![],
+        }
+    }
+
+    #[test]
+    fn toggle_skip_wraps_and_unwraps_selection() {
+        let src = "div().bg(rgb(0x0b0e14))";
+        let start = src.find("rgb").unwrap();
+        let end = start + "rgb(0x0b0e14)".len();
+
+        let (wrapped, sel) = toggle_skip_in_source(src, start..end).unwrap();
+        assert_eq!(wrapped, "div().bg(/*@skip*/rgb(0x0b0e14)/*@endskip*/)");
+        assert_eq!(&wrapped[sel.clone()], "rgb(0x0b0e14)");
+
+        let (unwrapped, sel2) = toggle_skip_in_source(&wrapped, sel).unwrap();
+        assert_eq!(unwrapped, src);
+        assert_eq!(&unwrapped[sel2], "rgb(0x0b0e14)");
+    }
+
+    #[test]
+    fn toggle_skip_unwraps_from_collapsed_cursor_inside() {
+        let src = "let s = /*@skip*/\"hello\"/*@endskip*/;";
+        let cursor = src.find("hello").unwrap() + 2;
+        let (unwrapped, sel) = toggle_skip_in_source(src, cursor..cursor).unwrap();
+        assert_eq!(unwrapped, "let s = \"hello\";");
+        assert_eq!(sel.start, sel.end);
+
+        // Collapsed cursor outside any skip block is a no-op.
+        assert!(toggle_skip_in_source(&unwrapped, 0..0).is_none());
+    }
+
+    #[test]
+    fn reorder_chapter_remaps_selection_and_preserves_fields() {
+        let mut chapters = vec![
+            sample_chapter("00", "Prologue"),
+            sample_chapter("01", "Foundations"),
+            sample_chapter("02", "Ownership"),
+        ];
+
+        // Self-drop and OOB are no-ops
+        assert_eq!(
+            reorder_chapter_in_course(&mut chapters, 0, 1, 1, None),
+            (false, None)
+        );
+        assert_eq!(
+            reorder_chapter_in_course(&mut chapters, 0, 0, 5, None),
+            (false, None)
+        );
+
+        // Move chapter 0 down to index 2 while a lesson inside chapter 2 is selected
+        let sel = Some(Selection::Lesson {
+            course_idx: 0,
+            chapter_idx: 2,
+            lesson_idx: 1,
+        });
+        let (changed, next_sel) = reorder_chapter_in_course(&mut chapters, 0, 0, 2, sel);
+        assert!(changed);
+        assert_eq!(
+            chapters
+                .iter()
+                .map(|ch| ch.number.as_str())
+                .collect::<Vec<_>>(),
+            vec!["01", "02", "00"]
+        );
+        assert_eq!(
+            next_sel,
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 1,
+                lesson_idx: 1,
+            })
+        );
+
+        // Move chapter 2 back up to index 0 while chapter 2 itself is selected
+        let (changed, next_sel) = reorder_chapter_in_course(
+            &mut chapters,
+            0,
+            2,
+            0,
+            Some(Selection::Chapter {
+                course_idx: 0,
+                chapter_idx: 2,
+            }),
+        );
+        assert!(changed);
+        assert_eq!(chapters[0].number, "00");
+        assert_eq!(chapters[0].title, "Prologue");
+        assert_eq!(
+            next_sel,
+            Some(Selection::Chapter {
+                course_idx: 0,
+                chapter_idx: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn reorder_lesson_remaps_selection_and_preserves_ids() {
+        let mut lessons = vec![
+            sample_lesson("c1l01", "01", "Hello"),
+            sample_lesson("c1l02", "1a", "Borrow"),
+            sample_lesson("c1l03", "03", "Slices"),
+        ];
+
+        // Self-drop / OOB are no-ops
+        assert!(!reorder_lesson_in_chapter(&mut lessons, 0, 0, 2, 2, None).0);
+        assert!(!reorder_lesson_in_chapter(&mut lessons, 0, 0, 9, 0, None).0);
+
+        // Drag lesson 0 below lesson 2 while lesson 2 is selected -> selection shifts to 1
+        let sel = Some(Selection::Lesson {
+            course_idx: 0,
+            chapter_idx: 0,
+            lesson_idx: 2,
+        });
+        let (changed, next_sel) = reorder_lesson_in_chapter(&mut lessons, 0, 0, 0, 2, sel);
+        assert!(changed);
+        assert_eq!(
+            lessons.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec!["c1l02", "c1l03", "c1l01"]
+        );
+        assert_eq!(lessons[0].number, "1a");
+        assert_eq!(
+            next_sel,
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 0,
+                lesson_idx: 1,
+            })
+        );
+
+        // Selection in a different chapter is untouched
+        let other_sel = Some(Selection::Lesson {
+            course_idx: 0,
+            chapter_idx: 1,
+            lesson_idx: 0,
+        });
+        let (changed, next_sel) = reorder_lesson_in_chapter(&mut lessons, 0, 0, 2, 0, other_sel);
+        assert!(changed);
+        assert_eq!(next_sel, other_sel);
+    }
+
+    #[test]
+    fn course_settings_split_breakpoint_guards_narrow_viewports() {
+        assert!(!course_settings_horizontal_split(760.0));
+        assert!(!course_settings_horizontal_split(1079.0));
+        assert!(course_settings_horizontal_split(1080.0));
+        assert!(course_settings_horizontal_split(1440.0));
+    }
+
+    #[test]
+    fn hex_color_validation_accepts_valid_and_rejects_invalid() {
+        assert!(is_valid_hex_color("#22d3ee"));
+        assert!(is_valid_hex_color("#000000"));
+        assert!(is_valid_hex_color("#FFFFFF"));
+        assert!(is_valid_hex_color("38bdf8"));
+        assert!(!is_valid_hex_color(""));
+        assert!(!is_valid_hex_color("#"));
+        assert!(!is_valid_hex_color("#12345g"));
+        assert!(!is_valid_hex_color("#zzzzzz"));
+        assert!(!is_valid_hex_color("not-a-color"));
+    }
+
+    #[test]
+    fn move_lesson_across_chapters_inserts_appends_and_remaps_selection() {
+        let mut ch0 = sample_chapter("01", "Intro");
+        ch0.lessons = vec![
+            sample_lesson("c1l01", "01", "A"),
+            sample_lesson("c1l02", "02", "B"),
+            sample_lesson("c1l03", "03", "C"),
+        ];
+        let mut ch1 = sample_chapter("02", "Core");
+        ch1.lessons = vec![
+            sample_lesson("c2l01", "01", "X"),
+            sample_lesson("c2l02", "02", "Y"),
+        ];
+        let ch2 = sample_chapter("03", "Empty");
+        let mut chapters = vec![ch0, ch1, ch2];
+
+        // No-ops: dropping onto own chapter header, self-drop, or OOB indices.
+        assert!(!move_lesson_in_course(&mut chapters, 0, 0, 1, 0, None, None).0);
+        assert!(!move_lesson_in_course(&mut chapters, 0, 0, 1, 0, Some(1), None).0);
+        assert!(!move_lesson_in_course(&mut chapters, 0, 9, 0, 1, None, None).0);
+        assert!(!move_lesson_in_course(&mut chapters, 0, 0, 9, 1, None, None).0);
+        assert!(!move_lesson_in_course(&mut chapters, 0, 0, 0, 1, Some(9), None).0);
+
+        // 1. Move B (0, 1) into chapter 1 at index 1 (before Y) while B itself is selected.
+        let (changed, next_sel) = move_lesson_in_course(
+            &mut chapters,
+            0,
+            0,
+            1,
+            1,
+            Some(1),
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 0,
+                lesson_idx: 1,
+            }),
+        );
+        assert!(changed);
+        assert_eq!(
+            chapters[0]
+                .lessons
+                .iter()
+                .map(|l| l.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["c1l01", "c1l03"]
+        );
+        assert_eq!(
+            chapters[1]
+                .lessons
+                .iter()
+                .map(|l| l.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["c2l01", "c1l02", "c2l02"]
+        );
+        // Immutable id & number preserved
+        assert_eq!(chapters[1].lessons[1].id, "c1l02");
+        assert_eq!(chapters[1].lessons[1].number, "02");
+        assert_eq!(
+            next_sel,
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 1,
+                lesson_idx: 1,
+            })
+        );
+
+        // 2. Move A (0, 0) into chapter 1 at index 0 while Y (1, 2) is selected -> Y shifts to (1, 3).
+        let (changed, next_sel) = move_lesson_in_course(
+            &mut chapters,
+            0,
+            0,
+            0,
+            1,
+            Some(0),
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 1,
+                lesson_idx: 2,
+            }),
+        );
+        assert!(changed);
+        assert_eq!(
+            next_sel,
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 1,
+                lesson_idx: 3,
+            })
+        );
+
+        // 3. Append X (1, 1) onto empty chapter 2 header (None) while Y (1, 3) is selected -> Y shifts to (1, 2).
+        let (changed, next_sel) = move_lesson_in_course(
+            &mut chapters,
+            0,
+            1,
+            1,
+            2,
+            None,
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 1,
+                lesson_idx: 3,
+            }),
+        );
+        assert!(changed);
+        assert_eq!(
+            chapters[2]
+                .lessons
+                .iter()
+                .map(|l| l.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["c2l01"]
+        );
+        assert_eq!(
+            next_sel,
+            Some(Selection::Lesson {
+                course_idx: 0,
+                chapter_idx: 1,
+                lesson_idx: 2,
+            })
+        );
+
+        // 4. Selection in another course is untouched.
+        let other_course_sel = Some(Selection::Lesson {
+            course_idx: 1,
+            chapter_idx: 0,
+            lesson_idx: 0,
+        });
+        let (changed, next_sel) =
+            move_lesson_in_course(&mut chapters, 0, 2, 0, 0, None, other_course_sel);
+        assert!(changed);
+        assert_eq!(next_sel, other_course_sel);
+        assert!(chapters[2].lessons.is_empty());
+        assert_eq!(
+            chapters[0]
+                .lessons
+                .iter()
+                .map(|l| l.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["c1l03", "c2l01"]
+        );
+    }
+
+    #[test]
+    fn next_unique_lesson_id_avoids_collisions_across_chapters() {
+        let mut ch0 = sample_chapter("01", "First");
+        ch0.lessons = vec![sample_lesson("c2l01", "01", "Moved from Ch2")];
+        let ch1 = sample_chapter("02", "Second");
+        let chapters = vec![ch0, ch1];
+
+        // Chapter 1 is empty, so naive local check would emit "c2l01", which collides with ch0!
+        let (num, id) = next_unique_lesson_id(&chapters, 1);
+        assert_eq!(num, 2);
+        assert_eq!(id, "c2l02");
+    }
 }

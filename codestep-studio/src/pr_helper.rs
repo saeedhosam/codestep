@@ -272,15 +272,15 @@ pub fn create_course_pr(workspace_root: &Path, course: &AdminCourse) -> Result<P
         "## Course Submission\n\n\
          - **Course:** {} (`{}`)\n\
          - **Language:** {} · **Difficulty:** {}\n\
-         - **Seasons:** {} · **Episodes:** {}\n\
+         - **Chapters:** {} · **Lessons:** {}\n\
          - **File:** `{}`\n\n\
          Submitted via CodeStep Studio.",
         course.bundle.title,
         safe_slug,
         course.bundle.language,
         course.bundle.difficulty,
-        course.bundle.seasons.len(),
-        course.bundle.total_episodes(),
+        course.bundle.chapters.len(),
+        course.bundle.total_lessons(),
         rel_path
     );
     let pr = Command::new("gh")

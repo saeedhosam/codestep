@@ -135,7 +135,7 @@ impl CodeStepApp {
                     .gap_5()
                     .when_some(continue_course, |body, course| {
                         let slug = course.slug.clone();
-                        let (done_eps, total_eps) = self.course_episode_progress(course);
+                        let (done_lessons, total_lessons) = self.course_lesson_progress(course);
                         body.child(
                             div()
                                 .p_4()
@@ -174,7 +174,7 @@ impl CodeStepApp {
                                                 .text_xs()
                                                 .text_color(rgb(palette::TEXT_MUTED))
                                                 .child(format!(
-                                                    "{done_eps} / {total_eps} episodes completed · {}",
+                                                    "{done_lessons} / {total_lessons} lessons completed · {}",
                                                     course.tagline
                                                 )),
                                         ),
@@ -314,8 +314,8 @@ impl CodeStepApp {
         let slug_update = course.slug.clone();
         let slug_remove = course.slug.clone();
         let course_title = course.title.clone();
-        let (done_eps, total_eps) = self.course_episode_progress(course);
-        let pct = (done_eps * 100).checked_div(total_eps).unwrap_or(0);
+        let (done_lessons, total_lessons) = self.course_lesson_progress(course);
+        let pct = (done_lessons * 100).checked_div(total_lessons).unwrap_or(0);
         let remote_ver = self
             .remote_catalog
             .iter()
@@ -395,7 +395,7 @@ impl CodeStepApp {
                                     .justify_between()
                                     .text_xs()
                                     .text_color(rgb(palette::TEXT_DIM))
-                                    .child(format!("{done_eps}/{total_eps} episodes"))
+                                    .child(format!("{done_lessons}/{total_lessons} lessons"))
                                     .child(format!("{pct}%")),
                             )
                             .child(
@@ -419,7 +419,11 @@ impl CodeStepApp {
                             .success()
                             .small()
                             .icon(IconName::Play)
-                            .label(if done_eps > 0 { "Continue" } else { "Start" })
+                            .label(if done_lessons > 0 {
+                                "Continue"
+                            } else {
+                                "Start"
+                            })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_course(&slug_open, window, cx);
                             })),
@@ -564,8 +568,8 @@ impl CodeStepApp {
                             )
                             .child(div().text_xs().text_color(rgb(palette::TEXT_DIM)).child(
                                 format!(
-                                    "{} seasons · {} eps",
-                                    summary.season_count, summary.episode_count
+                                    "{} chapters · {} lessons",
+                                    summary.chapter_count, summary.lesson_count
                                 ),
                             )),
                     )

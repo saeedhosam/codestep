@@ -68,10 +68,10 @@ pub(crate) struct CodeStepApp {
     pub(crate) all_progress: SavedProgress,
     pub(crate) focus_handle: FocusHandle,
     focused_once: bool,
-    pub(crate) selected_season: usize,
-    pub(crate) selected_episode: usize,
+    pub(crate) selected_chapter: usize,
+    pub(crate) selected_lesson: usize,
     pub(crate) selector_open: bool,
-    pub(crate) expanded_season: Option<usize>,
+    pub(crate) expanded_chapter: Option<usize>,
     pub(crate) sidebar_open: bool,
     pub(crate) lore_open: bool,
     pub(crate) preview_view: Entity<PreviewView>,
@@ -84,7 +84,7 @@ pub(crate) struct CodeStepApp {
     catalog_task: Option<Task<()>>,
     download_tasks: HashMap<String, Task<()>>,
     course_progress_cache: HashMap<String, (usize, usize)>,
-    ep_matched_cache: HashMap<String, usize>,
+    lesson_matched_cache: HashMap<String, usize>,
     pub(crate) terminal_status: SharedString,
     pub(crate) terminal_output: SharedString,
     pub(crate) terminal_scroll: ScrollHandle,
@@ -94,8 +94,8 @@ pub(crate) struct CodeStepApp {
     line_buffers: Vec<String>,
     cursor_line: usize,
     cursor_col: usize,
-    saved_buffers_by_ep: HashMap<String, Vec<String>>,
-    ep_target_lens: HashMap<String, usize>,
+    saved_buffers_by_lesson: HashMap<String, Vec<String>>,
+    lesson_target_lens: HashMap<String, usize>,
     hovered_doc: Option<(usize, usize, TokenDoc)>,
     pinned_doc: Option<(usize, usize, TokenDoc)>,
     muted_docs: HashSet<String>,
@@ -114,6 +114,41 @@ fn char_to_byte_idx(s: &str, char_col: usize) -> usize {
     s.char_indices()
         .nth(char_col)
         .map_or(s.len(), |(byte_idx, _)| byte_idx)
+}
+
+/// Finds the contiguous run of `auto_skip` spans containing `cursor_col`.
+/// Returns `(run_start_col, run_end_col, last_span_idx_in_run, concatenated_text)`.
+fn active_skip_run(
+    spans: &[TokenSpan],
+    cursor_col: usize,
+) -> Option<(usize, usize, usize, String)> {
+    let mut col = 0usize;
+    let mut i = 0usize;
+    while i < spans.len() {
+        let len = spans[i].text.chars().count();
+        if !spans[i].auto_skip {
+            col += len;
+            i += 1;
+            continue;
+        }
+        let run_start = col;
+        let mut run_end = col + len;
+        let mut end_span_idx = i;
+        let mut text = spans[i].text.clone();
+        i += 1;
+        while i < spans.len() && spans[i].auto_skip {
+            let next_len = spans[i].text.chars().count();
+            run_end += next_len;
+            end_span_idx = i;
+            text.push_str(&spans[i].text);
+            i += 1;
+        }
+        if cursor_col >= run_start && cursor_col < run_end {
+            return Some((run_start, run_end, end_span_idx, text));
+        }
+        col = run_end;
+    }
+    None
 }
 
 fn line_text(line: &LineSpec) -> String {
@@ -235,10 +270,10 @@ impl CodeStepApp {
             all_progress,
             focus_handle: cx.focus_handle(),
             focused_once: false,
-            selected_season: 0,
-            selected_episode: 0,
+            selected_chapter: 0,
+            selected_lesson: 0,
             selector_open: false,
-            expanded_season: Some(0),
+            expanded_chapter: Some(0),
             sidebar_open: true,
             lore_open: true,
             preview_view,
@@ -251,7 +286,7 @@ impl CodeStepApp {
             catalog_task: None,
             download_tasks: HashMap::new(),
             course_progress_cache,
-            ep_matched_cache: HashMap::new(),
+            lesson_matched_cache: HashMap::new(),
             terminal_status: "IDLE".into(),
             terminal_output: "Press ⌃ ↵ (Run) to compile your code.".into(),
             terminal_scroll: ScrollHandle::new(),
@@ -261,8 +296,8 @@ impl CodeStepApp {
             line_buffers: Vec::new(),
             cursor_line: 0,
             cursor_col: 0,
-            saved_buffers_by_ep: HashMap::new(),
-            ep_target_lens: HashMap::new(),
+            saved_buffers_by_lesson: HashMap::new(),
+            lesson_target_lens: HashMap::new(),
             hovered_doc: None,
             pinned_doc: None,
             muted_docs,
@@ -378,18 +413,19 @@ impl CodeStepApp {
         course: &CourseBundle,
         all_progress: &SavedProgress,
     ) -> (usize, usize) {
-        let total_eps = course.total_episodes();
+        let total_lessons = course.total_lessons();
         let saved = all_progress.courses.get(&course.slug);
         let Some(cp) = saved else {
-            return (0, total_eps);
+            return (0, total_lessons);
         };
         let mut completed = 0usize;
-        for season in &course.seasons {
-            for ep in &season.episodes {
-                if let Some(saved_str) = cp.typed_by_ep.get(&ep.id)
+        for chapter in &course.chapters {
+            for lesson in &chapter.lessons {
+                if let Some(saved_str) = cp.typed_by_lesson.get(&lesson.id)
                     && !saved_str.is_empty()
                 {
-                    let parsed = parse_episode_source_with_glossary(&ep.source, &course.glossary);
+                    let parsed =
+                        parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
                     let targets = build_target_lines(&parsed);
                     let total = count_target_chars(&parsed, &targets);
                     let bufs = restore_buffers(&parsed, &targets, saved_str);
@@ -400,14 +436,14 @@ impl CodeStepApp {
                 }
             }
         }
-        (completed, total_eps)
+        (completed, total_lessons)
     }
 
-    pub(crate) fn course_episode_progress(&self, course: &CourseBundle) -> (usize, usize) {
+    pub(crate) fn course_lesson_progress(&self, course: &CourseBundle) -> (usize, usize) {
         self.course_progress_cache
             .get(&course.slug)
             .copied()
-            .unwrap_or_else(|| (0, course.total_episodes()))
+            .unwrap_or_else(|| (0, course.total_lessons()))
     }
 
     pub(crate) fn open_course(&mut self, slug: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -419,7 +455,7 @@ impl CodeStepApp {
         else {
             return;
         };
-        let Some(first_non_empty) = course.seasons.iter().position(|s| !s.episodes.is_empty())
+        let Some(first_non_empty) = course.chapters.iter().position(|c| !c.lessons.is_empty())
         else {
             return;
         };
@@ -431,45 +467,46 @@ impl CodeStepApp {
             .cloned()
             .unwrap_or_default();
 
-        let mut ep_target_lens = HashMap::new();
-        let mut ep_matched_cache = HashMap::new();
-        let mut saved_buffers_by_ep: HashMap<String, Vec<String>> = HashMap::new();
-        for season in &course.seasons {
-            for ep in &season.episodes {
-                let parsed = parse_episode_source_with_glossary(&ep.source, &course.glossary);
+        let mut lesson_target_lens = HashMap::new();
+        let mut lesson_matched_cache = HashMap::new();
+        let mut saved_buffers_by_lesson: HashMap<String, Vec<String>> = HashMap::new();
+        for chapter in &course.chapters {
+            for lesson in &chapter.lessons {
+                let parsed = parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
                 let targets = build_target_lines(&parsed);
                 let max_len = count_target_chars(&parsed, &targets);
-                ep_target_lens.insert(ep.id.clone(), max_len);
-                if let Some(saved_str) = saved_course.typed_by_ep.get(&ep.id)
+                lesson_target_lens.insert(lesson.id.clone(), max_len);
+                if let Some(saved_str) = saved_course.typed_by_lesson.get(&lesson.id)
                     && !saved_str.is_empty()
                 {
                     let bufs = restore_buffers(&parsed, &targets, saved_str);
                     let matched = count_matched_chars(&parsed, &bufs, &targets);
-                    ep_matched_cache.insert(ep.id.clone(), matched);
-                    saved_buffers_by_ep.insert(ep.id.clone(), bufs);
+                    lesson_matched_cache.insert(lesson.id.clone(), matched);
+                    saved_buffers_by_lesson.insert(lesson.id.clone(), bufs);
                 }
             }
         }
 
-        let candidate_season = saved_course
-            .selected_season
-            .min(course.seasons.len().saturating_sub(1));
-        let selected_season = if course.seasons[candidate_season].episodes.is_empty() {
+        let candidate_chapter = saved_course
+            .selected_chapter
+            .min(course.chapters.len().saturating_sub(1));
+        let selected_chapter = if course.chapters[candidate_chapter].lessons.is_empty() {
             first_non_empty
         } else {
-            candidate_season
+            candidate_chapter
         };
-        let selected_episode = saved_course.selected_episode.min(
-            course.seasons[selected_season]
-                .episodes
+        let selected_lesson = saved_course.selected_lesson.min(
+            course.chapters[selected_chapter]
+                .lessons
                 .len()
                 .saturating_sub(1),
         );
-        let active_ep = &course.seasons[selected_season].episodes[selected_episode];
-        let current_lines = parse_episode_source_with_glossary(&active_ep.source, &course.glossary);
+        let active_lesson = &course.chapters[selected_chapter].lessons[selected_lesson];
+        let current_lines =
+            parse_lesson_source_with_glossary(&active_lesson.source, &course.glossary);
         let target_lines = build_target_lines(&current_lines);
-        let line_buffers = saved_buffers_by_ep
-            .get(&active_ep.id)
+        let line_buffers = saved_buffers_by_lesson
+            .get(&active_lesson.id)
             .cloned()
             .unwrap_or_else(|| build_empty_buffers(&current_lines, &target_lines));
         let (cursor_line, cursor_col) = Self::initial_cursor(&current_lines, &line_buffers);
@@ -478,9 +515,9 @@ impl CodeStepApp {
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
         self.screen = AppScreen::Workspace;
-        self.selected_season = selected_season;
-        self.selected_episode = selected_episode;
-        self.expanded_season = Some(selected_season);
+        self.selected_chapter = selected_chapter;
+        self.selected_lesson = selected_lesson;
+        self.expanded_chapter = Some(selected_chapter);
         self.selector_open = false;
         self.preview_open = false;
         self.terminal_open = false;
@@ -492,9 +529,9 @@ impl CodeStepApp {
         self.line_buffers = line_buffers;
         self.cursor_line = cursor_line;
         self.cursor_col = cursor_col;
-        self.saved_buffers_by_ep = saved_buffers_by_ep;
-        self.ep_target_lens = ep_target_lens;
-        self.ep_matched_cache = ep_matched_cache;
+        self.saved_buffers_by_lesson = saved_buffers_by_lesson;
+        self.lesson_target_lens = lesson_target_lens;
+        self.lesson_matched_cache = lesson_matched_cache;
         self.hovered_doc = None;
         self.pinned_doc = None;
         self.collapsed_dirs.clear();
@@ -544,48 +581,56 @@ impl CodeStepApp {
     fn persist_progress(&mut self) {
         if let Some(course) = self.active_course.clone() {
             let mut typed_map: HashMap<String, String> = HashMap::new();
-            let active_ep_id = self.current_episode().id.clone();
-            for season in &course.seasons {
-                for ep in &season.episodes {
-                    if ep.id == active_ep_id {
+            let active_lesson_id = self.current_lesson().id.clone();
+            for chapter in &course.chapters {
+                for lesson in &chapter.lessons {
+                    if lesson.id == active_lesson_id {
                         let s = serialize_buffers(&self.current_lines, &self.line_buffers);
                         if !s.is_empty() {
-                            typed_map.insert(ep.id.clone(), s);
+                            typed_map.insert(lesson.id.clone(), s);
                         }
-                    } else if let Some(bufs) = self.saved_buffers_by_ep.get(&ep.id) {
+                    } else if let Some(bufs) = self.saved_buffers_by_lesson.get(&lesson.id) {
                         let parsed =
-                            parse_episode_source_with_glossary(&ep.source, &course.glossary);
+                            parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
                         let s = serialize_buffers(&parsed, bufs);
                         if !s.is_empty() {
-                            typed_map.insert(ep.id.clone(), s);
+                            typed_map.insert(lesson.id.clone(), s);
                         }
                     }
                 }
             }
             let active_matched =
                 count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines);
-            self.ep_matched_cache
-                .insert(active_ep_id.clone(), active_matched);
+            self.lesson_matched_cache
+                .insert(active_lesson_id.clone(), active_matched);
             let completed = course
-                .seasons
+                .chapters
                 .iter()
-                .flat_map(|s| s.episodes.iter())
-                .filter(|ep| {
-                    let total = self.ep_target_lens.get(&ep.id).copied().unwrap_or(0);
-                    let matched = self.ep_matched_cache.get(&ep.id).copied().unwrap_or(0);
+                .flat_map(|c| c.lessons.iter())
+                .filter(|lesson| {
+                    let total = self
+                        .lesson_target_lens
+                        .get(&lesson.id)
+                        .copied()
+                        .unwrap_or(0);
+                    let matched = self
+                        .lesson_matched_cache
+                        .get(&lesson.id)
+                        .copied()
+                        .unwrap_or(0);
                     total > 0 && matched >= total
                 })
                 .count();
             self.course_progress_cache
-                .insert(course.slug.clone(), (completed, course.total_episodes()));
+                .insert(course.slug.clone(), (completed, course.total_lessons()));
 
             self.all_progress.last_course = Some(course.slug.clone());
             self.all_progress.courses.insert(
                 course.slug,
                 CourseProgress {
-                    selected_season: self.selected_season,
-                    selected_episode: self.selected_episode,
-                    typed_by_ep: typed_map,
+                    selected_chapter: self.selected_chapter,
+                    selected_lesson: self.selected_lesson,
+                    typed_by_lesson: typed_map,
                 },
             );
         }
@@ -671,7 +716,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if path == self.current_episode().active_file {
+        if path == self.current_lesson().active_file {
             self.viewing_file = None;
             self.readonly_editor = None;
             self.pending_scroll_sync = true;
@@ -709,27 +754,27 @@ impl CodeStepApp {
         {
             toml.clone()
         } else {
-            let mut found: Option<&EpisodeData> = None;
-            'outer: for (s_idx, season) in course.seasons.iter().enumerate() {
-                for (e_idx, ep) in season.episodes.iter().enumerate() {
-                    if ep.active_file == path {
-                        found = Some(ep);
+            let mut found: Option<&LessonData> = None;
+            'outer: for (c_idx, chapter) in course.chapters.iter().enumerate() {
+                for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
+                    if lesson.active_file == path {
+                        found = Some(lesson);
                     }
-                    if s_idx == self.selected_season && e_idx == self.selected_episode {
+                    if c_idx == self.selected_chapter && l_idx == self.selected_lesson {
                         break 'outer;
                     }
                 }
             }
-            if let Some(ep) = found {
-                if let Some(saved_bufs) = self.saved_buffers_by_ep.get(&ep.id) {
+            if let Some(lesson) = found {
+                if let Some(saved_bufs) = self.saved_buffers_by_lesson.get(&lesson.id) {
                     let has_any_typed = saved_bufs.iter().any(|l| !l.trim().is_empty());
                     if has_any_typed {
                         saved_bufs.join("\n")
                     } else {
-                        ep.source.clone()
+                        lesson.source.clone()
                     }
                 } else {
-                    ep.source.clone()
+                    lesson.source.clone()
                 }
             } else {
                 format!(
@@ -739,18 +784,7 @@ impl CodeStepApp {
             }
         };
 
-        raw_source
-            .lines()
-            .map(|l| {
-                let t = l.trim_start();
-                if let Some(rest) = t.strip_prefix("/// @static") {
-                    rest.strip_prefix(' ').unwrap_or(rest)
-                } else {
-                    l
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        codestep::glossary::strip_source_annotations(&raw_source)
     }
 
     fn request_scroll_sync(&mut self) {
@@ -779,71 +813,78 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    pub(crate) fn current_season(&self) -> &SeasonData {
-        &self.active_course().seasons[self.selected_season]
+    pub(crate) fn current_chapter(&self) -> &ChapterData {
+        &self.active_course().chapters[self.selected_chapter]
     }
 
-    pub(crate) fn current_episode(&self) -> &EpisodeData {
-        &self.current_season().episodes[self.selected_episode]
+    pub(crate) fn current_lesson(&self) -> &LessonData {
+        &self.current_chapter().lessons[self.selected_lesson]
     }
 
-    pub(crate) fn next_episode_target(&self) -> Option<(usize, usize, &'static str)> {
+    pub(crate) fn next_lesson_target(&self) -> Option<(usize, usize, &'static str)> {
         let course = self.active_course();
-        let cur_season = self.current_season();
-        if self.selected_episode + 1 < cur_season.episodes.len() {
+        let cur_chapter = self.current_chapter();
+        if self.selected_lesson + 1 < cur_chapter.lessons.len() {
             Some((
-                self.selected_season,
-                self.selected_episode + 1,
-                "Next Episode",
+                self.selected_chapter,
+                self.selected_lesson + 1,
+                "Next Lesson",
             ))
         } else {
-            ((self.selected_season + 1)..course.seasons.len())
-                .find(|&s| !course.seasons[s].episodes.is_empty())
-                .map(|s| (s, 0, "Next Season"))
+            ((self.selected_chapter + 1)..course.chapters.len())
+                .find(|&c| !course.chapters[c].lessons.is_empty())
+                .map(|c| (c, 0, "Next Chapter"))
         }
     }
 
-    fn prev_episode_target(&self) -> Option<(usize, usize)> {
+    fn prev_lesson_target(&self) -> Option<(usize, usize)> {
         let course = self.active_course();
-        if self.selected_episode > 0 {
-            Some((self.selected_season, self.selected_episode - 1))
+        if self.selected_lesson > 0 {
+            Some((self.selected_chapter, self.selected_lesson - 1))
         } else {
-            (0..self.selected_season)
+            (0..self.selected_chapter)
                 .rev()
-                .find(|&s| !course.seasons[s].episodes.is_empty())
-                .map(|s| (s, course.seasons[s].episodes.len() - 1))
+                .find(|&c| !course.chapters[c].lessons.is_empty())
+                .map(|c| (c, course.chapters[c].lessons.len() - 1))
         }
     }
 
-    pub(crate) fn ep_completion_pct(&self, ep: &EpisodeData) -> usize {
-        let total = self.ep_target_lens.get(&ep.id).copied().unwrap_or(0);
+    pub(crate) fn lesson_completion_pct(&self, lesson: &LessonData) -> usize {
+        let total = self
+            .lesson_target_lens
+            .get(&lesson.id)
+            .copied()
+            .unwrap_or(0);
         if total == 0 {
             return 0;
         }
-        let matched = if ep.id == self.current_episode().id {
+        let matched = if lesson.id == self.current_lesson().id {
             count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines)
         } else {
-            self.ep_matched_cache.get(&ep.id).copied().unwrap_or(0)
+            self.lesson_matched_cache
+                .get(&lesson.id)
+                .copied()
+                .unwrap_or(0)
         };
         ((matched.min(total) * 100) / total).min(100)
     }
 
-    pub(crate) fn select_episode(
+    pub(crate) fn select_lesson(
         &mut self,
-        season_idx: usize,
-        ep_idx: usize,
+        chapter_idx: usize,
+        lesson_idx: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((ep_id, ep_source, glossary)) = self
+        let Some((lesson_id, lesson_source, glossary)) = self
             .active_course
             .as_ref()
-            .and_then(|c| c.seasons.get(season_idx))
-            .and_then(|s| s.episodes.get(ep_idx))
-            .map(|ep| {
+            .and_then(|c| c.chapters.get(chapter_idx))
+            .and_then(|ch| ch.lessons.get(lesson_idx))
+            .map(|lesson| {
                 (
-                    ep.id.clone(),
-                    ep.source.clone(),
+                    lesson.id.clone(),
+                    lesson.source.clone(),
                     self.active_course().glossary.clone(),
                 )
             })
@@ -851,23 +892,24 @@ impl CodeStepApp {
             return;
         };
 
-        let prev_id = self.current_episode().id.clone();
+        let prev_id = self.current_lesson().id.clone();
         let prev_matched =
             count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines);
-        self.ep_matched_cache.insert(prev_id.clone(), prev_matched);
+        self.lesson_matched_cache
+            .insert(prev_id.clone(), prev_matched);
         let prev_bufs = std::mem::take(&mut self.line_buffers);
-        self.saved_buffers_by_ep.insert(prev_id, prev_bufs);
+        self.saved_buffers_by_lesson.insert(prev_id, prev_bufs);
 
-        self.selected_season = season_idx;
-        self.selected_episode = ep_idx;
-        self.expanded_season = Some(season_idx);
+        self.selected_chapter = chapter_idx;
+        self.selected_lesson = lesson_idx;
+        self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
 
-        self.current_lines = parse_episode_source_with_glossary(&ep_source, &glossary);
+        self.current_lines = parse_lesson_source_with_glossary(&lesson_source, &glossary);
         self.target_lines = build_target_lines(&self.current_lines);
         self.line_buffers = self
-            .saved_buffers_by_ep
-            .get(&ep_id)
+            .saved_buffers_by_lesson
+            .get(&lesson_id)
             .cloned()
             .unwrap_or_else(|| build_empty_buffers(&self.current_lines, &self.target_lines));
         let (ln, col) = Self::initial_cursor(&self.current_lines, &self.line_buffers);
@@ -911,13 +953,13 @@ impl CodeStepApp {
             .clone()
             .unwrap_or_else(|| project_name.clone());
 
-        let ep = self.current_episode();
-        let season_idx = self.selected_season;
-        let ep_idx = self.selected_episode;
-        let ep_id = ep.id.clone();
-        let ep_title = ep.title.clone();
-        let ep_subtitle = ep.subtitle.clone();
-        let is_bin = ep.source.contains("fn main()");
+        let lesson = self.current_lesson();
+        let chapter_idx = self.selected_chapter;
+        let lesson_idx = self.selected_lesson;
+        let lesson_id = lesson.id.clone();
+        let lesson_title = lesson.title.clone();
+        let lesson_subtitle = lesson.subtitle.clone();
+        let is_bin = lesson.source.contains("fn main()");
         let learner_source = self.assemble_learner_source();
 
         self.cancel_active_run();
@@ -932,7 +974,7 @@ impl CodeStepApp {
         self.compiler_error_lines.clear();
 
         let cmd_label = match (runner_kind, is_bin) {
-            (RunnerKind::None, _) => format!("codestep verify {ep_id}"),
+            (RunnerKind::None, _) => format!("codestep verify {lesson_id}"),
             (RunnerKind::RustCli, true) => format!("cargo run --bin {bin_name}"),
             (_, true) => format!("cargo check --bin {bin_name}"),
             (_, false) => "cargo check --lib".to_string(),
@@ -946,7 +988,7 @@ impl CodeStepApp {
 
         let course_slug_check = course_slug.clone();
         let task = cx.spawn(async move |this, cx| {
-            let ep_title_bg = ep_title.clone();
+            let lesson_title_bg = lesson_title.clone();
             let result = cx
                 .background_spawn(async move {
                     sandbox::run_course_check(
@@ -955,7 +997,7 @@ impl CodeStepApp {
                         &runner_config,
                         &learner_source,
                         is_bin,
-                        &ep_title_bg,
+                        &lesson_title_bg,
                         cancel,
                     )
                 })
@@ -968,14 +1010,14 @@ impl CodeStepApp {
                 view.run_task = None;
                 view.run_cancel = None;
                 view.terminal_running = false;
-                let still_same_episode = view.screen == AppScreen::Workspace
+                let still_same_lesson = view.screen == AppScreen::Workspace
                     && view
                         .active_course
                         .as_ref()
                         .is_some_and(|c| c.slug == course_slug_check)
-                    && view.selected_season == season_idx
-                    && view.selected_episode == ep_idx;
-                if !still_same_episode {
+                    && view.selected_chapter == chapter_idx
+                    && view.selected_lesson == lesson_idx;
+                if !still_same_lesson {
                     view.terminal_status = "IDLE".into();
                     cx.notify();
                     return;
@@ -994,14 +1036,21 @@ impl CodeStepApp {
                         && course_slug_check == DEFAULT_GPUI_COURSE_SLUG
                     {
                         view.preview_view.update(cx, |v, cx| {
-                            v.set_episode(season_idx, ep_idx, ep_id, ep_title, ep_subtitle, cx)
+                            v.set_lesson(
+                                chapter_idx,
+                                lesson_idx,
+                                lesson_id,
+                                lesson_title,
+                                lesson_subtitle,
+                                cx,
+                            )
                         });
                         view.preview_open = true;
                     }
                 } else if result.ok {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = format!(
-                        "{}note: check passed — finish the remaining episode lines to complete this episode.\n",
+                        "{}note: check passed — finish the remaining lesson lines to complete this lesson.\n",
                         result.output
                     )
                     .into();
@@ -1142,34 +1191,29 @@ impl CodeStepApp {
         }
         self.compiler_error_lines.remove(&line_idx);
 
-        // If cursor is inside/at the start of an auto_skip literal (string or hex color),
-        // insert the remaining characters of that literal directly into the real buffer.
-        let mut span_start = 0usize;
-        for span in &line.spans {
-            let span_len = span.text.chars().count();
-            let span_end = span_start + span_len;
-            if span.auto_skip && self.cursor_col >= span_start && self.cursor_col < span_end {
-                let target_slice: String = span
-                    .text
-                    .chars()
-                    .skip(self.cursor_col - span_start)
-                    .collect();
-                // Avoid duplicating an auto-closed trailing quote if already present.
-                let cur_chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
-                let mut to_insert = target_slice;
-                if to_insert.ends_with('"') && cur_chars.get(self.cursor_col) == Some(&'"') {
-                    to_insert.pop();
-                    let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-                    self.line_buffers[line_idx].insert_str(byte_idx, &to_insert);
-                    self.cursor_col += to_insert.chars().count() + 1;
-                } else {
-                    let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-                    self.line_buffers[line_idx].insert_str(byte_idx, &to_insert);
-                    self.cursor_col += to_insert.chars().count();
-                }
-                return;
+        // If cursor is inside/at the start of a manually marked `auto_skip` region,
+        // insert the remaining characters of that contiguous skip run into the buffer.
+        if let Some((run_start, _run_end, _end_span_idx, run_text)) =
+            active_skip_run(&line.spans, self.cursor_col)
+        {
+            let target_slice: String = run_text.chars().skip(self.cursor_col - run_start).collect();
+            // Avoid duplicating an auto-closed trailing delimiter if already present.
+            let cur_chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
+            let mut to_insert = target_slice;
+            if let Some(last_ch) = to_insert.chars().last()
+                && matches!(last_ch, '"' | ')' | ']' | '}')
+                && cur_chars.get(self.cursor_col) == Some(&last_ch)
+            {
+                to_insert.pop();
+                let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
+                self.line_buffers[line_idx].insert_str(byte_idx, &to_insert);
+                self.cursor_col += to_insert.chars().count() + 1;
+            } else {
+                let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
+                self.line_buffers[line_idx].insert_str(byte_idx, &to_insert);
+                self.cursor_col += to_insert.chars().count();
             }
-            span_start = span_end;
+            return;
         }
 
         // Otherwise insert 4 spaces (standard Rust indentation).
@@ -1280,14 +1324,14 @@ impl CodeStepApp {
                     return;
                 }
                 "," => {
-                    if let Some((s, e)) = self.prev_episode_target() {
-                        self.select_episode(s, e, window, cx);
+                    if let Some((c, l)) = self.prev_lesson_target() {
+                        self.select_lesson(c, l, window, cx);
                     }
                     return;
                 }
                 "." => {
-                    if let Some((s, e, _)) = self.next_episode_target() {
-                        self.select_episode(s, e, window, cx);
+                    if let Some((c, l, _)) = self.next_lesson_target() {
+                        self.select_lesson(c, l, window, cx);
                     }
                     return;
                 }
@@ -1528,7 +1572,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let ep = self.current_episode();
+        let lesson = self.current_lesson();
         let backdrop_pad = if metrics.tier == ScreenTier::Compact {
             px(12.0)
         } else {
@@ -1611,7 +1655,7 @@ impl CodeStepApp {
                                                     .text_color(rgb(palette::TEXT_TYPED))
                                                     .child(format!(
                                                         "HELIO-OS · {} ({})",
-                                                        ep.title, ep.active_file
+                                                        lesson.title, lesson.active_file
                                                     )),
                                             ),
                                     )
@@ -1671,12 +1715,18 @@ impl CodeStepApp {
         let has_compiler_err = !is_readonly_view && self.compiler_error_lines.contains(&line_idx);
         let line_has_error = has_typing_err || has_compiler_err;
 
+        let active_skip_end_span = if !line.is_static && is_active_line {
+            active_skip_run(&line.spans, self.cursor_col)
+                .map(|(_, _, end_span_idx, _)| end_span_idx)
+        } else {
+            None
+        };
+
         let mut span_elements = Vec::new();
         let mut col = 0usize;
 
         for (span_idx, span) in line.spans.iter().enumerate() {
             let mut char_elements = Vec::new();
-            let span_start = col;
 
             for target_ch in span.text.chars() {
                 if line.is_static {
@@ -1741,12 +1791,7 @@ impl CodeStepApp {
                 char_elements.push(ch_el);
             }
 
-            if !line.is_static
-                && span.auto_skip
-                && is_active_line
-                && self.cursor_col >= span_start
-                && self.cursor_col < col
-            {
+            if active_skip_end_span == Some(span_idx) {
                 char_elements.push(
                     div()
                         .ml_1()
@@ -2121,14 +2166,14 @@ impl Render for CodeStepApp {
         }
 
         let project_root = self.active_course().project_root_name().to_string();
-        let ep_number = self.current_episode().number.clone();
-        let ep_active_file = self.current_episode().active_file.clone();
+        let lesson_number = self.current_lesson().number.clone();
+        let lesson_active_file = self.current_lesson().active_file.clone();
         let (_typed_len, _total, errors, _accuracy, done) = self.stats();
         let is_readonly = self.viewing_file.is_some();
         let displayed_file = self
             .viewing_file
             .clone()
-            .unwrap_or_else(|| ep_active_file.clone());
+            .unwrap_or_else(|| lesson_active_file.clone());
         let typing_doc = if is_readonly { None } else { self.typing_doc() };
         let inspect_doc = self.inspect_doc();
 
@@ -2194,13 +2239,13 @@ impl Render for CodeStepApp {
                                     .child(format!("{project_root}/{displayed_file}")),
                             )
                             .when(is_readonly, |row| {
-                                let active = ep_active_file.clone();
+                                let active = lesson_active_file.clone();
                                 row.child(
                                     Button::new("back-to-active-file-btn")
                                         .primary()
                                         .xsmall()
                                         .icon(IconName::ArrowLeft)
-                                        .label(format!("Back to {ep_active_file}"))
+                                        .label(format!("Back to {lesson_active_file}"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.open_project_file(&active, window, cx);
                                         })),
@@ -2316,7 +2361,10 @@ impl Render for CodeStepApp {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(palette::ACCENT_EMERALD))
-                                .child(format!("Episode {} complete · 100% accuracy", ep_number)),
+                                .child(format!(
+                                    "Lesson {} complete · 100% accuracy",
+                                    lesson_number
+                                )),
                         )
                         .child(
                             div()
@@ -2345,13 +2393,13 @@ impl Render for CodeStepApp {
                                                 )),
                                         ),
                                 )
-                                .when_some(self.next_episode_target(), |row, (ns, ne, label)| {
+                                .when_some(self.next_lesson_target(), |row, (nc, nl, label)| {
                                     row.child(
                                         Button::new("inline-next-btn")
                                             .primary()
                                             .small()
                                             .on_click(cx.listener(move |this, _, w, cx| {
-                                                this.select_episode(ns, ne, w, cx);
+                                                this.select_lesson(nc, nl, w, cx);
                                             }))
                                             .child(
                                                 div()
@@ -2392,7 +2440,7 @@ impl Render for CodeStepApp {
                     .size(px(metrics.lore_sidebar_w))
                     .size_range(px(180.0)..px(420.0))
                     .when(self.lore_open, |p| {
-                        p.child(self.render_lore_sidebar(self.current_episode(), &metrics))
+                        p.child(self.render_lore_sidebar(self.current_lesson(), &metrics))
                     }),
             );
 
@@ -2597,7 +2645,7 @@ impl Render for CodeStepApp {
                             .child(shortcut_hint(&["⌃", "↵"], "Run"))
                             .child(shortcut_hint(&["⌃", "~"], "Terminal"))
                             .when(!metrics.compact_footer, |row| {
-                                row.child(shortcut_hint(&["⇥"], "Skip literal"))
+                                row.child(shortcut_hint(&["⇥"], "Skip"))
                             }),
                     )
                     .child(
@@ -2630,10 +2678,10 @@ fn main() {
         match download_course(&slug) {
             Ok(course) => {
                 println!(
-                    "Downloaded '{}' ({} seasons, {} episodes)",
+                    "Downloaded '{}' ({} chapters, {} lessons)",
                     course.title,
-                    course.seasons.len(),
-                    course.total_episodes()
+                    course.chapters.len(),
+                    course.total_lessons()
                 );
                 return;
             }

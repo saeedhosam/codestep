@@ -1,5 +1,5 @@
 use crate::StudioApp;
-use codestep::glossary::{palette, parse_episode_source_with_glossary};
+use codestep::glossary::{palette, parse_lesson_source_with_glossary};
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
@@ -8,16 +8,25 @@ use gpui_component::tag::Tag;
 use gpui_component::{IconName, Sizable as _};
 
 impl StudioApp {
-    pub(crate) fn render_episode_preview_pane(
+    pub(crate) fn render_lesson_preview_pane(
         &self,
         course_idx: usize,
-        season_idx: usize,
-        ep_idx: usize,
+        chapter_idx: usize,
+        lesson_idx: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let course = &self.courses[course_idx];
-        let ep = &course.bundle.seasons[season_idx].episodes[ep_idx];
-        let parsed = parse_episode_source_with_glossary(&ep.source, &course.bundle.glossary);
+        let Some(course) = self.courses.get(course_idx) else {
+            return div().into_any_element();
+        };
+        let Some(lesson) = course
+            .bundle
+            .chapters
+            .get(chapter_idx)
+            .and_then(|c| c.lessons.get(lesson_idx))
+        else {
+            return div().into_any_element();
+        };
+        let parsed = parse_lesson_source_with_glossary(&lesson.source, &course.bundle.glossary);
 
         let mut typed_chars = 0usize;
         let mut static_lines = 0usize;
@@ -182,7 +191,12 @@ impl StudioApp {
                                         "Test Compile"
                                     })
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.run_test_compile(course_idx, season_idx, ep_idx, cx);
+                                        this.run_test_compile(
+                                            course_idx,
+                                            chapter_idx,
+                                            lesson_idx,
+                                            cx,
+                                        );
                                     })),
                             ),
                     ),
@@ -203,40 +217,59 @@ impl StudioApp {
                     .flex_col()
                     .children(line_rows),
             )
-            .when_some(self.preview_hovered_doc.clone(), |pane, doc| {
-                pane.child(
-                    div()
-                        .p_2p5()
-                        .rounded_lg()
-                        .bg(rgb(0x111622))
-                        .border_1()
-                        .border_color(rgb(doc.accent))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .flex_shrink_0()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1p5()
-                                .child(Tag::secondary().small().child(doc.badge.to_string()))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::TEXT_TYPED))
-                                        .child(doc.title.to_string()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette::TEXT_MUTED))
-                                .child(doc.summary.to_string()),
-                        ),
-                )
+            .child(if let Some(doc) = self.preview_hovered_doc.clone() {
+                div()
+                    .id("studio-preview-doc-slot")
+                    .h(px(76.0))
+                    .p_2p5()
+                    .rounded_lg()
+                    .bg(rgb(0x111622))
+                    .border_1()
+                    .border_color(rgb(doc.accent))
+                    .overflow_y_scrollbar()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .flex_shrink_0()
+                            .child(Tag::secondary().small().child(doc.badge.to_string()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_TYPED))
+                                    .child(doc.title.to_string()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette::TEXT_MUTED))
+                            .child(doc.summary.to_string()),
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .id("studio-preview-doc-slot")
+                    .h(px(76.0))
+                    .p_2p5()
+                    .rounded_lg()
+                    .bg(rgb(0x111622))
+                    .border_1()
+                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(rgb(palette::TEXT_DIM))
+                    .child("Hover any highlighted token above to inspect its glossary tooltip.")
+                    .into_any_element()
             })
             .when_some(self.compile_output.clone(), |pane, (ok, out)| {
                 let copy_text = out.clone();
@@ -288,5 +321,6 @@ impl StudioApp {
                         ),
                 )
             })
+            .into_any_element()
     }
 }

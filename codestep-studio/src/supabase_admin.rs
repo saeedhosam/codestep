@@ -1,7 +1,7 @@
 use crate::local_store::{studio_data_dir, validate_course};
 use codestep::courses::{DEFAULT_SUPABASE_ANON_KEY, DEFAULT_SUPABASE_URL};
 use codestep::curriculum::{
-    CourseBundle, EpisodeData, RunnerConfig, RunnerKind, SeasonData, parse_hex_color,
+    ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, parse_hex_color,
 };
 use codestep::glossary::{TokenDoc, palette};
 use serde::{Deserialize, Serialize};
@@ -88,14 +88,14 @@ impl AdminCourse {
                     extra_files,
                 },
                 glossary: HashMap::new(),
-                seasons: vec![SeasonData {
+                chapters: vec![ChapterData {
                     number: "01".to_string(),
                     title: "Getting Started".to_string(),
-                    episodes: vec![EpisodeData {
-                        id: "s1e01".to_string(),
+                    lessons: vec![LessonData {
+                        id: "c1l01".to_string(),
                         number: "01".to_string(),
                         title: "Hello World".to_string(),
-                        subtitle: "Your first runnable episode".to_string(),
+                        subtitle: "Your first runnable lesson".to_string(),
                         active_file: "src/main.rs".to_string(),
                         project_files: vec!["Cargo.toml".to_string(), "src/main.rs".to_string()],
                         lore: "[Intro]\n\nType this program and press Ctrl+Enter to run it."
@@ -700,18 +700,18 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
         .into_iter()
         .map(|mut row| {
             row.seasons.sort_by_key(|s| s.sort_order);
-            let seasons = row
+            let chapters = row
                 .seasons
                 .into_iter()
                 .map(|mut s| {
                     s.episodes.sort_by_key(|e| e.sort_order);
-                    SeasonData {
+                    ChapterData {
                         number: s.number,
                         title: s.title,
-                        episodes: s
+                        lessons: s
                             .episodes
                             .into_iter()
-                            .map(|e| EpisodeData {
+                            .map(|e| LessonData {
                                 id: e.slug,
                                 number: e.number,
                                 title: e.title,
@@ -743,7 +743,7 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
                     runner_kind: row.runner_kind,
                     runner_config: row.runner_config,
                     glossary: row.glossary,
-                    seasons,
+                    chapters,
                 },
             }
         })
@@ -758,31 +758,32 @@ pub fn build_upsert_payload(course: &AdminCourse) -> serde_json::Value {
         RunnerKind::None => "none",
     };
 
+    // Supabase RPC wire format uses `seasons` and `episodes` table/JSON names.
     let seasons: Vec<serde_json::Value> = course
         .bundle
-        .seasons
+        .chapters
         .iter()
-        .map(|season| {
-            let episodes: Vec<serde_json::Value> = season
-                .episodes
+        .map(|chapter| {
+            let episodes: Vec<serde_json::Value> = chapter
+                .lessons
                 .iter()
-                .map(|ep| {
+                .map(|lesson| {
                     serde_json::json!({
-                        "slug": ep.id,
-                        "id": ep.id,
-                        "number": ep.number,
-                        "title": ep.title,
-                        "subtitle": ep.subtitle,
-                        "active_file": ep.active_file,
-                        "project_files": ep.project_files,
-                        "lore": ep.lore,
-                        "source": ep.source,
+                        "slug": lesson.id,
+                        "id": lesson.id,
+                        "number": lesson.number,
+                        "title": lesson.title,
+                        "subtitle": lesson.subtitle,
+                        "active_file": lesson.active_file,
+                        "project_files": lesson.project_files,
+                        "lore": lesson.lore,
+                        "source": lesson.source,
                     })
                 })
                 .collect();
             serde_json::json!({
-                "number": season.number,
-                "title": season.title,
+                "number": chapter.number,
+                "title": chapter.title,
                 "episodes": episodes,
             })
         })
@@ -987,8 +988,8 @@ PLAIN_VAL = hello_world
         assert!(payload["glossary"].is_object());
         assert_eq!(payload["seasons"].as_array().unwrap().len(), 1);
         let ep = &payload["seasons"][0]["episodes"][0];
-        assert_eq!(ep["slug"], serde_json::json!("s1e01"));
-        assert_eq!(ep["id"], serde_json::json!("s1e01"));
+        assert_eq!(ep["slug"], serde_json::json!("c1l01"));
+        assert_eq!(ep["id"], serde_json::json!("c1l01"));
         assert_eq!(ep["number"], serde_json::json!("01"));
         assert_eq!(ep["active_file"], serde_json::json!("src/main.rs"));
 

@@ -26,7 +26,7 @@ pub struct RunnerConfig {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EpisodeData {
+pub struct LessonData {
     pub id: String,
     pub number: String,
     pub title: String,
@@ -38,10 +38,11 @@ pub struct EpisodeData {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SeasonData {
+pub struct ChapterData {
     pub number: String,
     pub title: String,
-    pub episodes: Vec<EpisodeData>,
+    #[serde(alias = "episodes")]
+    pub lessons: Vec<LessonData>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,12 +61,13 @@ pub struct CourseBundle {
     pub runner_config: RunnerConfig,
     #[serde(default)]
     pub glossary: HashMap<String, TokenDoc>,
-    pub seasons: Vec<SeasonData>,
+    #[serde(alias = "seasons")]
+    pub chapters: Vec<ChapterData>,
 }
 
 impl CourseBundle {
-    pub fn total_episodes(&self) -> usize {
-        self.seasons.iter().map(|s| s.episodes.len()).sum()
+    pub fn total_lessons(&self) -> usize {
+        self.chapters.iter().map(|c| c.lessons.len()).sum()
     }
 
     pub fn project_root_name(&self) -> &str {

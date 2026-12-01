@@ -1,10 +1,60 @@
 use crate::{Selection, StudioApp};
 use codestep::glossary::palette;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, rgb, rgba};
+use gpui::{
+    Context, FontWeight, IntoElement, Render, SharedString, Window, div, prelude::*, rgb, rgba,
+};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
 use gpui_component::{Icon, IconName, Sizable as _};
+
+#[derive(Clone)]
+struct DragChapter {
+    course_idx: usize,
+    chapter_idx: usize,
+    label: SharedString,
+}
+
+#[derive(Clone)]
+struct DragLesson {
+    course_idx: usize,
+    chapter_idx: usize,
+    lesson_idx: usize,
+    label: SharedString,
+}
+
+struct DragGhostPill {
+    label: SharedString,
+    accent: u32,
+}
+
+impl Render for DragGhostPill {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_2p5()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(palette::BG_CARD))
+            .border_1()
+            .border_color(rgb(self.accent))
+            .shadow_md()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(palette::TEXT_TYPED))
+            .whitespace_nowrap()
+            .child(self.label.clone())
+    }
+}
+
+fn grip_handle() -> impl IntoElement {
+    div()
+        .font_family("JetBrainsMono Nerd Font")
+        .text_xs()
+        .text_color(rgb(palette::TEXT_DIM))
+        .whitespace_nowrap()
+        .flex_shrink_0()
+        .child("::")
+}
 
 impl StudioApp {
     pub(crate) fn render_tree(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -17,63 +67,112 @@ impl StudioApp {
             let toggle_id: SharedString = format!("st-course-{c_idx}").into();
             let settings_id: SharedString = format!("st-cset-{c_idx}").into();
             let gloss_id: SharedString = format!("st-cgloss-{c_idx}").into();
-            let add_season_id: SharedString = format!("st-add-season-{c_idx}").into();
+            let add_chapter_id: SharedString = format!("st-add-chapter-{c_idx}").into();
             let del_course_id: SharedString = format!("st-del-course-{c_idx}").into();
             let is_dirty = self.dirty_courses.contains(&course.bundle.slug);
 
-            let mut season_rows = Vec::new();
+            let mut chapter_rows = Vec::new();
             if expanded {
-                for (s_idx, season) in course.bundle.seasons.iter().enumerate() {
-                    let s_sel = self.selection
-                        == Some(Selection::Season {
+                for (ch_idx, chapter) in course.bundle.chapters.iter().enumerate() {
+                    let ch_sel = self.selection
+                        == Some(Selection::Chapter {
                             course_idx: c_idx,
-                            season_idx: s_idx,
+                            chapter_idx: ch_idx,
                         });
-                    let s_row_id: SharedString = format!("st-s-{c_idx}-{s_idx}").into();
-                    let s_up_id: SharedString = format!("st-sup-{c_idx}-{s_idx}").into();
-                    let s_dn_id: SharedString = format!("st-sdn-{c_idx}-{s_idx}").into();
-                    let s_del_id: SharedString = format!("st-sdel-{c_idx}-{s_idx}").into();
-                    let add_ep_id: SharedString = format!("st-addep-{c_idx}-{s_idx}").into();
+                    let ch_row_id: SharedString = format!("st-ch-{c_idx}-{ch_idx}").into();
+                    let ch_group: SharedString = format!("st-chg-{c_idx}-{ch_idx}").into();
+                    let ch_del_id: SharedString = format!("st-chdel-{c_idx}-{ch_idx}").into();
+                    let add_lesson_id: SharedString = format!("st-addl-{c_idx}-{ch_idx}").into();
+                    let ch_label: SharedString =
+                        format!("C{} · {}", chapter.number, chapter.title).into();
 
-                    let mut ep_rows = Vec::new();
-                    for (e_idx, ep) in season.episodes.iter().enumerate() {
-                        let e_sel = self.selection
-                            == Some(Selection::Episode {
+                    let mut lesson_rows = Vec::new();
+                    for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
+                        let l_sel = self.selection
+                            == Some(Selection::Lesson {
                                 course_idx: c_idx,
-                                season_idx: s_idx,
-                                ep_idx: e_idx,
+                                chapter_idx: ch_idx,
+                                lesson_idx: l_idx,
                             });
-                        let e_id: SharedString = format!("st-e-{c_idx}-{s_idx}-{e_idx}").into();
-                        let e_up: SharedString = format!("st-eup-{c_idx}-{s_idx}-{e_idx}").into();
-                        let e_dn: SharedString = format!("st-edn-{c_idx}-{s_idx}-{e_idx}").into();
-                        let e_del: SharedString = format!("st-edel-{c_idx}-{s_idx}-{e_idx}").into();
+                        let l_id: SharedString = format!("st-l-{c_idx}-{ch_idx}-{l_idx}").into();
+                        let l_group: SharedString =
+                            format!("st-lg-{c_idx}-{ch_idx}-{l_idx}").into();
+                        let l_del: SharedString =
+                            format!("st-ldel-{c_idx}-{ch_idx}-{l_idx}").into();
+                        let l_label: SharedString =
+                            format!("L{} · {}", lesson.number, lesson.title).into();
+                        let drag_lesson = DragLesson {
+                            course_idx: c_idx,
+                            chapter_idx: ch_idx,
+                            lesson_idx: l_idx,
+                            label: l_label.clone(),
+                        };
 
-                        ep_rows.push(
+                        lesson_rows.push(
                             div()
-                                .id(e_id)
-                                .pl_2()
-                                .pr_1()
-                                .py_0p5()
+                                .id(l_id)
+                                .group(l_group.clone())
+                                .relative()
+                                .pl_1p5()
+                                .pr_1p5()
+                                .pt(gpui::px(2.0))
+                                .pb(gpui::px(2.0))
                                 .rounded_md()
-                                .cursor_pointer()
-                                .bg(if e_sel {
+                                .cursor_grab()
+                                .bg(if l_sel {
                                     rgba(palette::ACCENT_CYAN_HOVER)
                                 } else {
                                     rgba(0x00000000)
                                 })
-                                .border_l_2()
-                                .border_color(if e_sel {
-                                    rgb(palette::ACCENT_CYAN)
-                                } else {
-                                    rgba(0x00000000)
+                                .border_t_2()
+                                .border_b_2()
+                                .border_color(rgba(0x00000000))
+                                .hover(|s| if l_sel { s } else { s.bg(rgba(0xffffff08)) })
+                                .on_drag(drag_lesson, |drag, _, _, cx| {
+                                    cx.new(|_| DragGhostPill {
+                                        label: drag.label.clone(),
+                                        accent: palette::ACCENT_CYAN,
+                                    })
                                 })
-                                .hover(|s| if e_sel { s } else { s.bg(rgba(0xffffff08)) })
+                                .can_drop(move |any, _, _| {
+                                    any.downcast_ref::<DragLesson>().is_some_and(|d| {
+                                        d.course_idx == c_idx
+                                            && (d.chapter_idx != ch_idx || d.lesson_idx != l_idx)
+                                    })
+                                })
+                                .drag_over::<DragLesson>(move |style, d, _, _| {
+                                    if d.course_idx == c_idx
+                                        && (d.chapter_idx != ch_idx || d.lesson_idx != l_idx)
+                                    {
+                                        let styled = style
+                                            .bg(rgba(palette::ACCENT_CYAN_HOVER))
+                                            .border_color(rgb(palette::ACCENT_CYAN));
+                                        if d.chapter_idx == ch_idx && d.lesson_idx < l_idx {
+                                            styled.border_t_0().pt(gpui::px(4.0)).border_b_2()
+                                        } else {
+                                            styled.border_b_0().pb(gpui::px(4.0)).border_t_2()
+                                        }
+                                    } else {
+                                        style
+                                    }
+                                })
+                                .on_drop(cx.listener(move |this, d: &DragLesson, _, cx| {
+                                    this.move_lesson(
+                                        d.course_idx,
+                                        d.chapter_idx,
+                                        d.lesson_idx,
+                                        c_idx,
+                                        ch_idx,
+                                        Some(l_idx),
+                                        cx,
+                                    );
+                                }))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.select(
-                                        Selection::Episode {
+                                        Selection::Lesson {
                                             course_idx: c_idx,
-                                            season_idx: s_idx,
-                                            ep_idx: e_idx,
+                                            chapter_idx: ch_idx,
+                                            lesson_idx: l_idx,
                                         },
                                         cx,
                                     );
@@ -81,61 +180,58 @@ impl StudioApp {
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .justify_between()
-                                .gap_1()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .w(gpui::px(2.0))
+                                        .h(gpui::px(12.0))
+                                        .rounded_full()
+                                        .flex_shrink_0()
+                                        .bg(if l_sel {
+                                            rgb(palette::ACCENT_CYAN)
+                                        } else {
+                                            rgba(0x00000000)
+                                        }),
+                                )
+                                .child(grip_handle())
                                 .child(
                                     div()
                                         .min_w_0()
                                         .flex_1()
                                         .truncate()
                                         .text_xs()
-                                        .text_color(rgb(if e_sel {
+                                        .text_color(rgb(if l_sel {
                                             palette::TEXT_TYPED
                                         } else {
                                             palette::TEXT_MUTED
                                         }))
-                                        .child(format!("E{} · {}", ep.number, ep.title)),
+                                        .child(l_label),
                                 )
                                 .child(
                                     div()
+                                        .absolute()
+                                        .right_1()
+                                        .top_0()
+                                        .bottom_0()
                                         .flex()
                                         .flex_row()
                                         .items_center()
-                                        .flex_shrink_0()
-                                        .gap_0p5()
+                                        .px_0p5()
+                                        .rounded_md()
+                                        .bg(rgb(if l_sel { 0x132936 } else { 0x141a28 }))
+                                        .invisible()
+                                        .group_hover(l_group, |s| s.visible())
                                         .child(
-                                            Button::new(e_up)
-                                                .ghost()
-                                                .xsmall()
-                                                .icon(IconName::ArrowUp)
-                                                .tooltip("Move episode up")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.move_episode(c_idx, s_idx, e_idx, -1, cx);
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new(e_dn)
-                                                .ghost()
-                                                .xsmall()
-                                                .icon(IconName::ArrowDown)
-                                                .tooltip("Move episode down")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.move_episode(c_idx, s_idx, e_idx, 1, cx);
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new(e_del)
+                                            Button::new(l_del)
                                                 .ghost()
                                                 .xsmall()
                                                 .icon(IconName::Close)
-                                                .tooltip("Delete episode")
+                                                .tooltip("Delete lesson")
                                                 .on_click(cx.listener(
                                                     move |this, _, window, cx| {
                                                         cx.stop_propagation();
-                                                        this.confirm_delete_episode(
-                                                            c_idx, s_idx, e_idx, window, cx,
+                                                        this.confirm_delete_lesson(
+                                                            c_idx, ch_idx, l_idx, window, cx,
                                                         );
                                                     },
                                                 )),
@@ -144,28 +240,96 @@ impl StudioApp {
                         );
                     }
 
-                    season_rows.push(
+                    let drag_chapter = DragChapter {
+                        course_idx: c_idx,
+                        chapter_idx: ch_idx,
+                        label: ch_label.clone(),
+                    };
+
+                    chapter_rows.push(
                         div()
                             .flex()
                             .flex_col()
                             .gap_0p5()
                             .child(
                                 div()
-                                    .id(s_row_id)
-                                    .px_2()
-                                    .py_0p5()
+                                    .id(ch_row_id)
+                                    .group(ch_group.clone())
+                                    .relative()
+                                    .px_1p5()
+                                    .pt(gpui::px(2.0))
+                                    .pb(gpui::px(2.0))
                                     .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(if s_sel {
+                                    .cursor_grab()
+                                    .bg(if ch_sel {
                                         rgba(0xc084fc22)
                                     } else {
                                         rgb(palette::BG_BUTTON)
                                     })
+                                    .border_t_2()
+                                    .border_b_2()
+                                    .border_color(rgba(0x00000000))
+                                    .on_drag(drag_chapter, |drag, _, _, cx| {
+                                        cx.new(|_| DragGhostPill {
+                                            label: drag.label.clone(),
+                                            accent: palette::ACCENT_PURPLE,
+                                        })
+                                    })
+                                    .can_drop(move |any, _, _| {
+                                        any.downcast_ref::<DragChapter>().is_some_and(|d| {
+                                            d.course_idx == c_idx && d.chapter_idx != ch_idx
+                                        }) || any.downcast_ref::<DragLesson>().is_some_and(|d| {
+                                            d.course_idx == c_idx && d.chapter_idx != ch_idx
+                                        })
+                                    })
+                                    .drag_over::<DragChapter>(move |style, d, _, _| {
+                                        if d.course_idx == c_idx && d.chapter_idx != ch_idx {
+                                            let styled = style
+                                                .bg(rgba(0xc084fc22))
+                                                .border_color(rgb(palette::ACCENT_PURPLE));
+                                            if d.chapter_idx < ch_idx {
+                                                styled.border_t_0().pt(gpui::px(4.0)).border_b_2()
+                                            } else {
+                                                styled.border_b_0().pb(gpui::px(4.0)).border_t_2()
+                                            }
+                                        } else {
+                                            style
+                                        }
+                                    })
+                                    .drag_over::<DragLesson>(move |style, d, _, _| {
+                                        if d.course_idx == c_idx && d.chapter_idx != ch_idx {
+                                            style
+                                                .bg(rgba(palette::ACCENT_CYAN_HOVER))
+                                                .border_color(rgb(palette::ACCENT_CYAN))
+                                        } else {
+                                            style
+                                        }
+                                    })
+                                    .on_drop(cx.listener(move |this, d: &DragChapter, _, cx| {
+                                        this.reorder_chapter(
+                                            d.course_idx,
+                                            c_idx,
+                                            d.chapter_idx,
+                                            ch_idx,
+                                            cx,
+                                        );
+                                    }))
+                                    .on_drop(cx.listener(move |this, d: &DragLesson, _, cx| {
+                                        this.move_lesson(
+                                            d.course_idx,
+                                            d.chapter_idx,
+                                            d.lesson_idx,
+                                            c_idx,
+                                            ch_idx,
+                                            None,
+                                            cx,
+                                        );
+                                    }))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.select(
-                                            Selection::Season {
+                                            Selection::Chapter {
                                                 course_idx: c_idx,
-                                                season_idx: s_idx,
+                                                chapter_idx: ch_idx,
                                             },
                                             cx,
                                         );
@@ -173,8 +337,8 @@ impl StudioApp {
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .justify_between()
-                                    .gap_1()
+                                    .gap_1p5()
+                                    .child(grip_handle())
                                     .child(
                                         div()
                                             .min_w_0()
@@ -182,73 +346,56 @@ impl StudioApp {
                                             .truncate()
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(if s_sel {
+                                            .text_color(rgb(if ch_sel {
                                                 palette::ACCENT_PURPLE
                                             } else {
                                                 palette::TEXT_TYPED
                                             }))
-                                            .child(format!(
-                                                "S{} · {}",
-                                                season.number, season.title
-                                            )),
+                                            .child(ch_label),
                                     )
                                     .child(
                                         div()
+                                            .absolute()
+                                            .right_1()
+                                            .top_0()
+                                            .bottom_0()
                                             .flex()
                                             .flex_row()
                                             .items_center()
-                                            .flex_shrink_0()
                                             .gap_0p5()
+                                            .px_0p5()
+                                            .rounded_md()
+                                            .bg(rgb(if ch_sel {
+                                                0x28213e
+                                            } else {
+                                                palette::BG_BUTTON
+                                            }))
+                                            .invisible()
+                                            .group_hover(ch_group, |s| s.visible())
                                             .child(
-                                                Button::new(s_up_id)
-                                                    .ghost()
-                                                    .xsmall()
-                                                    .icon(IconName::ArrowUp)
-                                                    .tooltip("Move season up")
-                                                    .on_click(cx.listener(
-                                                        move |this, _, _, cx| {
-                                                            cx.stop_propagation();
-                                                            this.move_season(c_idx, s_idx, -1, cx);
-                                                        },
-                                                    )),
-                                            )
-                                            .child(
-                                                Button::new(s_dn_id)
-                                                    .ghost()
-                                                    .xsmall()
-                                                    .icon(IconName::ArrowDown)
-                                                    .tooltip("Move season down")
-                                                    .on_click(cx.listener(
-                                                        move |this, _, _, cx| {
-                                                            cx.stop_propagation();
-                                                            this.move_season(c_idx, s_idx, 1, cx);
-                                                        },
-                                                    )),
-                                            )
-                                            .child(
-                                                Button::new(add_ep_id)
+                                                Button::new(add_lesson_id)
                                                     .ghost()
                                                     .xsmall()
                                                     .icon(IconName::Plus)
-                                                    .tooltip("Add episode")
+                                                    .tooltip("Add lesson")
                                                     .on_click(cx.listener(
                                                         move |this, _, _, cx| {
                                                             cx.stop_propagation();
-                                                            this.add_episode(c_idx, s_idx, cx);
+                                                            this.add_lesson(c_idx, ch_idx, cx);
                                                         },
                                                     )),
                                             )
                                             .child(
-                                                Button::new(s_del_id)
+                                                Button::new(ch_del_id)
                                                     .ghost()
                                                     .xsmall()
                                                     .icon(IconName::Close)
-                                                    .tooltip("Delete season")
+                                                    .tooltip("Delete chapter")
                                                     .on_click(cx.listener(
                                                         move |this, _, window, cx| {
                                                             cx.stop_propagation();
-                                                            this.confirm_delete_season(
-                                                                c_idx, s_idx, window, cx,
+                                                            this.confirm_delete_chapter(
+                                                                c_idx, ch_idx, window, cx,
                                                             );
                                                         },
                                                     )),
@@ -264,7 +411,56 @@ impl StudioApp {
                                     .flex()
                                     .flex_col()
                                     .gap_0p5()
-                                    .children(ep_rows),
+                                    .when(lesson_rows.is_empty(), |col| {
+                                        let empty_id: SharedString =
+                                            format!("st-empty-{c_idx}-{ch_idx}").into();
+                                        col.child(
+                                            div()
+                                                .id(empty_id)
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_md()
+                                                .border_t_2()
+                                                .border_b_2()
+                                                .border_color(rgba(0x00000000))
+                                                .can_drop(move |any, _, _| {
+                                                    any.downcast_ref::<DragLesson>().is_some_and(
+                                                        |d| {
+                                                            d.course_idx == c_idx
+                                                                && d.chapter_idx != ch_idx
+                                                        },
+                                                    )
+                                                })
+                                                .drag_over::<DragLesson>(move |style, d, _, _| {
+                                                    if d.course_idx == c_idx
+                                                        && d.chapter_idx != ch_idx
+                                                    {
+                                                        style
+                                                            .bg(rgba(palette::ACCENT_CYAN_HOVER))
+                                                            .border_color(rgb(palette::ACCENT_CYAN))
+                                                    } else {
+                                                        style
+                                                    }
+                                                })
+                                                .on_drop(cx.listener(
+                                                    move |this, d: &DragLesson, _, cx| {
+                                                        this.move_lesson(
+                                                            d.course_idx,
+                                                            d.chapter_idx,
+                                                            d.lesson_idx,
+                                                            c_idx,
+                                                            ch_idx,
+                                                            None,
+                                                            cx,
+                                                        );
+                                                    },
+                                                ))
+                                                .text_xs()
+                                                .text_color(rgb(palette::TEXT_DIM))
+                                                .child("No lessons yet — hover chapter & click +"),
+                                        )
+                                    })
+                                    .children(lesson_rows),
                             ),
                     );
                 }
@@ -389,15 +585,15 @@ impl StudioApp {
                                 .child(settings_btn)
                                 .child(gloss_btn),
                         )
-                        .children(season_rows)
+                        .children(chapter_rows)
                         .child(
-                            Button::new(add_season_id)
+                            Button::new(add_chapter_id)
                                 .secondary()
                                 .xsmall()
                                 .icon(IconName::Plus)
-                                .label("Add Season")
+                                .label("Add Chapter")
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.add_season(c_idx, cx);
+                                    this.add_chapter(c_idx, cx);
                                 })),
                         )
                     }),
@@ -429,10 +625,21 @@ impl StudioApp {
                     .flex_shrink_0()
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .child(format!("COURSES ({})", self.courses.len())),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .child(format!("COURSES ({})", self.courses.len())),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_DIM))
+                                    .child("Drag rows to reorder"),
+                            ),
                     )
                     .child(
                         Button::new("st-new-course-btn")
@@ -454,6 +661,19 @@ impl StudioApp {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    .when(self.courses.is_empty(), |col| {
+                        col.child(
+                            div()
+                                .p_3()
+                                .rounded_lg()
+                                .bg(rgb(0x111622))
+                                .border_1()
+                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                .text_xs()
+                                .text_color(rgb(palette::TEXT_DIM))
+                                .child("No courses found. Click + Course or Pull Live Catalog."),
+                        )
+                    })
                     .children(course_rows),
             )
             .child(

@@ -1,6 +1,6 @@
 use crate::supabase_admin::AdminCourse;
 use codestep::courses::{bundled_courses, fetch_catalog, fetch_remote_course};
-use codestep::glossary::parse_episode_source_with_glossary;
+use codestep::glossary::{parse_lesson_source_with_glossary, strip_source_annotations};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -221,7 +221,7 @@ pub fn safe_course_slug(slug: &str) -> String {
 }
 
 /// Validates a course using `course-validate` (matching CI) plus glossary parser round-trip
-/// checks for every episode. Returns all validation errors found (empty means valid).
+/// checks for every lesson. Returns all validation errors found (empty means valid).
 pub fn validate_course_all(course: &AdminCourse) -> Vec<String> {
     let mut errors = match serde_json::to_string(course) {
         Ok(json) => match course_validate::validate_bundle_json(&json) {
@@ -237,24 +237,12 @@ pub fn validate_course_all(course: &AdminCourse) -> Vec<String> {
         )],
     };
 
-    for season in &course.bundle.seasons {
-        for ep in &season.episodes {
-            let parsed = parse_episode_source_with_glossary(&ep.source, &course.bundle.glossary);
-            let expected_lines: Vec<String> = ep
-                .source
+    for chapter in &course.bundle.chapters {
+        for lesson in &chapter.lessons {
+            let parsed = parse_lesson_source_with_glossary(&lesson.source, &course.bundle.glossary);
+            let expected_lines: Vec<String> = strip_source_annotations(&lesson.source)
                 .lines()
-                .map(|raw| {
-                    let trimmed = raw.trim_start();
-                    if let Some(rest) = trimmed.strip_prefix("/// @static") {
-                        if rest.trim().is_empty() {
-                            String::new()
-                        } else {
-                            rest.strip_prefix(' ').unwrap_or(rest).to_string()
-                        }
-                    } else {
-                        raw.to_string()
-                    }
-                })
+                .map(String::from)
                 .collect();
             let actual_lines: Vec<String> = parsed
                 .iter()
@@ -262,8 +250,8 @@ pub fn validate_course_all(course: &AdminCourse) -> Vec<String> {
                 .collect();
             if actual_lines != expected_lines {
                 errors.push(format!(
-                    "Course '{}' S{}E{} ({}): episode source failed parser round-trip.",
-                    course.bundle.slug, season.number, ep.number, ep.id
+                    "Course '{}' C{}L{} ({}): lesson source failed parser round-trip.",
+                    course.bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
             }
         }
@@ -555,17 +543,17 @@ mod tests {
         assert!(!errs.is_empty());
 
         course.bundle.slug = "good-slug".to_string();
-        course.bundle.seasons[0].episodes[0].source =
+        course.bundle.chapters[0].lessons[0].source =
             "/// @static use std::io;\n/// @static   \nfn main() {}".to_string();
         assert!(validate_course(&course).is_ok());
 
-        // Duplicate episode id should be caught by course-validate.
-        let dup = course.bundle.seasons[0].episodes[0].clone();
-        course.bundle.seasons[0].episodes.push(dup);
+        // Duplicate lesson id should be caught by course-validate.
+        let dup = course.bundle.chapters[0].lessons[0].clone();
+        course.bundle.chapters[0].lessons.push(dup);
         let errs = validate_course_all(&course);
         assert!(
-            errs.iter().any(|e| e.contains("duplicate episode id")),
-            "expected duplicate episode id error, got: {errs:?}"
+            errs.iter().any(|e| e.contains("duplicate lesson id")),
+            "expected duplicate lesson id error, got: {errs:?}"
         );
 
         // Reserved extra_files path should be caught by course-validate.

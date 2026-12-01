@@ -140,19 +140,19 @@ impl CodeStepApp {
                                         .icon(IconName::Play)
                                         .label("Show App")
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            let ep = this.current_episode();
-                                            let season_idx = this.selected_season;
-                                            let ep_idx = this.selected_episode;
-                                            let ep_id = ep.id.clone();
-                                            let ep_title = ep.title.clone();
-                                            let ep_subtitle = ep.subtitle.clone();
+                                            let lesson = this.current_lesson();
+                                            let chapter_idx = this.selected_chapter;
+                                            let lesson_idx = this.selected_lesson;
+                                            let lesson_id = lesson.id.clone();
+                                            let lesson_title = lesson.title.clone();
+                                            let lesson_subtitle = lesson.subtitle.clone();
                                             this.preview_view.update(cx, |v, cx| {
-                                                v.set_episode(
-                                                    season_idx,
-                                                    ep_idx,
-                                                    ep_id,
-                                                    ep_title,
-                                                    ep_subtitle,
+                                                v.set_lesson(
+                                                    chapter_idx,
+                                                    lesson_idx,
+                                                    lesson_id,
+                                                    lesson_title,
+                                                    lesson_subtitle,
                                                     cx,
                                                 )
                                             });

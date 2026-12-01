@@ -17,8 +17,8 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let season = self.current_season();
-        let ep = self.current_episode();
+        let chapter = self.current_chapter();
+        let lesson = self.current_lesson();
         let (typed_len, total, _errors, accuracy, done) = self.stats();
         div()
             .flex()
@@ -54,7 +54,7 @@ impl CodeStepApp {
                             .flex_shrink_0()
                             .child(
                                 div()
-                                    .id("episode-selector-pill")
+                                    .id("lesson-selector-pill")
                                     .px_3()
                                     .py_1()
                                     .rounded_md()
@@ -83,14 +83,14 @@ impl CodeStepApp {
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.selector_open = !this.selector_open;
                                         if this.selector_open {
-                                            this.expanded_season = Some(this.selected_season);
+                                            this.expanded_chapter = Some(this.selected_chapter);
                                         }
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
                                     }))
                                     .child(format!(
-                                        "S{} · E{} — {}",
-                                        season.number, ep.number, ep.title
+                                        "C{} · L{} — {}",
+                                        chapter.number, lesson.number, lesson.title
                                     ))
                                     .child(
                                         Icon::new(IconName::ChevronDown)
@@ -109,7 +109,7 @@ impl CodeStepApp {
                                 .truncate()
                                 .text_xs()
                                 .text_color(rgb(palette::TEXT_MUTED))
-                                .child(ep.subtitle.clone()),
+                                .child(lesson.subtitle.clone()),
                         )
                     })
                     .child(
@@ -132,13 +132,13 @@ impl CodeStepApp {
                     .flex_shrink_0()
                     .gap_2()
                     .when(done, |el| {
-                        el.when_some(self.next_episode_target(), |el, (ns, ne, label)| {
+                        el.when_some(self.next_lesson_target(), |el, (nc, nl, label)| {
                             el.child(
-                                Button::new("next-ep-btn")
+                                Button::new("next-lesson-btn")
                                     .primary()
                                     .small()
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.select_episode(ns, ne, window, cx);
+                                        this.select_lesson(nc, nl, window, cx);
                                     }))
                                     .child(
                                         div()
@@ -181,23 +181,23 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let mut season_blocks = Vec::new();
-        let seasons = &self.active_course().seasons;
+        let mut chapter_blocks = Vec::new();
+        let chapters = &self.active_course().chapters;
 
-        for (season_idx, season) in seasons.iter().enumerate() {
-            let is_expanded = self.expanded_season == Some(season_idx);
-            let is_current_season = self.selected_season == season_idx;
-            let season_id: SharedString = format!("season-hdr-{}", season.number).into();
+        for (chapter_idx, chapter) in chapters.iter().enumerate() {
+            let is_expanded = self.expanded_chapter == Some(chapter_idx);
+            let is_current_chapter = self.selected_chapter == chapter_idx;
+            let chapter_id: SharedString = format!("chapter-hdr-{}", chapter.number).into();
 
-            let mut ep_rows = Vec::new();
+            let mut lesson_rows = Vec::new();
             if is_expanded {
-                for (ep_idx, ep) in season.episodes.iter().enumerate() {
+                for (lesson_idx, lesson) in chapter.lessons.iter().enumerate() {
                     let is_selected =
-                        season_idx == self.selected_season && ep_idx == self.selected_episode;
-                    let pct = self.ep_completion_pct(ep);
-                    let row_id: SharedString = format!("dd-{}", ep.id).into();
+                        chapter_idx == self.selected_chapter && lesson_idx == self.selected_lesson;
+                    let pct = self.lesson_completion_pct(lesson);
+                    let row_id: SharedString = format!("dd-{}", lesson.id).into();
 
-                    ep_rows.push(
+                    lesson_rows.push(
                         div()
                             .id(row_id)
                             .ml_2()
@@ -217,7 +217,7 @@ impl CodeStepApp {
                             })
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_episode(season_idx, ep_idx, window, cx);
+                                this.select_lesson(chapter_idx, lesson_idx, window, cx);
                             }))
                             .flex()
                             .flex_row()
@@ -241,7 +241,7 @@ impl CodeStepApp {
                                             } else {
                                                 palette::TEXT_DIM
                                             }))
-                                            .child(ep.number.clone()),
+                                            .child(lesson.number.clone()),
                                     )
                                     .child(
                                         div()
@@ -252,7 +252,7 @@ impl CodeStepApp {
                                             } else {
                                                 palette::TEXT_MUTED
                                             }))
-                                            .child(ep.title.clone()),
+                                            .child(lesson.title.clone()),
                                     ),
                             )
                             .child(if pct == 100 {
@@ -266,14 +266,14 @@ impl CodeStepApp {
                 }
             }
 
-            season_blocks.push(
+            chapter_blocks.push(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
                     .child(
                         div()
-                            .id(season_id)
+                            .id(chapter_id)
                             .px_2()
                             .py_1p5()
                             .rounded_md()
@@ -284,10 +284,10 @@ impl CodeStepApp {
                             }))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.expanded_season == Some(season_idx) {
-                                    this.expanded_season = None;
+                                if this.expanded_chapter == Some(chapter_idx) {
+                                    this.expanded_chapter = None;
                                 } else {
-                                    this.expanded_season = Some(season_idx);
+                                    this.expanded_chapter = Some(chapter_idx);
                                 }
                                 cx.notify();
                             }))
@@ -299,15 +299,15 @@ impl CodeStepApp {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if is_current_season {
+                                    .text_color(rgb(if is_current_chapter {
                                         palette::ACCENT_CYAN
                                     } else {
                                         palette::TEXT_MUTED
                                     }))
                                     .child(format!(
-                                        "SEASON {} · {}",
-                                        season.number,
-                                        season.title.to_uppercase()
+                                        "CHAPTER {} · {}",
+                                        chapter.number,
+                                        chapter.title.to_uppercase()
                                     )),
                             )
                             .child(
@@ -320,14 +320,14 @@ impl CodeStepApp {
                                 .text_color(rgb(palette::TEXT_DIM)),
                             ),
                     )
-                    .children(ep_rows),
+                    .children(lesson_rows),
             );
         }
 
         div().absolute().top_full().left_0().mt_2().child(
             deferred(
                 div()
-                    .id("episode-selector-dropdown")
+                    .id("lesson-selector-dropdown")
                     .occlude()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -347,7 +347,7 @@ impl CodeStepApp {
                     .flex_col()
                     .gap_2()
                     .overflow_y_scrollbar()
-                    .children(season_blocks),
+                    .children(chapter_blocks),
             )
             .with_priority(8),
         )
