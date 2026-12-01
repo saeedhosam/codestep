@@ -199,19 +199,28 @@ impl CodeStepApp {
             )
             .child(
                 div()
-                    .id("terminal-scroll")
+                    .relative()
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .p_3()
-                    .overflow_scroll()
-                    .track_scroll(&self.terminal_scroll)
-                    .vertical_scrollbar(&self.terminal_scroll)
-                    .font_family("JetBrainsMono Nerd Font")
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .children(log_lines),
+                    .child(
+                        div()
+                            .id("terminal-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .p_3()
+                            .overflow_scroll()
+                            .track_scroll(&self.terminal_scroll)
+                            .font_family("JetBrainsMono Nerd Font")
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .children(log_lines),
+                    )
+                    .vertical_scrollbar(&self.terminal_scroll),
             )
     }
 }

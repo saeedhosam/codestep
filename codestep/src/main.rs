@@ -625,7 +625,7 @@ impl CodeStepApp {
         let max_scroll_x = f32::from(max_offset.x).max(0.0);
 
         let (line_top, line_bottom) = if let Some(b) = self.code_scroll.bounds_for_item(line_idx) {
-            let top = f32::from(b.origin.y - viewport.origin.y) + cur_scroll_y;
+            let top = f32::from(b.origin.y - viewport.origin.y);
             let bottom = top + f32::from(b.size.height);
             (top, bottom)
         } else {
@@ -2275,16 +2275,26 @@ impl Render for CodeStepApp {
                     .into_any_element()
             } else {
                 div()
-                    .id("code-lines")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_scroll()
-                    .track_scroll(&self.code_scroll)
-                    .vertical_scrollbar(&self.code_scroll)
+                    .relative()
                     .flex()
                     .flex_col()
-                    .pb(px((self.code_font_px * 1.85) * 5.0))
-                    .children(line_elements)
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id("code-lines")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_scroll()
+                            .track_scroll(&self.code_scroll)
+                            .flex()
+                            .flex_col()
+                            .pb(px((self.code_font_px * 1.85) * 5.0))
+                            .children(line_elements),
+                    )
+                    .vertical_scrollbar(&self.code_scroll)
                     .into_any_element()
             })
             .when(done && errors == 0 && !is_readonly, |card| {
