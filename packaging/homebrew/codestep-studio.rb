@@ -1,20 +1,20 @@
 class CodestepStudio < Formula
   desc "Course authoring studio for CodeStep built with Rust and GPUI (pre-alpha)"
   homepage "https://github.com/saeedhosam/codestep"
-  version "0.1.3"
+  version "0.1.4"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/saeedhosam/codestep/releases/download/v0.1.3/codestep-studio-v0.1.3-aarch64-macos.tar.gz"
-      sha256 "9c85ee7b26d813ba5d4eb3c03bf4792718c9d3f6aae5b1a446da351c8c1c9446"
+      url "https://github.com/saeedhosam/codestep/releases/download/v0.1.4/codestep-studio-v0.1.4-aarch64-macos.tar.gz"
+      sha256 "8913a4dfebbd9d6c122b9bc96364bf6c04707a864612fdd387dff1cb91510e1d"
     end
   end
 
   on_linux do
     on_intel do
-      url "https://github.com/saeedhosam/codestep/releases/download/v0.1.3/codestep-studio-v0.1.3-x86_64-linux.tar.gz"
-      sha256 "060836631362fe8770e9d5d4c1d75688d2e06c327540f429d2477e69beb11aaa"
+      url "https://github.com/saeedhosam/codestep/releases/download/v0.1.4/codestep-studio-v0.1.4-x86_64-linux.tar.gz"
+      sha256 "0e3f1569567ca78291a6299b6b6e99ebaa033d88f245cf8538eefde0012b4967"
     end
   end
 
