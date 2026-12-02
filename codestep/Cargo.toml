@@ -15,10 +15,12 @@ default = []
 hot-reload = ["gpui/hot-reload"]
 
 [dependencies]
+course-validate = { path = "../course-validate" }
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+similar.workspace = true
 ureq.workspace = true

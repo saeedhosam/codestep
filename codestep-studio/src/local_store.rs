@@ -1,5 +1,6 @@
 use crate::supabase_admin::AdminCourse;
 use codestep::courses::{bundled_courses, fetch_catalog, fetch_remote_course};
+use codestep::curriculum::validate_lesson_file_set;
 use codestep::glossary::{parse_lesson_source_with_glossary, strip_source_annotations};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -239,20 +240,29 @@ pub fn validate_course_all(course: &AdminCourse) -> Vec<String> {
 
     for chapter in &course.bundle.chapters {
         for lesson in &chapter.lessons {
-            let parsed = parse_lesson_source_with_glossary(&lesson.source, &course.bundle.glossary);
-            let expected_lines: Vec<String> = strip_source_annotations(&lesson.source)
-                .lines()
-                .map(String::from)
-                .collect();
-            let actual_lines: Vec<String> = parsed
-                .iter()
-                .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect::<String>())
-                .collect();
-            if actual_lines != expected_lines {
+            let resolved = lesson.resolved_files();
+            if let Err(err) = validate_lesson_file_set(&resolved) {
                 errors.push(format!(
-                    "Course '{}' C{}L{} ({}): lesson source failed parser round-trip.",
+                    "Course '{}' C{}L{} ({}): {err}",
                     course.bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
+            }
+            for (path, content) in &resolved {
+                let parsed = parse_lesson_source_with_glossary(content, &course.bundle.glossary);
+                let expected_lines: Vec<String> = strip_source_annotations(content)
+                    .lines()
+                    .map(String::from)
+                    .collect();
+                let actual_lines: Vec<String> = parsed
+                    .iter()
+                    .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect::<String>())
+                    .collect();
+                if actual_lines != expected_lines {
+                    errors.push(format!(
+                        "Course '{}' C{}L{} ({}) file '{path}': lesson source failed parser round-trip.",
+                        course.bundle.slug, chapter.number, lesson.number, lesson.id
+                    ));
+                }
             }
         }
     }
@@ -564,8 +574,9 @@ mod tests {
             .insert("build.rs".to_string(), "fn main() {}".to_string());
         let errs = validate_course_all(&course);
         assert!(
-            errs.iter().any(|e| e.contains("reserved Cargo")),
-            "expected reserved path error, got: {errs:?}"
+            errs.iter()
+                .any(|e| e.contains("build.rs") && e.contains("not allowed")),
+            "expected build.rs rejection error, got: {errs:?}"
         );
     }
 }

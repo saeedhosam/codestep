@@ -1,6 +1,6 @@
 use crate::curriculum::DEFAULT_GPUI_COURSE_SLUG;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,6 +36,8 @@ pub struct CourseProgress {
     pub selected_lesson: usize,
     #[serde(default, alias = "typed_by_ep")]
     pub typed_by_lesson: HashMap<String, String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub typed_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -135,6 +137,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
                     selected_chapter: legacy.selected_season,
                     selected_lesson: legacy.selected_episode,
                     typed_by_lesson: legacy.typed_by_ep,
+                    typed_files_by_lesson: HashMap::new(),
                 },
             );
         }
@@ -315,6 +318,13 @@ mod tests {
                     "e1".to_string(),
                     "println!(\"hi\");".to_string(),
                 )]),
+                typed_files_by_lesson: HashMap::from([(
+                    "e2".to_string(),
+                    BTreeMap::from([
+                        ("src/main.rs".to_string(), "mod a; fn main() {}".to_string()),
+                        ("src/a.rs".to_string(), "pub fn hi() {}".to_string()),
+                    ]),
+                )]),
             },
         );
         let saved = SavedProgress {
@@ -327,6 +337,12 @@ mod tests {
         let round_trip = parse_progress_json(&raw);
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
         assert_eq!(round_trip.courses["rust-cli"].selected_lesson, 3);
+        assert_eq!(
+            round_trip.courses["rust-cli"].typed_files_by_lesson["e2"]
+                .get("src/a.rs")
+                .map(String::as_str),
+            Some("pub fn hi() {}")
+        );
     }
 
     #[test]

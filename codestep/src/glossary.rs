@@ -59,11 +59,36 @@ pub struct TokenSpan {
     pub auto_skip: bool,
 }
 
-/// A parsed line of a lesson, either static (pre-filled) or typed by the learner.
+/// Classification of a lesson line for interactive typing and diff rendering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    /// Unchanged inherited line or explicit `/// @static` — pre-filled, never typed, included in compile.
+    Context,
+    /// Typed target line — learner types this, included in compile.
+    Added,
+    /// Deleted vs. previous lesson — faded non-editable `-` strikethrough row, never typed, EXCLUDED from compile.
+    Removed,
+}
+
+/// A parsed line of a lesson, classified as context, added (typed), or removed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineSpec {
     pub spans: Vec<TokenSpan>,
-    pub is_static: bool,
+    pub kind: LineKind,
+}
+
+impl LineSpec {
+    pub fn is_static(&self) -> bool {
+        self.kind != LineKind::Added
+    }
+
+    pub fn is_editable(&self) -> bool {
+        self.kind == LineKind::Added
+    }
+
+    pub fn is_removed(&self) -> bool {
+        self.kind == LineKind::Removed
+    }
 }
 
 /// Opening inline marker for manually skippable regions in lesson source.
@@ -1399,8 +1424,9 @@ pub fn parse_lesson_source(source: &str) -> Vec<LineSpec> {
 }
 
 /// Strips `/// @static` line prefixes and `/*@skip*/` / `/*@endskip*/` inline markers
-/// to produce the clean, compilable Rust source that the learner sees and runs.
-pub fn strip_source_annotations(source: &str) -> String {
+/// from each line, returning the exact per-line vector without losing trailing blank lines
+/// or `/// @static` spacers on join/re-split.
+pub fn strip_source_annotations_lines(source: &str) -> Vec<String> {
     let mut in_skip = false;
     source
         .lines()
@@ -1419,8 +1445,13 @@ pub fn strip_source_annotations(source: &str) -> String {
                 clean
             }
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
+}
+
+/// Strips `/// @static` line prefixes and `/*@skip*/` / `/*@endskip*/` inline markers
+/// to produce the clean, compilable Rust source that the learner sees and runs.
+pub fn strip_source_annotations(source: &str) -> String {
+    strip_source_annotations_lines(source).join("\n")
 }
 
 /// Parses an annotated source string into [`LineSpec`]s, merging course-specific glossary docs
@@ -1554,7 +1585,7 @@ fn parse_line(raw_line: &str, extra: &HashMap<String, TokenDoc>, in_skip: &mut b
     if is_static && clean_code.trim().is_empty() {
         return LineSpec {
             spans: Vec::new(),
-            is_static: true,
+            kind: LineKind::Context,
         };
     }
 
@@ -1565,10 +1596,17 @@ fn parse_line(raw_line: &str, extra: &HashMap<String, TokenDoc>, in_skip: &mut b
         apply_skip_ranges(spans, &skip_ranges)
     };
 
-    LineSpec { spans, is_static }
+    LineSpec {
+        spans,
+        kind: if is_static {
+            LineKind::Context
+        } else {
+            LineKind::Added
+        },
+    }
 }
 
-fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<TokenSpan> {
+pub fn tokenize_rust_line(line: &str, extra: &HashMap<String, TokenDoc>) -> Vec<TokenSpan> {
     let bytes = line.as_bytes();
     let len = bytes.len();
     let mut i = 0;
@@ -1823,7 +1861,8 @@ mod tests {
         let parsed = parse_lesson_source(src);
         assert_eq!(parsed.len(), 3);
 
-        assert!(parsed[0].is_static);
+        assert!(parsed[0].is_static());
+        assert_eq!(parsed[0].kind, LineKind::Context);
         assert_eq!(
             reconstruct(&parsed[0..1])[0],
             "use gpui::{div, prelude::*, rgb};"
@@ -1841,10 +1880,13 @@ mod tests {
                 .any(|s| s.text == "prelude::*" && s.doc.is_some())
         );
 
-        assert!(parsed[1].is_static);
+        assert!(parsed[1].is_static());
+        assert_eq!(parsed[1].kind, LineKind::Context);
         assert!(parsed[1].spans.is_empty());
 
-        assert!(!parsed[2].is_static);
+        assert!(!parsed[2].is_static());
+        assert!(parsed[2].is_editable());
+        assert_eq!(parsed[2].kind, LineKind::Added);
         assert_eq!(reconstruct(&parsed[2..3])[0], "struct WildAtlas;");
     }
 

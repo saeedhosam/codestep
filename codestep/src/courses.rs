@@ -4,7 +4,7 @@ use crate::curriculum::{
 use crate::glossary::palette;
 use crate::storage::courses_dir;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -100,6 +100,10 @@ struct RemoteLessonRow {
     lore: String,
     #[serde(default)]
     source: String,
+    #[serde(default)]
+    files: BTreeMap<String, String>,
+    #[serde(default)]
+    blank_slate: bool,
 }
 
 #[derive(Deserialize)]
@@ -249,17 +253,34 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
     }
     let (base_url, api_key) = supabase_config();
     let encoded_slug = percent_encode_query_value(slug);
-    let endpoint = format!(
-        "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
+    let endpoint_v2 = format!(
+        "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))"
     );
 
-    let resp = http_agent()
-        .get(&endpoint)
+    let agent = http_agent();
+    let resp = match agent
+        .get(&endpoint_v2)
         .set("apikey", &api_key)
         .set("Authorization", &format!("Bearer {api_key}"))
         .set("Accept", "application/json")
         .call()
-        .map_err(|e| format_network_error(&format!("downloading '{slug}'"), e))?;
+    {
+        Ok(r) => r,
+        Err(ureq::Error::Status(400, _)) => {
+            // Backward compatibility when remote PostgREST schema has not yet applied migration 0003.
+            let endpoint_legacy = format!(
+                "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
+            );
+            agent
+                .get(&endpoint_legacy)
+                .set("apikey", &api_key)
+                .set("Authorization", &format!("Bearer {api_key}"))
+                .set("Accept", "application/json")
+                .call()
+                .map_err(|e| format_network_error(&format!("downloading '{slug}'"), e))?
+        }
+        Err(e) => return Err(format_network_error(&format!("downloading '{slug}'"), e)),
+    };
 
     let mut rows: Vec<RemoteCourseRow> = resp
         .into_json()
@@ -306,6 +327,8 @@ fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
                         project_files: l.project_files,
                         lore: l.lore,
                         source: l.source,
+                        files: l.files,
+                        blank_slate: l.blank_slate,
                     })
                     .collect(),
             }
@@ -512,5 +535,45 @@ mod tests {
         assert_eq!(bundle.chapters[1].number, "02");
         assert_eq!(bundle.chapters[1].lessons[0].id, "s2e01");
         assert_eq!(bundle.chapters[1].lessons[1].id, "s2e02");
+        assert!(bundle.chapters[1].lessons[0].files.is_empty());
+        assert!(!bundle.chapters[1].lessons[0].blank_slate);
+    }
+
+    #[test]
+    fn remote_course_row_preserves_multifile_and_blank_slate() {
+        let json = r##"{
+            "slug": "multi-demo",
+            "title": "Multi Demo",
+            "seasons": [
+                {
+                    "sort_order": 1,
+                    "number": "01",
+                    "title": "Ch 1",
+                    "episodes": [
+                        {
+                            "sort_order": 1,
+                            "slug": "c1l1",
+                            "number": "01",
+                            "title": "Split Modules",
+                            "active_file": "src/main.rs",
+                            "files": {
+                                "src/main.rs": "mod util; fn main() { util::hi(); }",
+                                "src/util.rs": "pub fn hi() {}"
+                            },
+                            "blank_slate": true
+                        }
+                    ]
+                }
+            ]
+        }"##;
+        let row: RemoteCourseRow = serde_json::from_str(json).unwrap();
+        let bundle = convert_remote_course(row);
+        let lesson = &bundle.chapters[0].lessons[0];
+        assert!(lesson.blank_slate);
+        assert_eq!(lesson.files.len(), 2);
+        assert_eq!(
+            lesson.files.get("src/util.rs").map(String::as_str),
+            Some("pub fn hi() {}")
+        );
     }
 }

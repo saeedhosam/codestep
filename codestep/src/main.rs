@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-pub(crate) use codestep::{courses, curriculum, glossary, layout, sandbox, storage};
+pub(crate) use codestep::{courses, curriculum, diff, glossary, layout, sandbox, storage, typing};
 mod home;
 mod preview;
 mod shortcuts;
@@ -12,6 +12,7 @@ use courses::{
     CourseSummary, delete_installed_course, download_course, fetch_catalog, list_installed_courses,
 };
 use curriculum::*;
+use diff::{FileDiffStatus, diff_file_statuses, parse_lesson_file_with_diff};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable as _, FontWeight, KeyDownEvent, MouseButton,
     ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -31,10 +32,11 @@ use layout::{
 };
 use preview::PreviewView;
 use shortcuts::{render_shortcut, shortcut_hint};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
+use typing::TypingSession;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppScreen {
@@ -89,12 +91,11 @@ pub(crate) struct CodeStepApp {
     pub(crate) terminal_output: SharedString,
     pub(crate) terminal_scroll: ScrollHandle,
     pub(crate) compiler_error_lines: HashSet<usize>,
-    pub(crate) current_lines: Vec<LineSpec>,
-    target_lines: Vec<String>,
-    line_buffers: Vec<String>,
-    cursor_line: usize,
-    cursor_col: usize,
-    saved_buffers_by_lesson: HashMap<String, Vec<String>>,
+    pub(crate) compiler_error_map: BTreeMap<String, Vec<usize>>,
+    pub(crate) active_typing_file: String,
+    pub(crate) file_sessions: BTreeMap<String, TypingSession>,
+    pub(crate) file_diff_statuses: BTreeMap<String, FileDiffStatus>,
+    saved_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
     lesson_target_lens: HashMap<String, usize>,
     hovered_doc: Option<(usize, usize, TokenDoc)>,
     pinned_doc: Option<(usize, usize, TokenDoc)>,
@@ -110,131 +111,109 @@ pub(crate) struct CodeStepApp {
     last_viewport_width: f32,
 }
 
-fn char_to_byte_idx(s: &str, char_col: usize) -> usize {
-    s.char_indices()
-        .nth(char_col)
-        .map_or(s.len(), |(byte_idx, _)| byte_idx)
-}
+fn build_lesson_sessions(
+    course: &CourseBundle,
+    ch_idx: usize,
+    l_idx: usize,
+    saved_files: Option<&BTreeMap<String, String>>,
+    legacy_saved: Option<&str>,
+) -> (
+    BTreeMap<String, FileDiffStatus>,
+    BTreeMap<String, TypingSession>,
+    String,
+) {
+    let lesson = &course.chapters[ch_idx].lessons[l_idx];
+    let curr_files = lesson.resolved_files();
+    let prev_files = course.previous_lesson_files(ch_idx, l_idx);
+    let statuses = diff_file_statuses(&prev_files, &curr_files, lesson.blank_slate);
+    let mut sessions = BTreeMap::new();
 
-/// Finds the contiguous run of `auto_skip` spans containing `cursor_col`.
-/// Returns `(run_start_col, run_end_col, last_span_idx_in_run, concatenated_text)`.
-fn active_skip_run(
-    spans: &[TokenSpan],
-    cursor_col: usize,
-) -> Option<(usize, usize, usize, String)> {
-    let mut col = 0usize;
-    let mut i = 0usize;
-    while i < spans.len() {
-        let len = spans[i].text.chars().count();
-        if !spans[i].auto_skip {
-            col += len;
-            i += 1;
+    for (path, curr_src) in &curr_files {
+        let status = statuses.get(path).copied().unwrap_or(FileDiffStatus::Added);
+        let is_typable = matches!(status, FileDiffStatus::Added | FileDiffStatus::Modified)
+            || path == &lesson.active_file
+            || curr_files.len() == 1;
+        if !is_typable {
             continue;
         }
-        let run_start = col;
-        let mut run_end = col + len;
-        let mut end_span_idx = i;
-        let mut text = spans[i].text.clone();
-        i += 1;
-        while i < spans.len() && spans[i].auto_skip {
-            let next_len = spans[i].text.chars().count();
-            run_end += next_len;
-            end_span_idx = i;
-            text.push_str(&spans[i].text);
-            i += 1;
+        let prev_src = if lesson.blank_slate || prev_files.is_empty() {
+            None
+        } else {
+            prev_files.get(path).map(String::as_str)
+        };
+        let specs = parse_lesson_file_with_diff(prev_src, curr_src, &course.glossary);
+        let mut session = TypingSession::new(specs);
+        if let Some(saved) = saved_files.and_then(|m| m.get(path)).map(String::as_str) {
+            session.restore(saved);
+        } else if path == &lesson.active_file
+            && let Some(legacy) = legacy_saved
+        {
+            session.restore(legacy);
         }
-        if cursor_col >= run_start && cursor_col < run_end {
-            return Some((run_start, run_end, end_span_idx, text));
-        }
-        col = run_end;
+        sessions.insert(path.clone(), session);
     }
-    None
+
+    let active_typing_file = if sessions.contains_key(&lesson.active_file) {
+        lesson.active_file.clone()
+    } else {
+        sessions
+            .keys()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| lesson.active_file.clone())
+    };
+    (statuses, sessions, active_typing_file)
 }
 
-fn line_text(line: &LineSpec) -> String {
-    let mut out = String::new();
-    for span in &line.spans {
-        out.push_str(&span.text);
+fn serialize_lesson_sessions(
+    sessions: &BTreeMap<String, TypingSession>,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (path, session) in sessions {
+        let s = session.serialize_progress();
+        if !s.is_empty() {
+            out.insert(path.clone(), s);
+        }
     }
     out
 }
 
-fn build_target_lines(lines: &[LineSpec]) -> Vec<String> {
-    lines.iter().map(line_text).collect()
-}
+fn aggregate_sessions_stats(
+    sessions: &BTreeMap<String, TypingSession>,
+) -> (usize, usize, usize, usize, usize, bool) {
+    let mut typed_total = 0usize;
+    let mut target_total = 0usize;
+    let mut matched_total = 0usize;
+    let mut errors = 0usize;
+    let mut all_complete = true;
+    let mut any_editable = false;
 
-fn first_editable_line(lines: &[LineSpec]) -> usize {
-    lines.iter().position(|l| !l.is_static).unwrap_or(0)
-}
-
-fn build_empty_buffers(lines: &[LineSpec], target_lines: &[String]) -> Vec<String> {
-    lines
-        .iter()
-        .enumerate()
-        .map(|(i, l)| {
-            if l.is_static {
-                target_lines[i].clone()
-            } else {
-                String::new()
-            }
-        })
-        .collect()
-}
-
-fn restore_buffers(lines: &[LineSpec], target_lines: &[String], saved: &str) -> Vec<String> {
-    let mut bufs = build_empty_buffers(lines, target_lines);
-    let saved_lines: Vec<&str> = saved.split('\n').collect();
-    let mut saved_iter = saved_lines.into_iter();
-    for (i, line) in lines.iter().enumerate() {
-        if !line.is_static
-            && let Some(s) = saved_iter.next()
-        {
-            bufs[i] = s.to_string();
-        }
-    }
-    bufs
-}
-
-fn serialize_buffers(lines: &[LineSpec], buffers: &[String]) -> String {
-    let editable: Vec<&str> = lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| !l.is_static)
-        .map(|(i, _)| buffers[i].as_str())
-        .collect();
-    if editable.iter().all(|s| s.is_empty()) {
-        String::new()
-    } else {
-        editable.join("\n")
-    }
-}
-
-fn count_target_chars(lines: &[LineSpec], target_lines: &[String]) -> usize {
-    lines
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| !l.is_static)
-        .map(|(i, _)| target_lines[i].chars().count())
-        .sum()
-}
-
-fn count_matched_chars(lines: &[LineSpec], buffers: &[String], target_lines: &[String]) -> usize {
-    let mut matched = 0usize;
-    for (i, line) in lines.iter().enumerate() {
-        if line.is_static {
-            continue;
-        }
-        for (a, b) in buffers[i].chars().zip(target_lines[i].chars()) {
-            if a == b {
-                matched += 1;
+    for session in sessions.values() {
+        let st = session.stats();
+        if st.target_chars > 0 {
+            any_editable = true;
+            if !st.is_complete {
+                all_complete = false;
             }
         }
+        typed_total += st.typed_chars;
+        target_total += st.target_chars;
+        matched_total += st.matched_chars;
+        errors += st.error_count;
     }
-    matched
-}
 
-fn leading_spaces(s: &str) -> String {
-    s.chars().take_while(|&c| c == ' ').collect()
+    let accuracy = (typed_total.saturating_sub(errors) * 100)
+        .checked_div(typed_total)
+        .unwrap_or(100);
+    let done = any_editable && all_complete;
+    (
+        typed_total.min(target_total),
+        target_total,
+        matched_total,
+        errors,
+        accuracy,
+        done,
+    )
 }
 
 impl CodeStepApp {
@@ -291,12 +270,11 @@ impl CodeStepApp {
             terminal_output: "Press ⌃ ↵ (Run) to compile your code.".into(),
             terminal_scroll: ScrollHandle::new(),
             compiler_error_lines: HashSet::new(),
-            current_lines: Vec::new(),
-            target_lines: Vec::new(),
-            line_buffers: Vec::new(),
-            cursor_line: 0,
-            cursor_col: 0,
-            saved_buffers_by_lesson: HashMap::new(),
+            compiler_error_map: BTreeMap::new(),
+            active_typing_file: String::new(),
+            file_sessions: BTreeMap::new(),
+            file_diff_statuses: BTreeMap::new(),
+            saved_files_by_lesson: HashMap::new(),
             lesson_target_lens: HashMap::new(),
             hovered_doc: None,
             pinned_doc: None,
@@ -419,18 +397,15 @@ impl CodeStepApp {
             return (0, total_lessons);
         };
         let mut completed = 0usize;
-        for chapter in &course.chapters {
-            for lesson in &chapter.lessons {
-                if let Some(saved_str) = cp.typed_by_lesson.get(&lesson.id)
-                    && !saved_str.is_empty()
-                {
-                    let parsed =
-                        parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
-                    let targets = build_target_lines(&parsed);
-                    let total = count_target_chars(&parsed, &targets);
-                    let bufs = restore_buffers(&parsed, &targets, saved_str);
-                    let matched = count_matched_chars(&parsed, &bufs, &targets);
-                    if total > 0 && matched >= total {
+        for (ch_idx, chapter) in course.chapters.iter().enumerate() {
+            for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
+                let saved_files = cp.typed_files_by_lesson.get(&lesson.id);
+                let legacy_saved = cp.typed_by_lesson.get(&lesson.id).map(String::as_str);
+                if saved_files.is_some() || legacy_saved.is_some_and(|s| !s.is_empty()) {
+                    let (_, sessions, _) =
+                        build_lesson_sessions(course, ch_idx, l_idx, saved_files, legacy_saved);
+                    let (_, _, _, _, _, done) = aggregate_sessions_stats(&sessions);
+                    if done {
                         completed += 1;
                     }
                 }
@@ -467,26 +442,6 @@ impl CodeStepApp {
             .cloned()
             .unwrap_or_default();
 
-        let mut lesson_target_lens = HashMap::new();
-        let mut lesson_matched_cache = HashMap::new();
-        let mut saved_buffers_by_lesson: HashMap<String, Vec<String>> = HashMap::new();
-        for chapter in &course.chapters {
-            for lesson in &chapter.lessons {
-                let parsed = parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
-                let targets = build_target_lines(&parsed);
-                let max_len = count_target_chars(&parsed, &targets);
-                lesson_target_lens.insert(lesson.id.clone(), max_len);
-                if let Some(saved_str) = saved_course.typed_by_lesson.get(&lesson.id)
-                    && !saved_str.is_empty()
-                {
-                    let bufs = restore_buffers(&parsed, &targets, saved_str);
-                    let matched = count_matched_chars(&parsed, &bufs, &targets);
-                    lesson_matched_cache.insert(lesson.id.clone(), matched);
-                    saved_buffers_by_lesson.insert(lesson.id.clone(), bufs);
-                }
-            }
-        }
-
         let candidate_chapter = saved_course
             .selected_chapter
             .min(course.chapters.len().saturating_sub(1));
@@ -501,15 +456,39 @@ impl CodeStepApp {
                 .len()
                 .saturating_sub(1),
         );
-        let active_lesson = &course.chapters[selected_chapter].lessons[selected_lesson];
-        let current_lines =
-            parse_lesson_source_with_glossary(&active_lesson.source, &course.glossary);
-        let target_lines = build_target_lines(&current_lines);
-        let line_buffers = saved_buffers_by_lesson
-            .get(&active_lesson.id)
-            .cloned()
-            .unwrap_or_else(|| build_empty_buffers(&current_lines, &target_lines));
-        let (cursor_line, cursor_col) = Self::initial_cursor(&current_lines, &line_buffers);
+
+        let mut lesson_target_lens = HashMap::new();
+        let mut lesson_matched_cache = HashMap::new();
+        let mut saved_files_by_lesson: HashMap<String, BTreeMap<String, String>> = HashMap::new();
+        let mut active_statuses = BTreeMap::new();
+        let mut active_sessions = BTreeMap::new();
+        let mut active_typing_file = String::new();
+
+        for (ch_idx, chapter) in course.chapters.iter().enumerate() {
+            for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
+                let saved_files = saved_course.typed_files_by_lesson.get(&lesson.id);
+                let legacy_saved = saved_course
+                    .typed_by_lesson
+                    .get(&lesson.id)
+                    .map(String::as_str);
+                let (statuses, sessions, default_file) =
+                    build_lesson_sessions(&course, ch_idx, l_idx, saved_files, legacy_saved);
+                let (_, total_target, total_matched, _, _, _) = aggregate_sessions_stats(&sessions);
+                lesson_target_lens.insert(lesson.id.clone(), total_target);
+                if total_matched > 0 {
+                    lesson_matched_cache.insert(lesson.id.clone(), total_matched);
+                }
+                let serialized = serialize_lesson_sessions(&sessions);
+                if !serialized.is_empty() {
+                    saved_files_by_lesson.insert(lesson.id.clone(), serialized);
+                }
+                if ch_idx == selected_chapter && l_idx == selected_lesson {
+                    active_statuses = statuses;
+                    active_sessions = sessions;
+                    active_typing_file = default_file;
+                }
+            }
+        }
 
         self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
@@ -524,12 +503,11 @@ impl CodeStepApp {
         self.terminal_status = "IDLE".into();
         self.terminal_output = "Press ⌃ ↵ (Run) to compile your code.".into();
         self.compiler_error_lines.clear();
-        self.current_lines = current_lines;
-        self.target_lines = target_lines;
-        self.line_buffers = line_buffers;
-        self.cursor_line = cursor_line;
-        self.cursor_col = cursor_col;
-        self.saved_buffers_by_lesson = saved_buffers_by_lesson;
+        self.compiler_error_map.clear();
+        self.file_diff_statuses = active_statuses;
+        self.file_sessions = active_sessions;
+        self.active_typing_file = active_typing_file;
+        self.saved_files_by_lesson = saved_files_by_lesson;
         self.lesson_target_lens = lesson_target_lens;
         self.lesson_matched_cache = lesson_matched_cache;
         self.hovered_doc = None;
@@ -566,43 +544,52 @@ impl CodeStepApp {
             .expect("workspace accessed without an active course")
     }
 
-    fn initial_cursor(lines: &[LineSpec], buffers: &[String]) -> (usize, usize) {
-        let mut last_non_empty = None;
-        for (i, line) in lines.iter().enumerate() {
-            if !line.is_static && !buffers[i].is_empty() {
-                last_non_empty = Some(i);
-            }
-        }
-        let ln = last_non_empty.unwrap_or_else(|| first_editable_line(lines));
-        let col = buffers.get(ln).map_or(0, |s| s.chars().count());
-        (ln, col)
+    pub(crate) fn active_session(&self) -> Option<&TypingSession> {
+        self.file_sessions.get(&self.active_typing_file)
+    }
+
+    pub(crate) fn active_session_mut(&mut self) -> Option<&mut TypingSession> {
+        self.file_sessions.get_mut(&self.active_typing_file)
+    }
+
+    fn sync_active_compiler_errors(&mut self) {
+        self.compiler_error_lines = self
+            .active_session()
+            .map(|s| s.compiler_error_lines.clone())
+            .unwrap_or_default();
     }
 
     fn persist_progress(&mut self) {
         if let Some(course) = self.active_course.clone() {
-            let mut typed_map: HashMap<String, String> = HashMap::new();
             let active_lesson_id = self.current_lesson().id.clone();
+            let active_serialized = serialize_lesson_sessions(&self.file_sessions);
+            if active_serialized.is_empty() {
+                self.saved_files_by_lesson.remove(&active_lesson_id);
+            } else {
+                self.saved_files_by_lesson
+                    .insert(active_lesson_id.clone(), active_serialized);
+            }
+            let (_, _, active_matched, _, _, _) = aggregate_sessions_stats(&self.file_sessions);
+            self.lesson_matched_cache
+                .insert(active_lesson_id.clone(), active_matched);
+
+            let mut typed_map: HashMap<String, String> = HashMap::new();
+            let mut typed_files_map: HashMap<String, BTreeMap<String, String>> = HashMap::new();
             for chapter in &course.chapters {
                 for lesson in &chapter.lessons {
-                    if lesson.id == active_lesson_id {
-                        let s = serialize_buffers(&self.current_lines, &self.line_buffers);
-                        if !s.is_empty() {
-                            typed_map.insert(lesson.id.clone(), s);
-                        }
-                    } else if let Some(bufs) = self.saved_buffers_by_lesson.get(&lesson.id) {
-                        let parsed =
-                            parse_lesson_source_with_glossary(&lesson.source, &course.glossary);
-                        let s = serialize_buffers(&parsed, bufs);
-                        if !s.is_empty() {
-                            typed_map.insert(lesson.id.clone(), s);
+                    if let Some(files) = self.saved_files_by_lesson.get(&lesson.id)
+                        && !files.is_empty()
+                    {
+                        typed_files_map.insert(lesson.id.clone(), files.clone());
+                        if let Some(primary) = files.get(&lesson.active_file)
+                            && !primary.is_empty()
+                        {
+                            typed_map.insert(lesson.id.clone(), primary.clone());
                         }
                     }
                 }
             }
-            let active_matched =
-                count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines);
-            self.lesson_matched_cache
-                .insert(active_lesson_id.clone(), active_matched);
+
             let completed = course
                 .chapters
                 .iter()
@@ -631,6 +618,7 @@ impl CodeStepApp {
                     selected_chapter: self.selected_chapter,
                     selected_lesson: self.selected_lesson,
                     typed_by_lesson: typed_map,
+                    typed_files_by_lesson: typed_files_map,
                 },
             );
         }
@@ -651,9 +639,12 @@ impl CodeStepApp {
         if self.viewing_file.is_some() {
             return false;
         }
+        let Some(session) = self.active_session() else {
+            return false;
+        };
         const SCROLLOFF_LINES: f32 = 5.0;
         const SCROLLOFF_COLS: f32 = 6.0;
-        let line_idx = self.cursor_line;
+        let line_idx = session.cursor_line;
         let viewport = self.code_scroll.bounds();
         let viewport_h = f32::from(viewport.size.height);
         let viewport_w = f32::from(viewport.size.width);
@@ -690,7 +681,7 @@ impl CodeStepApp {
         // Horizontal scroll follow so zooming or long lines never hide the cursor.
         let char_w = self.code_font_px * 0.6;
         let (_, _, gutter_w) = editor_gutter_metrics(self.code_font_px);
-        let cursor_x = gutter_w + self.cursor_col as f32 * char_w;
+        let cursor_x = gutter_w + session.cursor_col as f32 * char_w;
         let margin_x = (SCROLLOFF_COLS * char_w).min(viewport_w * 0.35);
         let mut next_scroll_x = cur_scroll_x;
         if cursor_x + char_w > cur_scroll_x + viewport_w - margin_x {
@@ -716,9 +707,12 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if path == self.current_lesson().active_file {
+        if self.file_sessions.contains_key(path) {
+            self.active_typing_file = path.to_string();
             self.viewing_file = None;
             self.readonly_editor = None;
+            self.sync_active_compiler_errors();
+            self.code_scroll.set_offset(point(px(0.0), px(0.0)));
             self.pending_scroll_sync = true;
             window.focus(&self.focus_handle, cx);
         } else {
@@ -747,40 +741,42 @@ impl CodeStepApp {
 
     fn readonly_file_source(&self, path: &str) -> String {
         let course = self.active_course();
-        let raw_source: String = if let Some(extra) = course.runner_config.extra_files.get(path) {
+        let lesson = self.current_lesson();
+        let resolved = lesson.resolved_files();
+        let raw_source: String = if let Some(src) = resolved.get(path) {
+            src.clone()
+        } else if let Some(extra) = course.runner_config.extra_files.get(path) {
             extra.clone()
         } else if path == "Cargo.toml"
             && let Some(toml) = &course.runner_config.cargo_toml
         {
             toml.clone()
         } else {
-            let mut found: Option<&LessonData> = None;
-            'outer: for (c_idx, chapter) in course.chapters.iter().enumerate() {
-                for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
-                    if lesson.active_file == path {
-                        found = Some(lesson);
-                    }
-                    if c_idx == self.selected_chapter && l_idx == self.selected_lesson {
-                        break 'outer;
-                    }
-                }
-            }
-            if let Some(lesson) = found {
-                if let Some(saved_bufs) = self.saved_buffers_by_lesson.get(&lesson.id) {
-                    let has_any_typed = saved_bufs.iter().any(|l| !l.trim().is_empty());
-                    if has_any_typed {
-                        saved_bufs.join("\n")
-                    } else {
-                        lesson.source.clone()
-                    }
-                } else {
-                    lesson.source.clone()
-                }
-            } else {
+            let prev_files =
+                course.previous_lesson_files(self.selected_chapter, self.selected_lesson);
+            if let Some(deleted_src) = prev_files.get(path) {
                 format!(
-                    "// {path}\n// Part of the {} workspace.\n",
-                    course.project_root_name()
+                    "// {path} (deleted in this lesson)\n{}",
+                    codestep::glossary::strip_source_annotations(deleted_src)
                 )
+            } else {
+                let mut found: Option<String> = None;
+                'outer: for (c_idx, chapter) in course.chapters.iter().enumerate() {
+                    for (l_idx, l) in chapter.lessons.iter().enumerate() {
+                        if let Some(src) = l.resolved_files().get(path) {
+                            found = Some(src.clone());
+                        }
+                        if c_idx == self.selected_chapter && l_idx == self.selected_lesson {
+                            break 'outer;
+                        }
+                    }
+                }
+                found.unwrap_or_else(|| {
+                    format!(
+                        "// {path}\n// Part of the {} workspace.\n",
+                        course.project_root_name()
+                    )
+                })
             }
         };
 
@@ -859,7 +855,8 @@ impl CodeStepApp {
             return 0;
         }
         let matched = if lesson.id == self.current_lesson().id {
-            count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines)
+            let (_, _, matched, _, _, _) = aggregate_sessions_stats(&self.file_sessions);
+            matched
         } else {
             self.lesson_matched_cache
                 .get(&lesson.id)
@@ -876,46 +873,41 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((lesson_id, lesson_source, glossary)) = self
-            .active_course
-            .as_ref()
-            .and_then(|c| c.chapters.get(chapter_idx))
+        let Some(course) = self.active_course.clone() else {
+            return;
+        };
+        let Some(next_lesson) = course
+            .chapters
+            .get(chapter_idx)
             .and_then(|ch| ch.lessons.get(lesson_idx))
-            .map(|lesson| {
-                (
-                    lesson.id.clone(),
-                    lesson.source.clone(),
-                    self.active_course().glossary.clone(),
-                )
-            })
         else {
             return;
         };
 
         let prev_id = self.current_lesson().id.clone();
-        let prev_matched =
-            count_matched_chars(&self.current_lines, &self.line_buffers, &self.target_lines);
+        let (_, _, prev_matched, _, _, _) = aggregate_sessions_stats(&self.file_sessions);
         self.lesson_matched_cache
             .insert(prev_id.clone(), prev_matched);
-        let prev_bufs = std::mem::take(&mut self.line_buffers);
-        self.saved_buffers_by_lesson.insert(prev_id, prev_bufs);
+        let prev_serialized = serialize_lesson_sessions(&self.file_sessions);
+        if prev_serialized.is_empty() {
+            self.saved_files_by_lesson.remove(&prev_id);
+        } else {
+            self.saved_files_by_lesson.insert(prev_id, prev_serialized);
+        }
 
         self.selected_chapter = chapter_idx;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
 
-        self.current_lines = parse_lesson_source_with_glossary(&lesson_source, &glossary);
-        self.target_lines = build_target_lines(&self.current_lines);
-        self.line_buffers = self
-            .saved_buffers_by_lesson
-            .get(&lesson_id)
-            .cloned()
-            .unwrap_or_else(|| build_empty_buffers(&self.current_lines, &self.target_lines));
-        let (ln, col) = Self::initial_cursor(&self.current_lines, &self.line_buffers);
-        self.cursor_line = ln;
-        self.cursor_col = col;
+        let saved_files = self.saved_files_by_lesson.get(&next_lesson.id);
+        let (statuses, sessions, active_typing_file) =
+            build_lesson_sessions(&course, chapter_idx, lesson_idx, saved_files, None);
+        self.file_diff_statuses = statuses;
+        self.file_sessions = sessions;
+        self.active_typing_file = active_typing_file;
         self.compiler_error_lines.clear();
+        self.compiler_error_map.clear();
 
         self.hovered_doc = None;
         self.pinned_doc = None;
@@ -932,8 +924,15 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    fn assemble_learner_source(&self) -> String {
-        self.line_buffers.join("\n")
+    fn assemble_lesson_files(&self) -> BTreeMap<String, String> {
+        let mut files = BTreeMap::new();
+        for (path, raw_src) in self.current_lesson().resolved_files() {
+            files.insert(path, strip_source_annotations(&raw_src));
+        }
+        for (path, session) in &self.file_sessions {
+            files.insert(path.clone(), session.assemble_source());
+        }
+        files
     }
 
     pub(crate) fn trigger_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -959,8 +958,8 @@ impl CodeStepApp {
         let lesson_id = lesson.id.clone();
         let lesson_title = lesson.title.clone();
         let lesson_subtitle = lesson.subtitle.clone();
-        let is_bin = lesson.source.contains("fn main()");
-        let learner_source = self.assemble_learner_source();
+        let files_to_compile = self.assemble_lesson_files();
+        let is_bin = files_to_compile.values().any(|s| s.contains("fn main()"));
 
         self.cancel_active_run();
         self.terminal_open = true;
@@ -972,6 +971,10 @@ impl CodeStepApp {
         self.selector_open = false;
         self.preview_open = false;
         self.compiler_error_lines.clear();
+        self.compiler_error_map.clear();
+        for session in self.file_sessions.values_mut() {
+            session.compiler_error_lines.clear();
+        }
 
         let cmd_label = match (runner_kind, is_bin) {
             (RunnerKind::None, _) => format!("codestep verify {lesson_id}"),
@@ -991,11 +994,11 @@ impl CodeStepApp {
             let lesson_title_bg = lesson_title.clone();
             let result = cx
                 .background_spawn(async move {
-                    sandbox::run_course_check(
+                    sandbox::run_course_check_files(
                         &course_slug,
                         runner_kind,
                         &runner_config,
-                        &learner_source,
+                        &files_to_compile,
                         is_bin,
                         &lesson_title_bg,
                         cancel,
@@ -1022,11 +1025,19 @@ impl CodeStepApp {
                     cx.notify();
                     return;
                 }
-                view.compiler_error_lines = result
-                    .error_lines
-                    .iter()
-                    .map(|&ln| ln.saturating_sub(1))
-                    .collect();
+
+                view.compiler_error_map = result.error_map.clone();
+                let single_file = view.file_sessions.len() == 1;
+                for (path, session) in &mut view.file_sessions {
+                    if let Some(lines) = result.error_map.get(path) {
+                        session.set_compiler_error_lines_1based(lines);
+                    } else if single_file && !result.error_lines.is_empty() {
+                        session.set_compiler_error_lines_1based(&result.error_lines);
+                    } else {
+                        session.compiler_error_lines.clear();
+                    }
+                }
+                view.sync_active_compiler_errors();
 
                 let (_, _, errors, _, done) = view.stats();
                 if result.ok && done && errors == 0 {
@@ -1066,211 +1077,95 @@ impl CodeStepApp {
     }
 
     pub(crate) fn move_cursor(&mut self, line_idx: usize, col: usize) {
-        if line_idx >= self.current_lines.len() || self.current_lines[line_idx].is_static {
+        let Some(session) = self.active_session_mut() else {
+            return;
+        };
+        if line_idx >= session.lines.len() || !session.lines[line_idx].is_editable() {
             return;
         }
-        let max_col = self.line_buffers[line_idx].chars().count();
-        self.cursor_line = line_idx;
-        self.cursor_col = col.min(max_col);
+        session.move_cursor(line_idx, col);
         self.pinned_doc = None;
         self.last_trigger = TriggerSource::Typing;
         self.request_scroll_sync();
     }
 
-    pub(crate) fn jump_to_line_col(&mut self, line_1based: usize, col_1based: usize) {
-        self.viewing_file = None;
-        self.readonly_editor = None;
-        let target_line = line_1based.saturating_sub(1);
-        if target_line < self.current_lines.len() && !self.current_lines[target_line].is_static {
-            self.move_cursor(target_line, col_1based.saturating_sub(1));
-        }
-    }
+    pub(crate) fn jump_to_file_line_col(
+        &mut self,
+        raw_path: &str,
+        line_1based: usize,
+        col_1based: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let normalized = raw_path.trim().replace('\\', "/");
+        let stripped = normalized.strip_prefix("./").unwrap_or(&normalized);
 
-    fn prev_editable_line(&self, from: usize) -> Option<usize> {
-        (0..from).rev().find(|&i| !self.current_lines[i].is_static)
-    }
-
-    fn next_editable_line(&self, from: usize) -> Option<usize> {
-        ((from + 1)..self.current_lines.len()).find(|&i| !self.current_lines[i].is_static)
-    }
-
-    fn insert_char(&mut self, ch: char) {
-        let line_idx = self.cursor_line;
-        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
-            return;
-        }
-        self.compiler_error_lines.remove(&line_idx);
-
-        let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-        self.line_buffers[line_idx].insert(byte_idx, ch);
-        self.cursor_col += 1;
-    }
-
-    fn handle_backspace(&mut self) {
-        let line_idx = self.cursor_line;
-        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
-            return;
-        }
-        self.compiler_error_lines.remove(&line_idx);
-
-        if self.cursor_col > 0 {
-            let start_b = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col - 1);
-            let end_b = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-            self.line_buffers[line_idx].replace_range(start_b..end_b, "");
-            self.cursor_col -= 1;
-        } else if let Some(prev) = self.prev_editable_line(line_idx) {
-            self.cursor_line = prev;
-            self.cursor_col = self.line_buffers[prev].chars().count();
-        }
-    }
-
-    fn handle_delete(&mut self) {
-        let line_idx = self.cursor_line;
-        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
-            return;
-        }
-        let len = self.line_buffers[line_idx].chars().count();
-        if self.cursor_col < len {
-            self.compiler_error_lines.remove(&line_idx);
-            let start_b = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-            let end_b = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col + 1);
-            self.line_buffers[line_idx].replace_range(start_b..end_b, "");
-        }
-    }
-
-    fn handle_ctrl_w(&mut self) {
-        let line_idx = self.cursor_line;
-        if self.current_lines.get(line_idx).is_none_or(|l| l.is_static) {
-            return;
-        }
-        self.compiler_error_lines.remove(&line_idx);
-
-        if self.cursor_col == 0 {
-            if let Some(prev) = self.prev_editable_line(line_idx) {
-                self.cursor_line = prev;
-                self.cursor_col = self.line_buffers[prev].chars().count();
-            }
-            return;
-        }
-
-        let chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
-        let clamped_col = self.cursor_col.min(chars.len());
-        let all_ws_before = chars[..clamped_col].iter().all(|c| c.is_whitespace());
-        if all_ws_before {
-            let end_b = char_to_byte_idx(&self.line_buffers[line_idx], clamped_col);
-            self.line_buffers[line_idx].replace_range(0..end_b, "");
-            if let Some(prev) = self.prev_editable_line(line_idx) {
-                self.cursor_line = prev;
-                self.cursor_col = self.line_buffers[prev].chars().count();
-            } else {
-                self.cursor_col = 0;
-            }
-            return;
-        }
-
-        let mut new_col = clamped_col;
-        while new_col > 0 && chars[new_col - 1].is_whitespace() {
-            new_col -= 1;
-        }
-        while new_col > 0 && !chars[new_col - 1].is_whitespace() {
-            new_col -= 1;
-        }
-        let start_b = char_to_byte_idx(&self.line_buffers[line_idx], new_col);
-        let end_b = char_to_byte_idx(&self.line_buffers[line_idx], clamped_col);
-        self.line_buffers[line_idx].replace_range(start_b..end_b, "");
-        self.cursor_col = new_col;
-    }
-
-    fn handle_tab(&mut self) {
-        let line_idx = self.cursor_line;
-        let Some(line) = self.current_lines.get(line_idx) else {
-            return;
+        let matched_session_path = if self.file_sessions.contains_key(stripped) {
+            Some(stripped.to_string())
+        } else {
+            self.file_sessions
+                .keys()
+                .find(|k| stripped.ends_with(&format!("/{k}")))
+                .cloned()
         };
-        if line.is_static {
+
+        if let Some(target_path) = matched_session_path {
+            if self.active_typing_file != target_path || self.viewing_file.is_some() {
+                self.open_project_file(&target_path, window, cx);
+            }
+            let display_idx = self
+                .active_session()
+                .and_then(|s| s.display_index_for_compiled_line(line_1based));
+            if let Some(target_line) = display_idx {
+                self.move_cursor(target_line, col_1based.saturating_sub(1));
+            }
+            window.focus(&self.focus_handle, cx);
             return;
         }
-        self.compiler_error_lines.remove(&line_idx);
 
-        // If cursor is inside/at the start of a manually marked `auto_skip` region,
-        // insert the remaining characters of that contiguous skip run into the buffer.
-        if let Some((run_start, _run_end, _end_span_idx, run_text)) =
-            active_skip_run(&line.spans, self.cursor_col)
+        let resolved_files = self.current_lesson().resolved_files();
+        let matched_readonly_path = if resolved_files.contains_key(stripped)
+            || self
+                .active_course()
+                .runner_config
+                .extra_files
+                .contains_key(stripped)
         {
-            let target_slice: String = run_text.chars().skip(self.cursor_col - run_start).collect();
-            // Avoid duplicating an auto-closed trailing delimiter if already present.
-            let cur_chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
-            let mut to_insert = target_slice;
-            if let Some(last_ch) = to_insert.chars().last()
-                && matches!(last_ch, '"' | ')' | ']' | '}')
-                && cur_chars.get(self.cursor_col) == Some(&last_ch)
-            {
-                to_insert.pop();
-                let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-                self.line_buffers[line_idx].insert_str(byte_idx, &to_insert);
-                self.cursor_col += to_insert.chars().count() + 1;
-            } else {
-                let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-                self.line_buffers[line_idx].insert_str(byte_idx, &to_insert);
-                self.cursor_col += to_insert.chars().count();
-            }
+            Some(stripped.to_string())
+        } else {
+            resolved_files
+                .keys()
+                .chain(self.active_course().runner_config.extra_files.keys())
+                .find(|k| stripped.ends_with(&format!("/{k}")))
+                .cloned()
+        };
+
+        if let Some(readonly_path) = matched_readonly_path {
+            self.open_project_file(&readonly_path, window, cx);
             return;
         }
 
-        // Otherwise insert 4 spaces (standard Rust indentation).
-        let byte_idx = char_to_byte_idx(&self.line_buffers[line_idx], self.cursor_col);
-        self.line_buffers[line_idx].insert_str(byte_idx, "    ");
-        self.cursor_col += 4;
-    }
-
-    fn handle_enter(&mut self) {
-        let mut next = self.next_editable_line(self.cursor_line);
-        while let Some(next_ln) = next {
-            // Auto-indent an untouched line to match its target indentation.
-            if self.line_buffers[next_ln].is_empty() {
-                let indent = leading_spaces(&self.target_lines[next_ln]);
-                self.cursor_line = next_ln;
-                self.cursor_col = indent.chars().count();
-                self.line_buffers[next_ln] = indent;
-                return;
+        // Legacy single-file lesson routed to src/main.rs or src/lib.rs in the sandbox.
+        if self.file_sessions.len() == 1
+            && (stripped == "src/main.rs"
+                || stripped == "src/lib.rs"
+                || stripped.ends_with("/src/main.rs")
+                || stripped.ends_with("/src/lib.rs"))
+        {
+            self.viewing_file = None;
+            self.readonly_editor = None;
+            let display_idx = self
+                .active_session()
+                .and_then(|s| s.display_index_for_compiled_line(line_1based));
+            if let Some(target_line) = display_idx {
+                self.move_cursor(target_line, col_1based.saturating_sub(1));
             }
-            // If this line was already pre-filled and matches its target (e.g., closing `}`),
-            // skip smoothly past it so you don't have to re-type already-filled braces!
-            if self.line_buffers[next_ln] == self.target_lines[next_ln] {
-                if let Some(after) = self.next_editable_line(next_ln) {
-                    next = Some(after);
-                    continue;
-                }
-                self.cursor_line = next_ln;
-                self.cursor_col = self.line_buffers[next_ln].chars().count();
-                return;
-            }
-            self.cursor_line = next_ln;
-            self.cursor_col = self.line_buffers[next_ln].chars().count();
-            return;
+            window.focus(&self.focus_handle, cx);
         }
-    }
-
-    fn cursor_doc(&self) -> Option<(usize, usize, TokenDoc)> {
-        let line = self.current_lines.get(self.cursor_line)?;
-        if line.is_static {
-            return None;
-        }
-        let mut offset = 0usize;
-        for (span_idx, span) in line.spans.iter().enumerate() {
-            let len = span.text.chars().count();
-            if self.cursor_col >= offset && self.cursor_col < offset + len {
-                return span
-                    .doc
-                    .as_ref()
-                    .map(|doc| (self.cursor_line, span_idx, doc.clone()));
-            }
-            offset += len;
-        }
-        None
     }
 
     fn typing_doc(&self) -> Option<ActiveDoc> {
-        let (line_idx, span_idx, doc) = self.cursor_doc()?;
+        let (line_idx, span_idx, doc) = self.active_session()?.cursor_doc()?;
         if self.muted_docs.contains(doc.title.as_ref()) {
             return None;
         }
@@ -1354,7 +1249,10 @@ impl CodeStepApp {
             if self.preview_open || self.viewing_file.is_some() {
                 return;
             }
-            self.handle_ctrl_w();
+            if let Some(session) = self.active_session_mut() {
+                session.handle_ctrl_w();
+            }
+            self.sync_active_compiler_errors();
             self.pinned_doc = None;
             self.last_trigger = TriggerSource::Typing;
             self.request_scroll_sync();
@@ -1395,76 +1293,58 @@ impl CodeStepApp {
 
         match event.keystroke.key.as_str() {
             "left" => {
-                if self.cursor_col > 0 {
-                    self.cursor_col -= 1;
-                } else if let Some(prev) = self.prev_editable_line(self.cursor_line) {
-                    self.cursor_line = prev;
-                    self.cursor_col = self.line_buffers[prev].chars().count();
+                if let Some(session) = self.active_session_mut() {
+                    session.move_left();
                 }
                 self.request_scroll_sync();
                 cx.notify();
                 return;
             }
             "right" => {
-                let len = self
-                    .line_buffers
-                    .get(self.cursor_line)
-                    .map_or(0, |s| s.chars().count());
-                if self.cursor_col < len {
-                    self.cursor_col += 1;
-                } else if let Some(next) = self.next_editable_line(self.cursor_line) {
-                    self.cursor_line = next;
-                    self.cursor_col = 0;
+                if let Some(session) = self.active_session_mut() {
+                    session.move_right();
                 }
                 self.request_scroll_sync();
                 cx.notify();
                 return;
             }
             "up" => {
-                if let Some(prev) = self.prev_editable_line(self.cursor_line) {
-                    let max_col = self.line_buffers[prev].chars().count();
-                    self.cursor_line = prev;
-                    self.cursor_col = self.cursor_col.min(max_col);
+                if let Some(session) = self.active_session_mut() {
+                    session.move_up();
                 }
                 self.request_scroll_sync();
                 cx.notify();
                 return;
             }
             "down" => {
-                if let Some(next) = self.next_editable_line(self.cursor_line) {
-                    let max_col = self.line_buffers[next].chars().count();
-                    self.cursor_line = next;
-                    self.cursor_col = self.cursor_col.min(max_col);
+                if let Some(session) = self.active_session_mut() {
+                    session.move_down();
                 }
                 self.request_scroll_sync();
                 cx.notify();
                 return;
             }
             "home" => {
-                let indent_len = self
-                    .line_buffers
-                    .get(self.cursor_line)
-                    .map_or(0, |s| leading_spaces(s).chars().count());
-                self.cursor_col = if self.cursor_col == indent_len {
-                    0
-                } else {
-                    indent_len
-                };
+                if let Some(session) = self.active_session_mut() {
+                    session.move_home();
+                }
                 self.request_scroll_sync();
                 cx.notify();
                 return;
             }
             "end" => {
-                self.cursor_col = self
-                    .line_buffers
-                    .get(self.cursor_line)
-                    .map_or(0, |s| s.chars().count());
+                if let Some(session) = self.active_session_mut() {
+                    session.move_end();
+                }
                 self.request_scroll_sync();
                 cx.notify();
                 return;
             }
             "backspace" => {
-                self.handle_backspace();
+                if let Some(session) = self.active_session_mut() {
+                    session.handle_backspace();
+                }
+                self.sync_active_compiler_errors();
                 self.pinned_doc = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.request_scroll_sync();
@@ -1473,7 +1353,10 @@ impl CodeStepApp {
                 return;
             }
             "delete" => {
-                self.handle_delete();
+                if let Some(session) = self.active_session_mut() {
+                    session.handle_delete();
+                }
+                self.sync_active_compiler_errors();
                 self.pinned_doc = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.request_scroll_sync();
@@ -1482,7 +1365,10 @@ impl CodeStepApp {
                 return;
             }
             "tab" => {
-                self.handle_tab();
+                if let Some(session) = self.active_session_mut() {
+                    session.handle_tab();
+                }
+                self.sync_active_compiler_errors();
                 self.pinned_doc = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.request_scroll_sync();
@@ -1491,7 +1377,9 @@ impl CodeStepApp {
                 return;
             }
             "enter" => {
-                self.handle_enter();
+                if let Some(session) = self.active_session_mut() {
+                    session.handle_enter();
+                }
                 self.pinned_doc = None;
                 self.last_trigger = TriggerSource::Typing;
                 self.request_scroll_sync();
@@ -1503,18 +1391,24 @@ impl CodeStepApp {
         }
 
         if let Some(ch_str) = event.keystroke.key_char.as_deref() {
-            for ch in ch_str.chars() {
-                if !ch.is_control() {
-                    self.insert_char(ch);
+            if let Some(session) = self.active_session_mut() {
+                for ch in ch_str.chars() {
+                    if !ch.is_control() {
+                        session.handle_char(ch);
+                    }
                 }
             }
+            self.sync_active_compiler_errors();
             self.pinned_doc = None;
             self.last_trigger = TriggerSource::Typing;
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
         } else if event.keystroke.key.as_str() == "space" {
-            self.insert_char(' ');
+            if let Some(session) = self.active_session_mut() {
+                session.handle_char(' ');
+            }
+            self.sync_active_compiler_errors();
             self.pinned_doc = None;
             self.last_trigger = TriggerSource::Typing;
             self.request_scroll_sync();
@@ -1524,47 +1418,9 @@ impl CodeStepApp {
     }
 
     pub(crate) fn stats(&self) -> (usize, usize, usize, usize, bool) {
-        let mut total = 0usize;
-        let mut typed_total = 0usize;
-        let mut errors = 0usize;
-        let mut all_match = true;
-
-        for (i, line) in self.current_lines.iter().enumerate() {
-            if line.is_static {
-                continue;
-            }
-            let target_chars: Vec<char> = self.target_lines[i].chars().collect();
-            let actual_chars: Vec<char> = self.line_buffers[i].chars().collect();
-            total += target_chars.len();
-            typed_total += actual_chars.len();
-
-            if actual_chars != target_chars {
-                all_match = false;
-            }
-            for (idx, &a) in actual_chars.iter().enumerate() {
-                if target_chars.get(idx) != Some(&a) {
-                    errors += 1;
-                }
-            }
-        }
-
-        let accuracy = (typed_total.saturating_sub(errors) * 100)
-            .checked_div(typed_total)
-            .unwrap_or(100);
-        let done = total > 0 && all_match;
-        (typed_total.min(total), total, errors, accuracy, done)
-    }
-
-    fn line_has_typing_error(&self, line_idx: usize) -> bool {
-        if self.current_lines[line_idx].is_static {
-            return false;
-        }
-        let target_chars: Vec<char> = self.target_lines[line_idx].chars().collect();
-        let actual_chars: Vec<char> = self.line_buffers[line_idx].chars().collect();
-        actual_chars
-            .iter()
-            .enumerate()
-            .any(|(i, &a)| target_chars.get(i) != Some(&a))
+        let (typed, total, _matched, errors, accuracy, done) =
+            aggregate_sessions_stats(&self.file_sessions);
+        (typed, total, errors, accuracy, done)
     }
 
     fn render_preview_overlay(
@@ -1688,6 +1544,7 @@ impl CodeStepApp {
     #[allow(clippy::too_many_arguments)]
     fn render_line(
         &self,
+        session: &TypingSession,
         line_idx: usize,
         line: &LineSpec,
         is_readonly_view: bool,
@@ -1696,27 +1553,35 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let is_active_line = !line.is_static && !is_readonly_view && line_idx == self.cursor_line;
-        let actual_chars: Vec<char> = if line.is_static || is_readonly_view {
+        let is_removed = line.is_removed();
+        let is_editable = line.is_editable();
+        let is_active_line = is_editable && !is_readonly_view && line_idx == session.cursor_line;
+        let actual_chars: Vec<char> = if !is_editable || is_readonly_view {
             Vec::new()
         } else {
-            self.line_buffers
+            session
+                .line_buffers
                 .get(line_idx)
                 .map_or_else(Vec::new, |s| s.chars().collect())
         };
-        let target_chars: Vec<char> = if line.is_static || is_readonly_view {
+        let target_chars: Vec<char> = if !is_editable || is_readonly_view {
             Vec::new()
         } else {
-            self.target_lines
+            session
+                .target_lines
                 .get(line_idx)
                 .map_or_else(Vec::new, |s| s.chars().collect())
         };
-        let has_typing_err = !is_readonly_view && self.line_has_typing_error(line_idx);
-        let has_compiler_err = !is_readonly_view && self.compiler_error_lines.contains(&line_idx);
+        let has_typing_err = !is_readonly_view && session.line_has_typing_error(line_idx);
+        let has_compiler_err = !is_readonly_view
+            && !is_removed
+            && self.compiler_error_lines.contains(&line_idx)
+            && session.compiler_error_lines.contains(&line_idx);
         let line_has_error = has_typing_err || has_compiler_err;
 
-        let active_skip_end_span = if !line.is_static && is_active_line {
-            active_skip_run(&line.spans, self.cursor_col)
+        let active_skip_end_span = if is_active_line {
+            session
+                .active_skip_run()
                 .map(|(_, _, end_span_idx, _)| end_span_idx)
         } else {
             None
@@ -1729,7 +1594,17 @@ impl CodeStepApp {
             let mut char_elements = Vec::new();
 
             for target_ch in span.text.chars() {
-                if line.is_static {
+                if is_removed {
+                    let ch_el = div()
+                        .border_b_2()
+                        .border_color(rgba(0x00000000))
+                        .line_through()
+                        .text_color(rgba(0xf43f5e99))
+                        .child(target_ch.to_string());
+                    char_elements.push(ch_el);
+                    continue;
+                }
+                if !is_editable {
                     let ch_el = div()
                         .border_b_2()
                         .border_color(rgba(0x00000000))
@@ -1742,7 +1617,7 @@ impl CodeStepApp {
                 let c = col;
                 col += 1;
 
-                let is_cursor = is_active_line && c == self.cursor_col;
+                let is_cursor = is_active_line && c == session.cursor_col;
                 let (display_ch, text_color, is_err) = if let Some(&actual_ch) = actual_chars.get(c)
                 {
                     if actual_ch == target_ch {
@@ -1806,7 +1681,7 @@ impl CodeStepApp {
                 );
             }
 
-            if let Some(doc) = &span.doc {
+            if !is_removed && let Some(doc) = &span.doc {
                 let span_id: SharedString = format!("tok-{line_idx}-{span_idx}").into();
                 let is_hovered = self
                     .hovered_doc
@@ -1868,10 +1743,10 @@ impl CodeStepApp {
         }
 
         // Render any extra characters typed past the end of the target line in visible red!
-        if !line.is_static && actual_chars.len() > target_chars.len() {
+        if is_editable && actual_chars.len() > target_chars.len() {
             for (extra_offset, &extra_ch) in actual_chars[target_chars.len()..].iter().enumerate() {
                 let c = target_chars.len() + extra_offset;
-                let is_cursor = is_active_line && c == self.cursor_col;
+                let is_cursor = is_active_line && c == session.cursor_col;
                 let visible = if extra_ch == ' ' { '·' } else { extra_ch };
                 let mut el = div()
                     .border_b_2()
@@ -1899,7 +1774,7 @@ impl CodeStepApp {
         }
 
         // Render end-of-line caret when cursor sits at the end of the line.
-        if is_active_line && self.cursor_col >= target_chars.len().max(actual_chars.len()) {
+        if is_active_line && session.cursor_col >= target_chars.len().max(actual_chars.len()) {
             span_elements.push(
                 div()
                     .px_1()
@@ -1914,16 +1789,20 @@ impl CodeStepApp {
             );
         }
 
-        let line_num_label = if line.is_static && !is_readonly_view {
-            "··".to_string()
-        } else {
-            format!("{:02}", line_idx + 1)
+        let line_num_label = match line.kind {
+            LineKind::Removed => " -".to_string(),
+            LineKind::Context => session
+                .compiled_line_number(line_idx)
+                .map_or_else(|| "··".to_string(), |n| format!("{n:02}")),
+            LineKind::Added => session
+                .compiled_line_number(line_idx)
+                .map_or_else(|| format!("{:02}", line_idx + 1), |n| format!("{n:02}")),
         };
-        let line_num_color = if line_has_error {
+        let line_num_color = if is_removed || line_has_error {
             palette::TEXT_ERROR
         } else if is_active_line {
             palette::ACCENT_CYAN
-        } else if line.is_static && !is_readonly_view {
+        } else if !is_editable && !is_readonly_view {
             palette::TEXT_GHOST
         } else {
             palette::TEXT_LINE_NUM
@@ -1943,20 +1822,26 @@ impl CodeStepApp {
             .px_1p5()
             .rounded_sm()
             .border_l_2()
-            .border_color(if line_has_error {
+            .border_color(if is_removed {
+                rgba(0xf43f5e66)
+            } else if line_has_error {
                 rgb(palette::TEXT_ERROR)
             } else if is_active_line {
                 rgb(palette::ACCENT_CYAN)
             } else {
                 rgba(0x00000000)
             })
-            .when(line_has_error, |el| el.bg(rgba(0xf43f5e14)))
+            .when(is_removed, |el| el.bg(rgba(0xf43f5e0c)))
+            .when(line_has_error && !is_removed, |el| el.bg(rgba(0xf43f5e14)))
             .when(is_active_line && !line_has_error, |el| el.bg(rgb(0x131823)))
-            .when(!line.is_static, |el| {
+            .when(is_editable, |el| {
                 el.cursor_pointer().on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
-                        let end_col = this.line_buffers[line_idx].chars().count();
+                        let end_col = this
+                            .active_session()
+                            .and_then(|s| s.line_buffers.get(line_idx))
+                            .map_or(0, |s| s.chars().count());
                         this.move_cursor(line_idx, end_col);
                         window.focus(&this.focus_handle, cx);
                         cx.notify();
@@ -2167,20 +2052,21 @@ impl Render for CodeStepApp {
 
         let project_root = self.active_course().project_root_name().to_string();
         let lesson_number = self.current_lesson().number.clone();
-        let lesson_active_file = self.current_lesson().active_file.clone();
+        let active_typing_file = self.active_typing_file.clone();
         let (_typed_len, _total, errors, _accuracy, done) = self.stats();
         let is_readonly = self.viewing_file.is_some();
         let displayed_file = self
             .viewing_file
             .clone()
-            .unwrap_or_else(|| lesson_active_file.clone());
+            .unwrap_or_else(|| active_typing_file.clone());
         let typing_doc = if is_readonly { None } else { self.typing_doc() };
         let inspect_doc = self.inspect_doc();
 
         let mut line_elements = Vec::new();
-        if !is_readonly {
-            for (line_idx, line) in self.current_lines.iter().enumerate() {
+        if !is_readonly && let Some(session) = self.active_session() {
+            for (line_idx, line) in session.lines.iter().enumerate() {
                 line_elements.push(self.render_line(
+                    session,
                     line_idx,
                     line,
                     false,
@@ -2239,13 +2125,13 @@ impl Render for CodeStepApp {
                                     .child(format!("{project_root}/{displayed_file}")),
                             )
                             .when(is_readonly, |row| {
-                                let active = lesson_active_file.clone();
+                                let active = active_typing_file.clone();
                                 row.child(
                                     Button::new("back-to-active-file-btn")
                                         .primary()
                                         .xsmall()
                                         .icon(IconName::ArrowLeft)
-                                        .label(format!("Back to {lesson_active_file}"))
+                                        .label(format!("Back to {active_typing_file}"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.open_project_file(&active, window, cx);
                                         })),

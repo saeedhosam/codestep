@@ -1,47 +1,59 @@
 use crate::CodeStepApp;
 use crate::curriculum::LessonData;
+use crate::diff::FileDiffStatus;
 use crate::glossary::palette;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
+use std::collections::BTreeSet;
 
 impl CodeStepApp {
     pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let course = self.active_course();
         let project_root = course.project_root_name().to_string();
         let lesson = self.current_lesson();
-        let viewed_file = self.viewing_file.as_deref().unwrap_or(&lesson.active_file);
+        let viewed_file = self
+            .viewing_file
+            .as_deref()
+            .unwrap_or(self.active_typing_file.as_str());
         let root_open = !self.collapsed_dirs.contains(&project_root);
         let src_open = !self.collapsed_dirs.contains("src");
         let tests_open = !self.collapsed_dirs.contains("tests");
 
-        let src_files: Vec<&str> = lesson
-            .project_files
+        let mut all_files: BTreeSet<String> = lesson.project_files.iter().cloned().collect();
+        for path in lesson.resolved_files().into_keys() {
+            all_files.insert(path);
+        }
+        for (path, status) in &self.file_diff_statuses {
+            if *status == FileDiffStatus::Deleted {
+                all_files.insert(path.clone());
+            }
+        }
+        let all_files: Vec<String> = all_files.into_iter().collect();
+
+        let src_files: Vec<&str> = all_files
             .iter()
             .map(String::as_str)
             .filter(|f| f.starts_with("src/"))
             .collect();
-        let test_files: Vec<&str> = lesson
-            .project_files
+        let test_files: Vec<&str> = all_files
             .iter()
             .map(String::as_str)
             .filter(|f| f.starts_with("tests/"))
             .collect();
-        let root_files: Vec<&str> = lesson
-            .project_files
+        let root_files: Vec<&str> = all_files
             .iter()
             .map(String::as_str)
             .filter(|f| !f.contains('/'))
             .collect();
-        let other_files: Vec<&str> = lesson
-            .project_files
+        let other_files: Vec<&str> = all_files
             .iter()
             .map(String::as_str)
             .filter(|f| f.contains('/') && !f.starts_with("src/") && !f.starts_with("tests/"))
             .collect();
 
-        let file_count = lesson.project_files.len();
+        let file_count = all_files.len();
 
         div()
             .id("project-sidebar")
@@ -122,7 +134,7 @@ impl CodeStepApp {
                                                         file,
                                                         name,
                                                         viewed_file == file,
-                                                        lesson.active_file == file,
+                                                        self.file_sessions.contains_key(file),
                                                         cx,
                                                     )
                                                 })),
@@ -150,7 +162,7 @@ impl CodeStepApp {
                                                         file,
                                                         name,
                                                         viewed_file == file,
-                                                        lesson.active_file == file,
+                                                        self.file_sessions.contains_key(file),
                                                         cx,
                                                     )
                                                 })),
@@ -162,7 +174,7 @@ impl CodeStepApp {
                                         file,
                                         file,
                                         viewed_file == file,
-                                        lesson.active_file == file,
+                                        self.file_sessions.contains_key(file),
                                         cx,
                                     )
                                 }))
@@ -171,7 +183,7 @@ impl CodeStepApp {
                                         file,
                                         file,
                                         viewed_file == file,
-                                        lesson.active_file == file,
+                                        self.file_sessions.contains_key(file),
                                         cx,
                                     )
                                 })),
@@ -258,18 +270,34 @@ impl CodeStepApp {
         full_path: &str,
         label: &str,
         is_viewed: bool,
-        is_active_lesson: bool,
+        is_editable_file: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let row_id: SharedString = format!("tree-file-{full_path}").into();
         let full_path_owned = full_path.to_string();
         let label_owned = label.to_string();
+        let diff_status = self.file_diff_statuses.get(full_path).copied();
+        let is_deleted = diff_status == Some(FileDiffStatus::Deleted);
+        let has_compiler_err = self
+            .compiler_error_map
+            .get(full_path)
+            .is_some_and(|v| !v.is_empty());
+        let is_file_complete = self
+            .file_sessions
+            .get(full_path)
+            .is_some_and(|s| s.stats().is_complete);
         let (icon_name, icon_color) = if label.ends_with(".rs") {
             (IconName::FileText, 0xf97316u32)
         } else if label.ends_with(".toml") {
             (IconName::Settings, palette::ACCENT_AMBER)
         } else {
             (IconName::File, palette::TEXT_DIM)
+        };
+        let badge = match diff_status {
+            Some(FileDiffStatus::Added) => Some(("A", palette::ACCENT_EMERALD)),
+            Some(FileDiffStatus::Modified) => Some(("M", palette::ACCENT_AMBER)),
+            Some(FileDiffStatus::Deleted) => Some(("D", palette::TEXT_ERROR)),
+            Some(FileDiffStatus::Unchanged) | None => None,
         };
 
         div()
@@ -280,7 +308,7 @@ impl CodeStepApp {
             .cursor_pointer()
             .border_l_2()
             .border_color(if is_viewed {
-                rgb(if is_active_lesson {
+                rgb(if is_editable_file {
                     palette::ACCENT_CYAN
                 } else {
                     palette::ACCENT_AMBER
@@ -301,7 +329,7 @@ impl CodeStepApp {
             .flex_row()
             .items_center()
             .justify_between()
-            .gap_2()
+            .gap_1p5()
             .child(
                 div()
                     .flex()
@@ -317,12 +345,17 @@ impl CodeStepApp {
                             .flex_1()
                             .truncate()
                             .text_xs()
+                            .when(is_deleted, |el| el.line_through())
                             .font_weight(if is_viewed {
                                 FontWeight::SEMIBOLD
                             } else {
                                 FontWeight::NORMAL
                             })
-                            .text_color(rgb(if is_viewed {
+                            .text_color(rgb(if has_compiler_err {
+                                palette::TEXT_ERROR
+                            } else if is_deleted {
+                                palette::TEXT_DIM
+                            } else if is_viewed {
                                 palette::TEXT_TYPED
                             } else {
                                 palette::TEXT_MUTED
@@ -330,16 +363,41 @@ impl CodeStepApp {
                             .child(label_owned),
                     ),
             )
-            .when(is_active_lesson, |el| {
-                el.child(
-                    div()
-                        .w(px(6.0))
-                        .h(px(6.0))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(rgb(palette::ACCENT_CYAN)),
-                )
-            })
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_1()
+                    .when(has_compiler_err, |el| {
+                        el.child(
+                            div()
+                                .w(px(6.0))
+                                .h(px(6.0))
+                                .rounded_full()
+                                .bg(rgb(palette::TEXT_ERROR)),
+                        )
+                    })
+                    .when_some(badge, |el, (letter, color)| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(color))
+                                .child(letter),
+                        )
+                    })
+                    .when(is_editable_file && !has_compiler_err, |el| {
+                        el.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(rgb(
+                            if is_file_complete {
+                                palette::ACCENT_EMERALD
+                            } else {
+                                palette::ACCENT_CYAN
+                            },
+                        )))
+                    }),
+            )
             .into_any_element()
     }
 

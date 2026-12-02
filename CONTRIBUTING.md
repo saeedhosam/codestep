@@ -41,7 +41,12 @@ You can author and validate courses visually with **CodeStep Studio** (`codestep
 
 - **Contributor Mode (default):** Edit existing courses or create new ones locally, validate them, export canonical JSON, and open a PR adding or updating `courses/*.json`.
 - **Admin Mode (maintainers):** Sign in via in-app Supabase Auth or set `CODESTEP_SUPABASE_SERVICE_KEY` to publish course updates directly to the remote catalog.
-- **Studio Quick Tips:** Drag chapter or lesson rows in the sidebar to reorder them (lessons can also be dragged across chapters within the same course; hover a row for `+`/`×` actions); use `Ctrl+S` to save, `Ctrl+/` to toggle `/// @static`, and `Ctrl+K` to toggle `/*@skip*/.../*@endskip*/` on highlighted code.
+- **Studio Quick Tips (<60s Quickstart):**
+  - **Left File Tree (`⌃B`):** Manage per-lesson workspace files; `A` / `M` / `D` badges show files added, modified, or deleted relative to the previous lesson, and `TARGET` marks the lesson's `active_file`.
+  - **Right Course Tree (`⌃⇧E`):** Drag chapter or lesson rows to reorder (including dragging lessons across chapters within the same course); hover a row for `+`/`×` actions.
+  - **Editor Modes:** Switch between **Edit (`⌃1`)**, **Diff (`⌃2`)**, and **Learner Preview (`⌃3`)** to author code, inspect inherited line diffs, and preview the exact learner experience.
+  - **Blank Slate Toggle:** Enable **Blank Slate** on a lesson to start from a fresh workspace instead of inheriting files from the previous lesson.
+  - **Authoring Shortcuts:** `⌃S` save, `⌃/` toggle `/// @static`, and `⌃K` toggle `/*@skip*/.../*@endskip*/` on highlighted code.
 
 Validate any course edits from the CLI (zero GPUI dependencies required):
 

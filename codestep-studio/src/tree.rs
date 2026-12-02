@@ -101,6 +101,7 @@ impl StudioApp {
                             format!("st-ldel-{c_idx}-{ch_idx}-{l_idx}").into();
                         let l_label: SharedString =
                             format!("L{} · {}", lesson.number, lesson.title).into();
+                        let is_blank_slate = lesson.blank_slate;
                         let drag_lesson = DragLesson {
                             course_idx: c_idx,
                             chapter_idx: ch_idx,
@@ -108,135 +109,161 @@ impl StudioApp {
                             label: l_label.clone(),
                         };
 
+                        let row_el = div()
+                            .id(l_id)
+                            .group(l_group.clone())
+                            .relative()
+                            .pl_1p5()
+                            .pr_1p5()
+                            .pt(gpui::px(2.0))
+                            .pb(gpui::px(2.0))
+                            .rounded_md()
+                            .cursor_grab()
+                            .bg(if l_sel {
+                                rgba(palette::ACCENT_CYAN_HOVER)
+                            } else {
+                                rgba(0x00000000)
+                            })
+                            .border_t_2()
+                            .border_b_2()
+                            .border_color(rgba(0x00000000))
+                            .hover(|s| if l_sel { s } else { s.bg(rgba(0xffffff08)) })
+                            .on_drag(drag_lesson, |drag, _, _, cx| {
+                                cx.new(|_| DragGhostPill {
+                                    label: drag.label.clone(),
+                                    accent: palette::ACCENT_CYAN,
+                                })
+                            })
+                            .can_drop(move |any, _, _| {
+                                any.downcast_ref::<DragLesson>().is_some_and(|d| {
+                                    d.course_idx == c_idx
+                                        && (d.chapter_idx != ch_idx || d.lesson_idx != l_idx)
+                                })
+                            })
+                            .drag_over::<DragLesson>(move |style, d, _, _| {
+                                if d.course_idx == c_idx
+                                    && (d.chapter_idx != ch_idx || d.lesson_idx != l_idx)
+                                {
+                                    let styled = style
+                                        .bg(rgba(palette::ACCENT_CYAN_HOVER))
+                                        .border_color(rgb(palette::ACCENT_CYAN));
+                                    if d.chapter_idx == ch_idx && d.lesson_idx < l_idx {
+                                        styled.border_t_0().pt(gpui::px(4.0)).border_b_2()
+                                    } else {
+                                        styled.border_b_0().pb(gpui::px(4.0)).border_t_2()
+                                    }
+                                } else {
+                                    style
+                                }
+                            })
+                            .on_drop(cx.listener(move |this, d: &DragLesson, _, cx| {
+                                this.move_lesson(
+                                    d.course_idx,
+                                    d.chapter_idx,
+                                    d.lesson_idx,
+                                    c_idx,
+                                    ch_idx,
+                                    Some(l_idx),
+                                    cx,
+                                );
+                            }))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.select(
+                                    Selection::Lesson {
+                                        course_idx: c_idx,
+                                        chapter_idx: ch_idx,
+                                        lesson_idx: l_idx,
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .w(gpui::px(2.0))
+                                    .h(gpui::px(12.0))
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .bg(if l_sel {
+                                        rgb(palette::ACCENT_CYAN)
+                                    } else {
+                                        rgba(0x00000000)
+                                    }),
+                            )
+                            .child(grip_handle())
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(if l_sel {
+                                        palette::TEXT_TYPED
+                                    } else {
+                                        palette::TEXT_MUTED
+                                    }))
+                                    .child(l_label),
+                            )
+                            .when(is_blank_slate, |row| {
+                                row.child(
+                                    div()
+                                        .px_1()
+                                        .py(gpui::px(1.0))
+                                        .rounded_sm()
+                                        .bg(rgba(0xfbbf2422))
+                                        .border_1()
+                                        .border_color(rgb(palette::ACCENT_AMBER))
+                                        .text_size(gpui::px(9.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(palette::ACCENT_AMBER))
+                                        .whitespace_nowrap()
+                                        .flex_shrink_0()
+                                        .child("BLANK"),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .absolute()
+                                    .right_1()
+                                    .top_0()
+                                    .bottom_0()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .px_0p5()
+                                    .rounded_md()
+                                    .bg(rgb(if l_sel { 0x132936 } else { 0x141a28 }))
+                                    .invisible()
+                                    .group_hover(l_group, |s| s.visible())
+                                    .child(
+                                        Button::new(l_del)
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::Close)
+                                            .tooltip("Delete lesson")
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                cx.stop_propagation();
+                                                this.confirm_delete_lesson(
+                                                    c_idx, ch_idx, l_idx, window, cx,
+                                                );
+                                            })),
+                                    ),
+                            );
+
                         lesson_rows.push(
                             div()
-                                .id(l_id)
-                                .group(l_group.clone())
-                                .relative()
-                                .pl_1p5()
-                                .pr_1p5()
-                                .pt(gpui::px(2.0))
-                                .pb(gpui::px(2.0))
-                                .rounded_md()
-                                .cursor_grab()
-                                .bg(if l_sel {
-                                    rgba(palette::ACCENT_CYAN_HOVER)
-                                } else {
-                                    rgba(0x00000000)
-                                })
-                                .border_t_2()
-                                .border_b_2()
-                                .border_color(rgba(0x00000000))
-                                .hover(|s| if l_sel { s } else { s.bg(rgba(0xffffff08)) })
-                                .on_drag(drag_lesson, |drag, _, _, cx| {
-                                    cx.new(|_| DragGhostPill {
-                                        label: drag.label.clone(),
-                                        accent: palette::ACCENT_CYAN,
-                                    })
-                                })
-                                .can_drop(move |any, _, _| {
-                                    any.downcast_ref::<DragLesson>().is_some_and(|d| {
-                                        d.course_idx == c_idx
-                                            && (d.chapter_idx != ch_idx || d.lesson_idx != l_idx)
-                                    })
-                                })
-                                .drag_over::<DragLesson>(move |style, d, _, _| {
-                                    if d.course_idx == c_idx
-                                        && (d.chapter_idx != ch_idx || d.lesson_idx != l_idx)
-                                    {
-                                        let styled = style
-                                            .bg(rgba(palette::ACCENT_CYAN_HOVER))
-                                            .border_color(rgb(palette::ACCENT_CYAN));
-                                        if d.chapter_idx == ch_idx && d.lesson_idx < l_idx {
-                                            styled.border_t_0().pt(gpui::px(4.0)).border_b_2()
-                                        } else {
-                                            styled.border_b_0().pb(gpui::px(4.0)).border_t_2()
-                                        }
-                                    } else {
-                                        style
-                                    }
-                                })
-                                .on_drop(cx.listener(move |this, d: &DragLesson, _, cx| {
-                                    this.move_lesson(
-                                        d.course_idx,
-                                        d.chapter_idx,
-                                        d.lesson_idx,
-                                        c_idx,
-                                        ch_idx,
-                                        Some(l_idx),
-                                        cx,
-                                    );
-                                }))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.select(
-                                        Selection::Lesson {
-                                            course_idx: c_idx,
-                                            chapter_idx: ch_idx,
-                                            lesson_idx: l_idx,
-                                        },
-                                        cx,
-                                    );
-                                }))
                                 .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .w(gpui::px(2.0))
-                                        .h(gpui::px(12.0))
-                                        .rounded_full()
-                                        .flex_shrink_0()
-                                        .bg(if l_sel {
-                                            rgb(palette::ACCENT_CYAN)
-                                        } else {
-                                            rgba(0x00000000)
-                                        }),
-                                )
-                                .child(grip_handle())
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .truncate()
-                                        .text_xs()
-                                        .text_color(rgb(if l_sel {
-                                            palette::TEXT_TYPED
-                                        } else {
-                                            palette::TEXT_MUTED
-                                        }))
-                                        .child(l_label),
-                                )
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .right_1()
-                                        .top_0()
-                                        .bottom_0()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .px_0p5()
-                                        .rounded_md()
-                                        .bg(rgb(if l_sel { 0x132936 } else { 0x141a28 }))
-                                        .invisible()
-                                        .group_hover(l_group, |s| s.visible())
-                                        .child(
-                                            Button::new(l_del)
-                                                .ghost()
-                                                .xsmall()
-                                                .icon(IconName::Close)
-                                                .tooltip("Delete lesson")
-                                                .on_click(cx.listener(
-                                                    move |this, _, window, cx| {
-                                                        cx.stop_propagation();
-                                                        this.confirm_delete_lesson(
-                                                            c_idx, ch_idx, l_idx, window, cx,
-                                                        );
-                                                    },
-                                                )),
-                                        ),
-                                ),
+                                .flex_col()
+                                .when(is_blank_slate, |wrap| {
+                                    wrap.mt_1()
+                                        .pt_1()
+                                        .border_t_1()
+                                        .border_color(rgb(palette::ACCENT_AMBER))
+                                })
+                                .child(row_el),
                         );
                     }
 

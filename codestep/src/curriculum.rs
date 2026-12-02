@@ -1,49 +1,12 @@
 pub use crate::glossary::*;
+pub use course_validate::{
+    ChapterData, LessonData, RunnerConfig, RunnerKind, previous_lesson_files, strip_static_prefix,
+    validate_extra_file_path, validate_lesson_file_path, validate_lesson_file_set,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const DEFAULT_GPUI_COURSE_SLUG: &str = "gpui-helio-os";
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RunnerKind {
-    #[default]
-    RustGpui,
-    RustCli,
-    None,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunnerConfig {
-    #[serde(default)]
-    pub project_name: Option<String>,
-    #[serde(default)]
-    pub bin_name: Option<String>,
-    #[serde(default)]
-    pub cargo_toml: Option<String>,
-    #[serde(default)]
-    pub extra_files: HashMap<String, String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LessonData {
-    pub id: String,
-    pub number: String,
-    pub title: String,
-    pub subtitle: String,
-    pub active_file: String,
-    pub project_files: Vec<String>,
-    pub lore: String,
-    pub source: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChapterData {
-    pub number: String,
-    pub title: String,
-    #[serde(alias = "episodes")]
-    pub lessons: Vec<LessonData>,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CourseBundle {
@@ -76,6 +39,13 @@ impl CourseBundle {
             .as_deref()
             .unwrap_or(&self.slug)
     }
+
+    /// Resolves the immediately preceding lesson's files for uniform inheritance across chapter
+    /// boundaries, returning an empty map for the first lesson in the course or any lesson with
+    /// `blank_slate == true`.
+    pub fn previous_lesson_files(&self, ch_idx: usize, l_idx: usize) -> BTreeMap<String, String> {
+        previous_lesson_files(&self.chapters, ch_idx, l_idx)
+    }
 }
 
 pub const DEFAULT_GPUI_CARGO_TOML: &str = r#"[package]
@@ -91,4 +61,115 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-fe
 pub fn parse_hex_color(raw: &str, fallback: u32) -> u32 {
     let trimmed = raw.trim().trim_start_matches('#').trim_start_matches("0x");
     u32::from_str_radix(trimmed, 16).unwrap_or(fallback)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_bundle() -> CourseBundle {
+        let mut l1 = LessonData {
+            id: "c1l1".to_string(),
+            number: "01".to_string(),
+            title: "Boot".to_string(),
+            subtitle: String::new(),
+            active_file: "src/main.rs".to_string(),
+            project_files: vec!["src/main.rs".to_string()],
+            lore: String::new(),
+            source: "fn main() {}".to_string(),
+            files: BTreeMap::new(),
+            blank_slate: false,
+        };
+        l1.files.insert(
+            "src/main.rs".to_string(),
+            "mod ui; fn main() {}".to_string(),
+        );
+        l1.files
+            .insert("src/ui.rs".to_string(), "pub fn draw() {}".to_string());
+
+        let l2 = LessonData {
+            id: "c2l1".to_string(),
+            number: "01".to_string(),
+            title: "Next Chapter".to_string(),
+            subtitle: String::new(),
+            active_file: "src/main.rs".to_string(),
+            project_files: vec!["src/main.rs".to_string()],
+            lore: String::new(),
+            source: "fn main() { println!(\"ch2\"); }".to_string(),
+            files: BTreeMap::new(),
+            blank_slate: false,
+        };
+
+        let l3 = LessonData {
+            id: "c2l2".to_string(),
+            number: "02".to_string(),
+            title: "Fresh Start".to_string(),
+            subtitle: String::new(),
+            active_file: "src/main.rs".to_string(),
+            project_files: vec!["src/main.rs".to_string()],
+            lore: String::new(),
+            source: "fn main() {}".to_string(),
+            files: BTreeMap::new(),
+            blank_slate: true,
+        };
+
+        CourseBundle {
+            slug: "demo".to_string(),
+            title: "Demo".to_string(),
+            tagline: String::new(),
+            description: String::new(),
+            language: "Rust".to_string(),
+            difficulty: "Beginner".to_string(),
+            accent_color: 0x22d3ee,
+            version: 1,
+            runner_kind: RunnerKind::RustCli,
+            runner_config: RunnerConfig::default(),
+            glossary: HashMap::new(),
+            chapters: vec![
+                ChapterData {
+                    number: "01".to_string(),
+                    title: "Ch 1".to_string(),
+                    lessons: vec![l1],
+                },
+                ChapterData {
+                    number: "02".to_string(),
+                    title: "Ch 2".to_string(),
+                    lessons: vec![l2, l3],
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn course_bundle_previous_lesson_files_crosses_chapters_and_honors_blank_slate() {
+        let bundle = test_bundle();
+        assert!(bundle.previous_lesson_files(0, 0).is_empty());
+
+        let prev_ch2 = bundle.previous_lesson_files(1, 0);
+        assert_eq!(prev_ch2.len(), 2);
+        assert!(prev_ch2.contains_key("src/ui.rs"));
+
+        assert!(bundle.previous_lesson_files(1, 1).is_empty());
+    }
+
+    #[test]
+    fn legacy_single_file_lesson_omits_new_fields_on_serialize() {
+        let legacy = LessonData {
+            id: "s1e01".to_string(),
+            number: "01".to_string(),
+            title: "Intro".to_string(),
+            subtitle: String::new(),
+            active_file: "src/main.rs".to_string(),
+            project_files: vec!["src/main.rs".to_string()],
+            lore: String::new(),
+            source: "fn main() {}".to_string(),
+            files: BTreeMap::new(),
+            blank_slate: false,
+        };
+        let json = serde_json::to_string(&legacy).unwrap();
+        assert!(!json.contains("\"files\""));
+        assert!(!json.contains("\"blank_slate\""));
+        let decoded: LessonData = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, legacy);
+    }
 }

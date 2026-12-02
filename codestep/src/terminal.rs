@@ -52,13 +52,15 @@ impl CodeStepApp {
                 } else {
                     palette::TEXT_MUTED
                 };
-                // Parse real rustc locations (`--> src/main.rs:16:5` or `--> src/lib.rs:16:5`)
-                // so clicking any error location jumps the editor cursor directly to it.
+                // Parse real rustc locations (`--> src/theme.rs:16:5` or `--> src/main.rs:16:5`)
+                // so clicking any error location switches to that file and jumps the cursor directly to it.
                 let jump_target = line.rsplit_once("--> ").and_then(|(_, loc)| {
                     let mut parts = loc.rsplitn(3, ':');
                     let col: usize = parts.next()?.trim().parse().ok()?;
                     let ln: usize = parts.next()?.trim().parse().ok()?;
-                    Some((ln, col))
+                    let raw_file = parts.next()?.trim().replace('\\', "/");
+                    let file = raw_file.strip_prefix("./").unwrap_or(&raw_file).to_string();
+                    Some((file, ln, col))
                 });
                 let text: SharedString = line.to_string().into();
                 let row_id: SharedString = format!("term-line-{idx}").into();
@@ -66,12 +68,11 @@ impl CodeStepApp {
                     .id(row_id)
                     .text_xs()
                     .text_color(rgb(color))
-                    .when_some(jump_target, |el, (ln, col)| {
+                    .when_some(jump_target, |el, (file, ln, col)| {
                         el.cursor_pointer().hover(|s| s.underline()).on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
-                                this.jump_to_line_col(ln, col);
-                                window.focus(&this.focus_handle, cx);
+                                this.jump_to_file_line_col(&file, ln, col, window, cx);
                                 cx.notify();
                             }),
                         )

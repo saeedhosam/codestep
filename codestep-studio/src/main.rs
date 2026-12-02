@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod file_tree;
 mod local_store;
 mod pr_helper;
 mod preview_pane;
@@ -7,16 +8,26 @@ mod supabase_admin;
 mod tree;
 
 use codestep::curriculum::{ChapterData, LessonData, RunnerKind, parse_hex_color};
+use codestep::diff::DiffLine;
 use codestep::editor_kit::{
     init_editor_kit, new_code_editor, new_multiline_input, new_single_line_input,
 };
 use codestep::glossary::{SKIP_CLOSE, SKIP_OPEN, TokenDoc, palette, strip_source_annotations};
-use codestep::layout::{LayoutMetrics, MIN_WINDOW_SIZE, initial_window_bounds};
-use codestep::sandbox::run_course_check;
+use codestep::layout::{
+    LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
+    SINGLE_SIDEBAR_WIDTH, initial_window_bounds,
+};
+use codestep::sandbox::run_course_check_files;
+use codestep::typing::TypingSession;
+use file_tree::{
+    ResolvedFileTree, add_lesson_file, build_resolved_file_tree, delete_lesson_file,
+    move_lesson_file_to_folder, rename_lesson_file, set_lesson_target_file,
+    sync_lesson_legacy_fields,
+};
 use gpui::{
-    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Render, SharedString,
-    Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px,
-    rgb,
+    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Render, ScrollHandle,
+    SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
+    prelude::*, px, rgb, rgba,
 };
 use gpui_component::alert::Alert;
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
@@ -28,7 +39,9 @@ use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
 use gpui_component::tag::Tag;
-use gpui_component::{IconName, Root, Sizable as _, WindowExt as _, h_resizable, resizable_panel};
+use gpui_component::{
+    Icon, IconName, Root, Sizable as _, WindowExt as _, h_resizable, resizable_panel,
+};
 use gpui_platform::application;
 use local_store::{
     courses_dir_for, delete_local_course, export_course_json, import_public_catalog_courses,
@@ -37,7 +50,8 @@ use local_store::{
 };
 use pr_helper::{create_course_pr, detect_gh_cli, is_git_repo, manual_pr_instructions};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,6 +64,20 @@ use supabase_admin::{
 pub(crate) enum StudioMode {
     Admin,
     Contributor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LessonTab {
+    Edit,
+    Diff,
+    Preview,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToastKind {
+    Success,
+    Warning,
+    Error,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,8 +106,11 @@ impl Selection {
     }
 }
 
+type LessonCacheKey = (Option<Selection>, Option<String>, u64);
+
 pub(crate) struct StudioApp {
     focus_handle: FocusHandle,
+    pub(crate) preview_focus_handle: FocusHandle,
     admin_auth: Option<AdminAuth>,
     auth_generation: u64,
     load_generation: u64,
@@ -91,19 +122,46 @@ pub(crate) struct StudioApp {
     pub(crate) dirty_courses: HashSet<String>,
     loading: bool,
     saving: bool,
-    edit_revision: u64,
+    pub(crate) edit_revision: u64,
     status_banner: Option<(bool, SharedString)>,
-    pending_toast: Option<(bool, SharedString)>,
+    pub(crate) pending_toast: Option<(ToastKind, SharedString)>,
     pending_pr_dialog: Option<(AdminCourse, bool, bool)>,
     pending_close_dialog: bool,
     pending_clear_auth_password: bool,
-    pub(crate) preview_hovered_doc: Option<TokenDoc>,
+    pub(crate) preview_hovered_token: Option<(usize, usize, TokenDoc)>,
+    pub(crate) preview_pinned_doc: Option<(usize, usize, TokenDoc)>,
+    pub(crate) preview_sessions: BTreeMap<String, TypingSession>,
+    pub(crate) preview_active_file: Option<String>,
+    pub(crate) preview_session_key: Option<(Option<Selection>, u64)>,
+    pub(crate) preview_lore_open: bool,
+    pub(crate) preview_scroll_handle: ScrollHandle,
+    pub(crate) pending_preview_scroll_sync: bool,
+    pub(crate) pending_focus_preview: bool,
     pub(crate) compile_running: bool,
     pub(crate) compile_output: Option<(bool, SharedString)>,
+    pub(crate) compile_error_map: BTreeMap<String, Vec<usize>>,
     compile_cancel: Option<Arc<AtomicBool>>,
     compile_generation: u64,
     compile_task: Option<Task<()>>,
     pending_input_load: bool,
+    pending_editor_jump_line: Option<usize>,
+
+    // IDE 3-pane & lesson mode state
+    pub(crate) lesson_tab: LessonTab,
+    pub(crate) active_edit_file: Option<String>,
+    pub(crate) diff_selected_file: Option<String>,
+    pub(crate) metadata_expanded: bool,
+    pub(crate) left_files_open: bool,
+    pub(crate) right_tree_open: bool,
+    last_vp_width: f32,
+    pub(crate) collapsed_file_dirs: HashSet<String>,
+    pub(crate) diff_side_by_side_edit: bool,
+    file_tree_cache: RefCell<Option<(LessonCacheKey, ResolvedFileTree)>>,
+    pub(crate) diff_cache: RefCell<Option<(LessonCacheKey, Vec<DiffLine>)>>,
+
+    // File add/rename dialog state
+    file_dialog_input: Entity<InputState>,
+    file_dialog_error: Option<SharedString>,
 
     // Admin sign-in dialog state
     auth_email: Entity<InputState>,
@@ -137,10 +195,8 @@ pub(crate) struct StudioApp {
     l_number: Entity<InputState>,
     l_title: Entity<InputState>,
     l_subtitle: Entity<InputState>,
-    l_active_file: Entity<InputState>,
-    l_project_files: Entity<InputState>,
     l_lore: Entity<TextareaState>,
-    l_source: Entity<EditorState>,
+    pub(crate) l_source: Entity<EditorState>,
 
     // Glossary inputs
     g_token: Entity<InputState>,
@@ -205,6 +261,129 @@ fn next_unique_lesson_id(chapters: &[ChapterData], ch_idx: usize) -> (usize, Str
         lesson_id = format!("c{}l{:02}", ch_idx + 1, next_num);
     }
     (next_num, lesson_id)
+}
+
+fn find_predecessor_lesson(
+    chapters: &[ChapterData],
+    ch_idx: usize,
+    l_idx: usize,
+) -> Option<(&ChapterData, &LessonData)> {
+    if l_idx > 0 {
+        let ch = chapters.get(ch_idx)?;
+        let prev = ch.lessons.get(l_idx - 1)?;
+        return Some((ch, prev));
+    }
+    for prev_ch in chapters.get(..ch_idx)?.iter().rev() {
+        if let Some(prev) = prev_ch.lessons.last() {
+            return Some((prev_ch, prev));
+        }
+    }
+    None
+}
+
+pub(crate) fn lesson_predecessor_label(
+    chapters: &[ChapterData],
+    ch_idx: usize,
+    l_idx: usize,
+) -> Option<String> {
+    find_predecessor_lesson(chapters, ch_idx, l_idx)
+        .map(|(ch, l)| format!("C{} · L{}", ch.number, l.number))
+}
+
+fn inheritance_parent_snapshot(chapters: &[ChapterData]) -> BTreeMap<String, Option<String>> {
+    let mut out = BTreeMap::new();
+    for (ch_idx, ch) in chapters.iter().enumerate() {
+        for (l_idx, lesson) in ch.lessons.iter().enumerate() {
+            let parent = if lesson.blank_slate {
+                None
+            } else {
+                find_predecessor_lesson(chapters, ch_idx, l_idx).map(|(_, p)| p.id.clone())
+            };
+            out.insert(lesson.id.clone(), parent);
+        }
+    }
+    out
+}
+
+fn create_inherited_lesson(chapters: &[ChapterData], ch_idx: usize) -> LessonData {
+    let (next_num, lesson_id) = next_unique_lesson_id(chapters, ch_idx);
+    let new_l_idx = chapters.get(ch_idx).map_or(0, |ch| ch.lessons.len());
+    let (files, active_file) =
+        if let Some((_, prev)) = find_predecessor_lesson(chapters, ch_idx, new_l_idx) {
+            let resolved = prev.resolved_files();
+            let active = if resolved.contains_key(&prev.active_file) {
+                prev.active_file.clone()
+            } else if resolved.contains_key("src/main.rs") {
+                "src/main.rs".to_string()
+            } else {
+                resolved
+                    .keys()
+                    .next()
+                    .cloned()
+                    .unwrap_or_else(|| "src/main.rs".to_string())
+            };
+            (resolved, active)
+        } else {
+            let starter = "fn main() {\n    println!(\"step\");\n}".to_string();
+            (
+                BTreeMap::from([("src/main.rs".to_string(), starter)]),
+                "src/main.rs".to_string(),
+            )
+        };
+
+    let mut lesson = LessonData {
+        id: lesson_id,
+        number: format!("{next_num:02}"),
+        title: format!("Lesson {next_num}"),
+        subtitle: "Short lesson subtitle".to_string(),
+        active_file,
+        project_files: Vec::new(),
+        lore: "[Intro]\n\nDescribe what the learner will build.".to_string(),
+        source: String::new(),
+        files,
+        blank_slate: false,
+    };
+    sync_lesson_legacy_fields(&mut lesson);
+    lesson
+}
+
+fn apply_blank_slate_transition(lesson: &mut LessonData, enable: bool, reset_to_empty: bool) {
+    if enable {
+        lesson.blank_slate = true;
+        if reset_to_empty {
+            let starter = "fn main() {\n    println!(\"step\");\n}".to_string();
+            lesson.files = BTreeMap::from([("src/main.rs".to_string(), starter)]);
+            lesson.active_file = "src/main.rs".to_string();
+        } else {
+            lesson.files = lesson.resolved_files();
+        }
+        sync_lesson_legacy_fields(lesson);
+    } else {
+        lesson.blank_slate = false;
+    }
+}
+
+/// Writes `new_source` into `lesson.files[edit_file]` ONLY if `edit_file` currently exists
+/// in `lesson.resolved_files()` and its text changed. Never resurrects a deleted file.
+fn flush_source_if_present(lesson: &mut LessonData, edit_file: &str, new_source: &str) -> bool {
+    let mut files = lesson.resolved_files();
+    let Some(existing) = files.get(edit_file) else {
+        return false;
+    };
+    if existing == new_source {
+        return false;
+    }
+    files.insert(edit_file.to_string(), new_source.to_string());
+    lesson.files = files;
+    sync_lesson_legacy_fields(lesson);
+    true
+}
+
+fn initial_sidebar_visibility(vp_w: f32) -> (bool, bool) {
+    (
+        vp_w >= PROJECT_AUTOCOLLAPSE_WIDTH,
+        vp_w >= LORE_AUTOCOLLAPSE_WIDTH,
+    )
 }
 
 fn course_settings_horizontal_split(vp_w: f32) -> bool {
@@ -400,8 +579,6 @@ impl StudioApp {
         let l_number = new_single_line_input("01", window, cx);
         let l_title = new_single_line_input("Lesson title", window, cx);
         let l_subtitle = new_single_line_input("Short subtitle", window, cx);
-        let l_active_file = new_single_line_input("src/main.rs", window, cx);
-        let l_project_files = new_single_line_input("Cargo.toml, src/main.rs", window, cx);
         let l_lore = new_multiline_input("Lesson dialogue or intro", 3, 8, window, cx);
         let l_source = new_code_editor(
             "rust",
@@ -409,6 +586,7 @@ impl StudioApp {
             window,
             cx,
         );
+        let file_dialog_input = new_single_line_input("e.g. src/theme.rs", window, cx);
 
         let g_token = new_single_line_input("e.g. Option", window, cx);
         let g_badge = new_single_line_input("e.g. STD ENUM", window, cx);
@@ -440,8 +618,6 @@ impl StudioApp {
             &l_number,
             &l_title,
             &l_subtitle,
-            &l_active_file,
-            &l_project_files,
         ];
         let mut _subs: Vec<Subscription> = watched_inputs
             .into_iter()
@@ -472,9 +648,12 @@ impl StudioApp {
 
         let admin_auth = try_restore_admin_auth();
         let workspace_root = resolve_workspace_root(None);
+        let init_vp_w = f32::from(window.viewport_size().width);
+        let (left_files_open, right_tree_open) = initial_sidebar_visibility(init_vp_w);
 
         let mut app = Self {
             focus_handle: cx.focus_handle(),
+            preview_focus_handle: cx.focus_handle(),
             admin_auth,
             auth_generation: 0,
             load_generation: 0,
@@ -492,13 +671,36 @@ impl StudioApp {
             pending_pr_dialog: None,
             pending_close_dialog: false,
             pending_clear_auth_password: false,
-            preview_hovered_doc: None,
+            preview_hovered_token: None,
+            preview_pinned_doc: None,
+            preview_sessions: BTreeMap::new(),
+            preview_active_file: None,
+            preview_session_key: None,
+            preview_lore_open: false,
+            preview_scroll_handle: ScrollHandle::new(),
+            pending_preview_scroll_sync: false,
+            pending_focus_preview: false,
             compile_running: false,
             compile_output: None,
+            compile_error_map: BTreeMap::new(),
             compile_cancel: None,
             compile_generation: 0,
             compile_task: None,
             pending_input_load: false,
+            pending_editor_jump_line: None,
+            lesson_tab: LessonTab::Edit,
+            active_edit_file: None,
+            diff_selected_file: None,
+            metadata_expanded: false,
+            left_files_open,
+            right_tree_open,
+            last_vp_width: init_vp_w,
+            collapsed_file_dirs: HashSet::new(),
+            diff_side_by_side_edit: false,
+            file_tree_cache: RefCell::new(None),
+            diff_cache: RefCell::new(None),
+            file_dialog_input,
+            file_dialog_error: None,
             auth_email,
             auth_password,
             auth_remember: true,
@@ -522,8 +724,6 @@ impl StudioApp {
             l_number,
             l_title,
             l_subtitle,
-            l_active_file,
-            l_project_files,
             l_lore,
             l_source,
             g_token,
@@ -757,7 +957,8 @@ impl StudioApp {
                         view.auth_error = None;
                         view.pending_clear_auth_password = true;
                         view.pending_close_dialog = true;
-                        view.pending_toast = Some((true, format!("Signed in as {label}.").into()));
+                        view.pending_toast =
+                            Some((ToastKind::Success, format!("Signed in as {label}.").into()));
                         view.reload_courses(cx);
                     }
                     Err(err) => {
@@ -775,13 +976,16 @@ impl StudioApp {
         if let Err(err) = sign_out_admin() {
             let msg: SharedString = err.into();
             self.status_banner = Some((false, msg.clone()));
-            self.pending_toast = Some((false, msg));
+            self.pending_toast = Some((ToastKind::Error, msg));
             cx.notify();
             return;
         }
         self.auth_generation = self.auth_generation.wrapping_add(1);
         self.admin_auth = None;
-        self.pending_toast = Some((true, "Signed out — switched to Contributor Mode.".into()));
+        self.pending_toast = Some((
+            ToastKind::Success,
+            "Signed out — switched to Contributor Mode.".into(),
+        ));
         self.reload_courses(cx);
     }
 
@@ -849,7 +1053,7 @@ impl StudioApp {
                                                         let display =
                                                             this.workspace_root.display().to_string();
                                                         this.pending_toast = Some((
-                                                            true,
+                                                            ToastKind::Success,
                                                             format!(
                                                                 "Workspace reset to {display}"
                                                             )
@@ -916,7 +1120,7 @@ impl StudioApp {
                                                                         path.to_path_buf();
                                                                     this.ws_error = None;
                                                                     this.pending_toast = Some((
-                                                                        true,
+                                                                        ToastKind::Success,
                                                                         format!(
                                                                             "Workspace set to {}",
                                                                             path.display()
@@ -986,7 +1190,7 @@ impl StudioApp {
                         }
                         view.status_banner = None;
                         view.pending_toast = Some((
-                            true,
+                            ToastKind::Success,
                             format!(
                                 "Imported {imported} published courses into {}.",
                                 courses_dir_for(&view.workspace_root).display()
@@ -997,7 +1201,7 @@ impl StudioApp {
                     Err(err) => {
                         let msg: SharedString = err.into();
                         view.status_banner = Some((false, msg.clone()));
-                        view.pending_toast = Some((false, msg));
+                        view.pending_toast = Some((ToastKind::Error, msg));
                     }
                 }
                 cx.notify();
@@ -1006,13 +1210,801 @@ impl StudioApp {
         .detach();
     }
 
+    pub(crate) fn cached_file_tree(
+        &self,
+        course_idx: usize,
+        chapter_idx: usize,
+        lesson_idx: usize,
+    ) -> ResolvedFileTree {
+        let key = (
+            self.selection,
+            self.active_edit_file.clone(),
+            self.edit_revision,
+        );
+        if let Some((cached_key, cached_tree)) = self.file_tree_cache.borrow().as_ref()
+            && *cached_key == key
+        {
+            return cached_tree.clone();
+        }
+        let Some(course) = self.courses.get(course_idx) else {
+            return build_resolved_file_tree(&BTreeMap::new(), &BTreeMap::new(), false);
+        };
+        let Some(lesson) = course
+            .bundle
+            .chapters
+            .get(chapter_idx)
+            .and_then(|c| c.lessons.get(lesson_idx))
+        else {
+            return build_resolved_file_tree(&BTreeMap::new(), &BTreeMap::new(), false);
+        };
+        let current = lesson.resolved_files();
+        let previous = course.bundle.previous_lesson_files(chapter_idx, lesson_idx);
+        let tree = build_resolved_file_tree(&current, &previous, lesson.blank_slate);
+        *self.file_tree_cache.borrow_mut() = Some((key, tree.clone()));
+        tree
+    }
+
+    pub(crate) fn flush_active_source_buffer(&mut self, cx: &mut Context<Self>) {
+        if self.syncing_inputs || self.pending_input_load {
+            return;
+        }
+        let Some(Selection::Lesson {
+            course_idx,
+            chapter_idx,
+            lesson_idx,
+        }) = self.selection
+        else {
+            return;
+        };
+        let Some(edit_file) = self.active_edit_file.clone() else {
+            return;
+        };
+        let current_text = self.l_source.read(cx).value().to_string();
+        if let Some(course) = self.courses.get_mut(course_idx)
+            && let Some(lesson) = course
+                .bundle
+                .chapters
+                .get_mut(chapter_idx)
+                .and_then(|ch| ch.lessons.get_mut(lesson_idx))
+            && flush_source_if_present(lesson, &edit_file, &current_text)
+        {
+            let slug = course.bundle.slug.clone();
+            self.mark_dirty(slug);
+        }
+    }
+
+    pub(crate) fn switch_edit_file(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((c_idx, ch_idx, l_idx)) = self.selected_lesson_indices() else {
+            return;
+        };
+        self.flush_active_source_buffer(cx);
+        let content = self
+            .courses
+            .get(c_idx)
+            .and_then(|c| c.bundle.chapters.get(ch_idx))
+            .and_then(|ch| ch.lessons.get(l_idx))
+            .and_then(|l| l.resolved_files().get(path).cloned());
+        let Some(content) = content else {
+            return;
+        };
+        self.syncing_inputs = true;
+        self.active_edit_file = Some(path.to_string());
+        self.diff_selected_file = Some(path.to_string());
+        self.l_source
+            .update(cx, |e, cx| e.set_value(content, window, cx));
+        self.syncing_inputs = false;
+        cx.notify();
+    }
+
+    pub(crate) fn open_deleted_file_diff(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        self.diff_selected_file = Some(path.to_string());
+        self.set_lesson_tab(LessonTab::Diff, window, cx);
+    }
+
+    pub(crate) fn jump_to_edit_line(
+        &mut self,
+        path: &str,
+        line_1based: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.switch_edit_file(path, window, cx);
+        self.lesson_tab = LessonTab::Edit;
+        let max_line_0 = self
+            .selected_lesson_indices()
+            .and_then(|(c, ch, l)| {
+                self.courses
+                    .get(c)?
+                    .bundle
+                    .chapters
+                    .get(ch)?
+                    .lessons
+                    .get(l)?
+                    .resolved_files()
+                    .get(path)
+                    .map(|src| src.lines().count().saturating_sub(1))
+            })
+            .unwrap_or(0);
+        let line_0 = line_1based.saturating_sub(1).min(max_line_0);
+        self.pending_editor_jump_line = Some(line_0);
+        cx.notify();
+    }
+
+    pub(crate) fn set_lesson_tab(
+        &mut self,
+        tab: LessonTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((c_idx, ch_idx, l_idx)) = self.selected_lesson_indices() else {
+            return;
+        };
+        self.flush_active_source_buffer(cx);
+        self.lesson_tab = tab;
+        if tab == LessonTab::Edit {
+            if let Some(lesson) = self
+                .courses
+                .get(c_idx)
+                .and_then(|c| c.bundle.chapters.get(ch_idx))
+                .and_then(|ch| ch.lessons.get(l_idx))
+            {
+                let resolved = lesson.resolved_files();
+                let needs_reset = self
+                    .active_edit_file
+                    .as_ref()
+                    .is_none_or(|p| !resolved.contains_key(p));
+                if needs_reset {
+                    let fallback = lesson.active_file.clone();
+                    let content = resolved.get(&fallback).cloned().unwrap_or_default();
+                    self.syncing_inputs = true;
+                    self.active_edit_file = Some(fallback);
+                    self.l_source
+                        .update(cx, |e, cx| e.set_value(content, window, cx));
+                    self.syncing_inputs = false;
+                }
+            }
+        } else if tab == LessonTab::Preview {
+            self.pending_focus_preview = true;
+            window.focus(&self.preview_focus_handle, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_target_file(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        let Some(course) = self.courses.get_mut(c_idx) else {
+            return;
+        };
+        let Some(lesson) = course
+            .bundle
+            .chapters
+            .get_mut(ch_idx)
+            .and_then(|ch| ch.lessons.get_mut(l_idx))
+        else {
+            return;
+        };
+        match set_lesson_target_file(lesson, path) {
+            Ok(()) => {
+                let slug = course.bundle.slug.clone();
+                self.mark_dirty(slug);
+                self.pending_toast = Some((
+                    ToastKind::Success,
+                    format!("Learner target set to {path}.").into(),
+                ));
+            }
+            Err(err) => {
+                self.pending_toast = Some((ToastKind::Error, err.into()));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn move_file_to_folder(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        file_path: &str,
+        target_folder: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        let Some(course) = self.courses.get_mut(c_idx) else {
+            return;
+        };
+        let Some(lesson) = course
+            .bundle
+            .chapters
+            .get_mut(ch_idx)
+            .and_then(|ch| ch.lessons.get_mut(l_idx))
+        else {
+            return;
+        };
+        match move_lesson_file_to_folder(lesson, file_path, target_folder) {
+            Ok(new_path) => {
+                if new_path != file_path {
+                    let slug = course.bundle.slug.clone();
+                    if self.active_edit_file.as_deref() == Some(file_path) {
+                        self.active_edit_file = Some(new_path.clone());
+                    }
+                    if self.diff_selected_file.as_deref() == Some(file_path) {
+                        self.diff_selected_file = Some(new_path.clone());
+                    }
+                    self.mark_dirty(slug);
+                    self.pending_toast = Some((
+                        ToastKind::Success,
+                        format!("Moved {file_path} -> {new_path}.").into(),
+                    ));
+                }
+            }
+            Err(err) => {
+                self.pending_toast = Some((ToastKind::Error, err.into()));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn restore_deleted_file(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        let Some(prev_content) = self
+            .courses
+            .get(c_idx)
+            .and_then(|c| c.bundle.previous_lesson_files(ch_idx, l_idx).remove(path))
+        else {
+            return;
+        };
+        let Some(course) = self.courses.get_mut(c_idx) else {
+            return;
+        };
+        let Some(lesson) = course
+            .bundle
+            .chapters
+            .get_mut(ch_idx)
+            .and_then(|ch| ch.lessons.get_mut(l_idx))
+        else {
+            return;
+        };
+        match add_lesson_file(lesson, path, prev_content.clone()) {
+            Ok(clean) => {
+                let slug = course.bundle.slug.clone();
+                self.mark_dirty(slug);
+                self.syncing_inputs = true;
+                self.active_edit_file = Some(clean.clone());
+                self.l_source
+                    .update(cx, |e, cx| e.set_value(prev_content, window, cx));
+                self.syncing_inputs = false;
+                self.pending_toast =
+                    Some((ToastKind::Success, format!("Restored {clean}.").into()));
+            }
+            Err(err) => {
+                self.pending_toast = Some((ToastKind::Error, err.into()));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_add_file_dialog(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        self.file_dialog_error = None;
+        self.file_dialog_input
+            .update(cx, |i, cx| i.set_value("src/".to_string(), window, cx));
+        let entity = cx.entity();
+
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let state = entity.read(cx);
+            let input = state.file_dialog_input.clone();
+            let err = state.file_dialog_error.clone();
+            let entity_ok = entity.clone();
+
+            dialog
+                .title("New Lesson File")
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(palette::TEXT_MUTED))
+                                .child("Enter a relative path inside the lesson workspace (e.g. src/theme.rs or src/ui/panel.rs)."),
+                        )
+                        .child(labeled_input("File Path", &input))
+                        .when_some(err, |col, msg| {
+                            col.child(Alert::error("st-add-file-err", msg).small())
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("st-add-file-cancel")
+                                        .secondary()
+                                        .small()
+                                        .label("Cancel")
+                                        .on_click(|_, window, cx| {
+                                            window.close_dialog(cx);
+                                        }),
+                                )
+                                .child(
+                                    Button::new("st-add-file-confirm")
+                                        .primary()
+                                        .small()
+                                        .icon(IconName::Plus)
+                                        .label("Create File")
+                                        .on_click(move |_, window, cx| {
+                                            let mut close = false;
+                                            entity_ok.update(cx, |this, cx| {
+                                                let raw = this
+                                                    .file_dialog_input
+                                                    .read(cx)
+                                                    .value()
+                                                    .trim()
+                                                    .to_string();
+                                                if let Some(course) = this.courses.get_mut(c_idx)
+                                                    && let Some(lesson) = course
+                                                        .bundle
+                                                        .chapters
+                                                        .get_mut(ch_idx)
+                                                        .and_then(|ch| ch.lessons.get_mut(l_idx))
+                                                {
+                                                    match add_lesson_file(lesson, &raw, String::new())
+                                                    {
+                                                        Ok(clean) => {
+                                                            let slug = course.bundle.slug.clone();
+                                                            this.file_dialog_error = None;
+                                                            this.mark_dirty(slug);
+                                                            this.syncing_inputs = true;
+                                                            this.active_edit_file =
+                                                                Some(clean.clone());
+                                                            this.l_source.update(cx, |e, cx| {
+                                                                e.set_value(
+                                                                    String::new(),
+                                                                    window,
+                                                                    cx,
+                                                                )
+                                                            });
+                                                            this.syncing_inputs = false;
+                                                            this.pending_toast = Some((
+                                                                ToastKind::Success,
+                                                                format!("Created {clean}.").into(),
+                                                            ));
+                                                            close = true;
+                                                        }
+                                                        Err(e) => {
+                                                            this.file_dialog_error = Some(e.into());
+                                                        }
+                                                    }
+                                                }
+                                                cx.notify();
+                                            });
+                                            if close {
+                                                window.close_dialog(cx);
+                                            }
+                                        }),
+                                ),
+                        ),
+                )
+        });
+    }
+
+    pub(crate) fn open_rename_file_dialog(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        old_path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        self.file_dialog_error = None;
+        self.file_dialog_input
+            .update(cx, |i, cx| i.set_value(old_path.to_string(), window, cx));
+        let old_owned = old_path.to_string();
+        let entity = cx.entity();
+
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let state = entity.read(cx);
+            let input = state.file_dialog_input.clone();
+            let err = state.file_dialog_error.clone();
+            let entity_ok = entity.clone();
+            let old_for_ok = old_owned.clone();
+
+            dialog
+                .title(format!("Rename / Move \"{old_owned}\""))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(labeled_input("New File Path", &input))
+                        .when_some(err, |col, msg| {
+                            col.child(Alert::error("st-ren-file-err", msg).small())
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("st-ren-file-cancel")
+                                        .secondary()
+                                        .small()
+                                        .label("Cancel")
+                                        .on_click(|_, window, cx| {
+                                            window.close_dialog(cx);
+                                        }),
+                                )
+                                .child(
+                                    Button::new("st-ren-file-confirm")
+                                        .primary()
+                                        .small()
+                                        .icon(IconName::Check)
+                                        .label("Rename")
+                                        .on_click(move |_, window, cx| {
+                                            let mut close = false;
+                                            entity_ok.update(cx, |this, cx| {
+                                                let raw = this
+                                                    .file_dialog_input
+                                                    .read(cx)
+                                                    .value()
+                                                    .trim()
+                                                    .to_string();
+                                                if let Some(course) = this.courses.get_mut(c_idx)
+                                                    && let Some(lesson) = course
+                                                        .bundle
+                                                        .chapters
+                                                        .get_mut(ch_idx)
+                                                        .and_then(|ch| ch.lessons.get_mut(l_idx))
+                                                {
+                                                    match rename_lesson_file(
+                                                        lesson,
+                                                        &old_for_ok,
+                                                        &raw,
+                                                    ) {
+                                                        Ok(new_path) => {
+                                                            this.file_dialog_error = None;
+                                                            if new_path != old_for_ok {
+                                                                let slug =
+                                                                    course.bundle.slug.clone();
+                                                                if this.active_edit_file.as_deref()
+                                                                    == Some(old_for_ok.as_str())
+                                                                {
+                                                                    this.active_edit_file =
+                                                                        Some(new_path.clone());
+                                                                }
+                                                                if this
+                                                                    .diff_selected_file
+                                                                    .as_deref()
+                                                                    == Some(old_for_ok.as_str())
+                                                                {
+                                                                    this.diff_selected_file =
+                                                                        Some(new_path.clone());
+                                                                }
+                                                                this.mark_dirty(slug);
+                                                                this.pending_toast = Some((
+                                                                    ToastKind::Success,
+                                                                    format!(
+                                                                        "Renamed {old_for_ok} -> {new_path}."
+                                                                    )
+                                                                    .into(),
+                                                                ));
+                                                            }
+                                                            close = true;
+                                                        }
+                                                        Err(e) => {
+                                                            this.file_dialog_error = Some(e.into());
+                                                        }
+                                                    }
+                                                }
+                                                cx.notify();
+                                            });
+                                            if close {
+                                                window.close_dialog(cx);
+                                            }
+                                        }),
+                                ),
+                        ),
+                )
+        });
+    }
+
+    pub(crate) fn confirm_delete_file(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        let path_owned = path.to_string();
+        let entity = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let entity = entity.clone();
+            let path_for_ok = path_owned.clone();
+            alert
+                .confirm()
+                .title(format!("Delete file \"{path_owned}\"?"))
+                .description(
+                    "Removes this file from the current lesson. Predecessor lessons are unaffected.",
+                )
+                .on_ok(move |_, window, cx| {
+                    let _ = entity.update(cx, |this, cx| {
+                        if let Some(course) = this.courses.get_mut(c_idx)
+                            && let Some(lesson) = course
+                                .bundle
+                                .chapters
+                                .get_mut(ch_idx)
+                                .and_then(|ch| ch.lessons.get_mut(l_idx))
+                        {
+                            match delete_lesson_file(lesson, &path_for_ok) {
+                                Ok(fallback) => {
+                                    let slug = course.bundle.slug.clone();
+                                    let next_content = lesson
+                                        .files
+                                        .get(&fallback)
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    this.mark_dirty(slug);
+                                    if this.active_edit_file.as_deref()
+                                        == Some(path_for_ok.as_str())
+                                    {
+                                        this.syncing_inputs = true;
+                                        this.active_edit_file = Some(fallback);
+                                        this.l_source.update(cx, |e, cx| {
+                                            e.set_value(next_content, window, cx)
+                                        });
+                                        this.syncing_inputs = false;
+                                    }
+                                    this.pending_toast = Some((
+                                        ToastKind::Success,
+                                        format!("Deleted {path_for_ok}.").into(),
+                                    ));
+                                }
+                                Err(err) => {
+                                    this.pending_toast = Some((ToastKind::Error, err.into()));
+                                }
+                            }
+                        }
+                        cx.notify();
+                    });
+                    true
+                })
+        });
+    }
+
+    pub(crate) fn toggle_blank_slate(
+        &mut self,
+        c_idx: usize,
+        ch_idx: usize,
+        l_idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.flush_active_source_buffer(cx);
+        let Some((currently_blank, has_predecessor)) = self.courses.get(c_idx).and_then(|c| {
+            let lesson = c
+                .bundle
+                .chapters
+                .get(ch_idx)
+                .and_then(|ch| ch.lessons.get(l_idx))?;
+            let has_prev = !c.bundle.previous_lesson_files(ch_idx, l_idx).is_empty()
+                || find_predecessor_lesson(&c.bundle.chapters, ch_idx, l_idx).is_some();
+            Some((lesson.blank_slate, has_prev))
+        }) else {
+            return;
+        };
+
+        if currently_blank {
+            if let Some(course) = self.courses.get_mut(c_idx)
+                && let Some(lesson) = course
+                    .bundle
+                    .chapters
+                    .get_mut(ch_idx)
+                    .and_then(|ch| ch.lessons.get_mut(l_idx))
+            {
+                apply_blank_slate_transition(lesson, false, false);
+                let slug = course.bundle.slug.clone();
+                self.mark_dirty(slug);
+                self.pending_toast = Some((
+                    ToastKind::Warning,
+                    "Blank Slate disabled — re-attached inheritance to predecessor lesson.".into(),
+                ));
+            }
+            cx.notify();
+            return;
+        }
+
+        if !has_predecessor {
+            if let Some(course) = self.courses.get_mut(c_idx)
+                && let Some(lesson) = course
+                    .bundle
+                    .chapters
+                    .get_mut(ch_idx)
+                    .and_then(|ch| ch.lessons.get_mut(l_idx))
+            {
+                apply_blank_slate_transition(lesson, true, false);
+                let slug = course.bundle.slug.clone();
+                self.mark_dirty(slug);
+                self.pending_toast = Some((
+                    ToastKind::Success,
+                    "Marked as Blank Slate (independent codebase).".into(),
+                ));
+            }
+            cx.notify();
+            return;
+        }
+
+        let entity_keep = cx.entity();
+        let entity_reset = cx.entity();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let entity_keep = entity_keep.clone();
+            let entity_reset = entity_reset.clone();
+            dialog
+                .title("Enable Blank Slate?")
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(palette::TEXT_MUTED))
+                                .child("This lesson currently inherits files from its predecessor. How should its starting codebase be initialized?"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .justify_end()
+                                .gap_2()
+                                .child(
+                                    Button::new("st-bs-cancel")
+                                        .secondary()
+                                        .small()
+                                        .label("Cancel")
+                                        .on_click(|_, window, cx| {
+                                            window.close_dialog(cx);
+                                        }),
+                                )
+                                .child(
+                                    Button::new("st-bs-reset")
+                                        .danger()
+                                        .small()
+                                        .label("Reset to Empty Starter")
+                                        .on_click(move |_, window, cx| {
+                                            entity_reset.update(cx, |this, cx| {
+                                                if let Some(course) = this.courses.get_mut(c_idx)
+                                                    && let Some(lesson) = course
+                                                        .bundle
+                                                        .chapters
+                                                        .get_mut(ch_idx)
+                                                        .and_then(|ch| ch.lessons.get_mut(l_idx))
+                                                {
+                                                    apply_blank_slate_transition(lesson, true, true);
+                                                    let next_active = lesson.active_file.clone();
+                                                    let next_src = lesson.source.clone();
+                                                    let slug = course.bundle.slug.clone();
+                                                    this.mark_dirty(slug);
+                                                    this.syncing_inputs = true;
+                                                    this.active_edit_file = Some(next_active);
+                                                    this.l_source.update(cx, |e, cx| {
+                                                        e.set_value(next_src, window, cx)
+                                                    });
+                                                    this.syncing_inputs = false;
+                                                    this.pending_toast = Some((
+                                                        ToastKind::Warning,
+                                                        "Blank Slate enabled — reset to empty starter."
+                                                            .into(),
+                                                    ));
+                                                }
+                                                cx.notify();
+                                            });
+                                            window.close_dialog(cx);
+                                        }),
+                                )
+                                .child(
+                                    Button::new("st-bs-keep")
+                                        .primary()
+                                        .small()
+                                        .label("Keep Snapshot as Blank Slate")
+                                        .on_click(move |_, window, cx| {
+                                            entity_keep.update(cx, |this, cx| {
+                                                if let Some(course) = this.courses.get_mut(c_idx)
+                                                    && let Some(lesson) = course
+                                                        .bundle
+                                                        .chapters
+                                                        .get_mut(ch_idx)
+                                                        .and_then(|ch| ch.lessons.get_mut(l_idx))
+                                                {
+                                                    apply_blank_slate_transition(
+                                                        lesson, true, false,
+                                                    );
+                                                    let slug = course.bundle.slug.clone();
+                                                    this.mark_dirty(slug);
+                                                    this.pending_toast = Some((
+                                                        ToastKind::Success,
+                                                        "Blank Slate enabled — kept current snapshot."
+                                                            .into(),
+                                                    ));
+                                                }
+                                                cx.notify();
+                                            });
+                                            window.close_dialog(cx);
+                                        }),
+                                ),
+                        ),
+                )
+        });
+    }
+
     pub(crate) fn select(&mut self, sel: Selection, cx: &mut Context<Self>) {
+        self.flush_active_source_buffer(cx);
         if self.selection != Some(sel) {
             self.cancel_test_compile(false, cx);
         }
         self.selection = Some(sel);
         self.compile_output = None;
-        self.preview_hovered_doc = None;
+        self.compile_error_map.clear();
+        self.preview_hovered_token = None;
+        self.preview_pinned_doc = None;
+        self.diff_selected_file = None;
+        if let Selection::Lesson {
+            course_idx,
+            chapter_idx,
+            lesson_idx,
+        } = sel
+        {
+            self.active_edit_file = self
+                .courses
+                .get(course_idx)
+                .and_then(|c| c.bundle.chapters.get(chapter_idx))
+                .and_then(|ch| ch.lessons.get(lesson_idx))
+                .map(|l| l.active_file.clone());
+        } else {
+            self.active_edit_file = None;
+        }
         self.pending_input_load = true;
         cx.notify();
     }
@@ -1102,6 +2094,18 @@ impl StudioApp {
                     .and_then(|c| c.bundle.chapters.get(chapter_idx))
                     .and_then(|ch| ch.lessons.get(lesson_idx))
                 {
+                    let resolved = lesson.resolved_files();
+                    let target_file = self
+                        .active_edit_file
+                        .clone()
+                        .filter(|p| resolved.contains_key(p))
+                        .unwrap_or_else(|| lesson.active_file.clone());
+                    let file_source = resolved
+                        .get(&target_file)
+                        .cloned()
+                        .unwrap_or_else(|| lesson.source.clone());
+                    self.active_edit_file = Some(target_file);
+
                     self.l_slug
                         .update(cx, |i, cx| i.set_value(lesson.id.clone(), window, cx));
                     self.l_number
@@ -1110,16 +2114,10 @@ impl StudioApp {
                         .update(cx, |i, cx| i.set_value(lesson.title.clone(), window, cx));
                     self.l_subtitle
                         .update(cx, |i, cx| i.set_value(lesson.subtitle.clone(), window, cx));
-                    self.l_active_file.update(cx, |i, cx| {
-                        i.set_value(lesson.active_file.clone(), window, cx)
-                    });
-                    self.l_project_files.update(cx, |i, cx| {
-                        i.set_value(lesson.project_files.join(", "), window, cx)
-                    });
                     self.l_lore
                         .update(cx, |i, cx| i.set_value(lesson.lore.clone(), window, cx));
                     self.l_source
-                        .update(cx, |e, cx| e.set_value(lesson.source.clone(), window, cx));
+                        .update(cx, |e, cx| e.set_value(file_source, window, cx));
                 }
             }
         }
@@ -1216,17 +2214,9 @@ impl StudioApp {
                 let number = self.l_number.read(cx).value().trim().to_string();
                 let title = self.l_title.read(cx).value().to_string();
                 let subtitle = self.l_subtitle.read(cx).value().to_string();
-                let active_file = self.l_active_file.read(cx).value().trim().to_string();
-                let project_files: Vec<String> = self
-                    .l_project_files
-                    .read(cx)
-                    .value()
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
                 let lore = self.l_lore.read(cx).value().to_string();
                 let source = self.l_source.read(cx).value().to_string();
+                let edit_file = self.active_edit_file.clone();
 
                 if let Some(lesson) = self.courses[c_idx]
                     .bundle
@@ -1240,10 +2230,9 @@ impl StudioApp {
                     lesson.number = number;
                     lesson.title = title;
                     lesson.subtitle = subtitle;
-                    lesson.active_file = active_file;
-                    lesson.project_files = project_files;
                     lesson.lore = lore;
-                    lesson.source = source;
+                    let target_key = edit_file.unwrap_or_else(|| lesson.active_file.clone());
+                    let _ = flush_source_if_present(lesson, &target_key, &source);
                 }
             }
         }
@@ -1253,8 +2242,14 @@ impl StudioApp {
         cx.notify();
     }
 
+    fn can_edit_source_shortcuts(&self) -> bool {
+        matches!(self.selection, Some(Selection::Lesson { .. }))
+            && (self.lesson_tab == LessonTab::Edit
+                || (self.lesson_tab == LessonTab::Diff && self.diff_side_by_side_edit))
+    }
+
     fn toggle_static_on_source_cursor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.selection, Some(Selection::Lesson { .. })) {
+        if !self.can_edit_source_shortcuts() {
             return;
         }
         self.l_source.update(cx, |editor, cx| {
@@ -1278,7 +2273,7 @@ impl StudioApp {
     }
 
     fn toggle_skip_on_source_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.selection, Some(Selection::Lesson { .. })) {
+        if !self.can_edit_source_shortcuts() {
             return;
         }
         let mut applied = false;
@@ -1345,7 +2340,8 @@ impl StudioApp {
             .collect();
         self.dirty_courses.remove(&slug);
         self.compile_output = None;
-        self.preview_hovered_doc = None;
+        self.preview_hovered_token = None;
+        self.preview_pinned_doc = None;
         self.selection = if self.courses.is_empty() {
             None
         } else {
@@ -1358,7 +2354,10 @@ impl StudioApp {
             || (mode == StudioMode::Admin && !has_remote)
         {
             self.status_banner = None;
-            self.pending_toast = Some((true, format!("Removed unsaved draft '{slug}'.").into()));
+            self.pending_toast = Some((
+                ToastKind::Success,
+                format!("Removed unsaved draft '{slug}'.").into(),
+            ));
             cx.notify();
             return;
         }
@@ -1402,7 +2401,7 @@ impl StudioApp {
                     Ok(()) => {
                         view.status_banner = None;
                         view.pending_toast = Some((
-                            true,
+                            ToastKind::Success,
                             match mode {
                                 StudioMode::Admin => {
                                     format!("Deleted '{slug}' from Supabase.").into()
@@ -1416,7 +2415,7 @@ impl StudioApp {
                     Err(err) => {
                         let msg: SharedString = err.into();
                         view.status_banner = Some((false, msg.clone()));
-                        view.pending_toast = Some((false, msg));
+                        view.pending_toast = Some((ToastKind::Error, msg));
                     }
                 }
                 cx.notify();
@@ -1456,6 +2455,7 @@ impl StudioApp {
     }
 
     pub(crate) fn delete_chapter(&mut self, c_idx: usize, ch_idx: usize, cx: &mut Context<Self>) {
+        self.flush_active_source_buffer(cx);
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
@@ -1463,6 +2463,9 @@ impl StudioApp {
             course.bundle.chapters.remove(ch_idx);
             let slug = course.bundle.slug.clone();
             self.mark_dirty(slug);
+            self.selection = None;
+            self.active_edit_file = None;
+            self.diff_selected_file = None;
             self.select(Selection::CourseSettings(c_idx), cx);
         }
     }
@@ -1478,9 +2481,11 @@ impl StudioApp {
         if drag_course_idx != target_course_idx {
             return;
         }
+        self.flush_active_source_buffer(cx);
         let Some(course) = self.courses.get_mut(target_course_idx) else {
             return;
         };
+        let before_parents = inheritance_parent_snapshot(&course.bundle.chapters);
         let (changed, next_sel) = reorder_chapter_in_course(
             &mut course.bundle.chapters,
             target_course_idx,
@@ -1491,35 +2496,37 @@ impl StudioApp {
         if !changed {
             return;
         }
+        let after_parents = inheritance_parent_snapshot(&course.bundle.chapters);
+        let changed_lineage = before_parents != after_parents;
         let slug = course.bundle.slug.clone();
         if self.selection != next_sel && self.compile_running {
             self.cancel_test_compile(false, cx);
             self.compile_output = None;
+            self.compile_error_map.clear();
         }
         self.selection = next_sel;
         self.mark_dirty(slug);
+        if changed_lineage {
+            self.pending_toast = Some((
+                ToastKind::Warning,
+                "Reordering changed inherited parent lessons — review diffs or toggle Blank Slate."
+                    .into(),
+            ));
+        }
         cx.notify();
     }
 
     pub(crate) fn add_lesson(&mut self, c_idx: usize, ch_idx: usize, cx: &mut Context<Self>) {
+        self.flush_active_source_buffer(cx);
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
         if ch_idx >= course.bundle.chapters.len() {
             return;
         }
-        let (next_num, lesson_id) = next_unique_lesson_id(&course.bundle.chapters, ch_idx);
+        let new_lesson = create_inherited_lesson(&course.bundle.chapters, ch_idx);
         let chapter = &mut course.bundle.chapters[ch_idx];
-        chapter.lessons.push(LessonData {
-            id: lesson_id,
-            number: format!("{next_num:02}"),
-            title: format!("Lesson {next_num}"),
-            subtitle: "Short lesson subtitle".to_string(),
-            active_file: "src/main.rs".to_string(),
-            project_files: vec!["Cargo.toml".to_string(), "src/main.rs".to_string()],
-            lore: "[Intro]\n\nDescribe what the learner will build.".to_string(),
-            source: "fn main() {\n    println!(\"step\");\n}".to_string(),
-        });
+        chapter.lessons.push(new_lesson);
         let lesson_idx = chapter.lessons.len() - 1;
         let slug = course.bundle.slug.clone();
         self.mark_dirty(slug);
@@ -1540,6 +2547,7 @@ impl StudioApp {
         lesson_idx: usize,
         cx: &mut Context<Self>,
     ) {
+        self.flush_active_source_buffer(cx);
         let Some(course) = self.courses.get_mut(c_idx) else {
             return;
         };
@@ -1549,6 +2557,9 @@ impl StudioApp {
             chapter.lessons.remove(lesson_idx);
             let slug = course.bundle.slug.clone();
             self.mark_dirty(slug);
+            self.selection = None;
+            self.active_edit_file = None;
+            self.diff_selected_file = None;
             self.select(
                 Selection::Chapter {
                     course_idx: c_idx,
@@ -1573,9 +2584,11 @@ impl StudioApp {
         if drag_course_idx != target_course_idx {
             return;
         }
+        self.flush_active_source_buffer(cx);
         let Some(course) = self.courses.get_mut(target_course_idx) else {
             return;
         };
+        let before_parents = inheritance_parent_snapshot(&course.bundle.chapters);
         let (changed, next_sel) = move_lesson_in_course(
             &mut course.bundle.chapters,
             target_course_idx,
@@ -1588,13 +2601,23 @@ impl StudioApp {
         if !changed {
             return;
         }
+        let after_parents = inheritance_parent_snapshot(&course.bundle.chapters);
+        let changed_lineage = before_parents != after_parents;
         let slug = course.bundle.slug.clone();
         if self.selection != next_sel && self.compile_running {
             self.cancel_test_compile(false, cx);
             self.compile_output = None;
+            self.compile_error_map.clear();
         }
         self.selection = next_sel;
         self.mark_dirty(slug);
+        if changed_lineage {
+            self.pending_toast = Some((
+                ToastKind::Warning,
+                "Lesson reorder changed an inherited parent — review diffs or toggle Blank Slate."
+                    .into(),
+            ));
+        }
         cx.notify();
     }
 
@@ -1753,6 +2776,7 @@ impl StudioApp {
     }
 
     fn validate_selected_course(&mut self, cx: &mut Context<Self>) {
+        self.flush_active_source_buffer(cx);
         let Some(sel) = self.selection else {
             return;
         };
@@ -1762,7 +2786,7 @@ impl StudioApp {
         let errors = validate_course_all(course);
         if errors.is_empty() {
             self.status_banner = None;
-            self.pending_toast = Some((true, "Course valid — 0 issues".into()));
+            self.pending_toast = Some((ToastKind::Success, "Course valid — 0 issues".into()));
         } else {
             let count = errors.len();
             let detail = format!(
@@ -1771,7 +2795,7 @@ impl StudioApp {
             );
             self.status_banner = Some((false, detail.into()));
             self.pending_toast = Some((
-                false,
+                ToastKind::Error,
                 format!("Validation failed with {count} issue(s) — see banner above.").into(),
             ));
         }
@@ -1782,6 +2806,7 @@ impl StudioApp {
         if self.saving {
             return;
         }
+        self.flush_active_source_buffer(cx);
         let Some(sel) = self.selection else {
             return;
         };
@@ -1797,7 +2822,7 @@ impl StudioApp {
             if let Err(err) = validate_course(&course) {
                 let msg: SharedString = err.into();
                 self.status_banner = Some((false, msg.clone()));
-                self.pending_toast = Some((false, msg));
+                self.pending_toast = Some((ToastKind::Error, msg));
                 cx.notify();
                 return;
             }
@@ -1809,14 +2834,14 @@ impl StudioApp {
                     self.dirty_courses.remove(&slug);
                     self.status_banner = None;
                     self.pending_toast = Some((
-                        true,
+                        ToastKind::Success,
                         format!("Saved {} — ready to Propose PR!", path.display()).into(),
                     ));
                 }
                 Err(err) => {
                     let msg: SharedString = err.into();
                     self.status_banner = Some((false, msg.clone()));
-                    self.pending_toast = Some((false, msg));
+                    self.pending_toast = Some((ToastKind::Error, msg));
                 }
             }
             cx.notify();
@@ -1849,13 +2874,15 @@ impl StudioApp {
                             view.dirty_courses.remove(&slug);
                         }
                         view.status_banner = None;
-                        view.pending_toast =
-                            Some((true, format!("Saved '{slug}' to Supabase!").into()));
+                        view.pending_toast = Some((
+                            ToastKind::Success,
+                            format!("Saved '{slug}' to Supabase!").into(),
+                        ));
                     }
                     Err(err) => {
                         let msg: SharedString = err.into();
                         view.status_banner = Some((false, msg.clone()));
-                        view.pending_toast = Some((false, msg));
+                        view.pending_toast = Some((ToastKind::Error, msg));
                     }
                 }
                 cx.notify();
@@ -1865,6 +2892,7 @@ impl StudioApp {
     }
 
     fn sync_selected_to_repo(&mut self, cx: &mut Context<Self>) {
+        self.flush_active_source_buffer(cx);
         let Some(sel) = self.selection else {
             return;
         };
@@ -1875,7 +2903,7 @@ impl StudioApp {
         if let Err(err) = validate_course(course) {
             let msg: SharedString = err.into();
             self.status_banner = Some((false, msg.clone()));
-            self.pending_toast = Some((false, msg));
+            self.pending_toast = Some((ToastKind::Error, msg));
             cx.notify();
             return;
         }
@@ -1886,12 +2914,15 @@ impl StudioApp {
                     c.local_file_slug = Some(slug);
                 }
                 self.status_banner = None;
-                self.pending_toast = Some((true, format!("Wrote {}", path.display()).into()));
+                self.pending_toast = Some((
+                    ToastKind::Success,
+                    format!("Wrote {}", path.display()).into(),
+                ));
             }
             Err(err) => {
                 let msg: SharedString = err.into();
                 self.status_banner = Some((false, msg.clone()));
-                self.pending_toast = Some((false, msg));
+                self.pending_toast = Some((ToastKind::Error, msg));
             }
         }
         cx.notify();
@@ -1934,12 +2965,12 @@ impl StudioApp {
                         let msg: SharedString =
                             format!("{verb} ({}): {}", outcome.branch, outcome.url).into();
                         view.status_banner = Some((true, msg.clone()));
-                        view.pending_toast = Some((true, msg));
+                        view.pending_toast = Some((ToastKind::Success, msg));
                     }
                     Err(err) => {
                         let msg: SharedString = err.into();
                         view.status_banner = Some((false, msg.clone()));
-                        view.pending_toast = Some((false, msg));
+                        view.pending_toast = Some((ToastKind::Error, msg));
                     }
                 }
                 cx.notify();
@@ -1952,6 +2983,7 @@ impl StudioApp {
         if self.pr_creating {
             return;
         }
+        self.flush_active_source_buffer(cx);
         let Some(sel) = self.selection else {
             return;
         };
@@ -1962,7 +2994,7 @@ impl StudioApp {
         if let Err(err) = validate_course(&course) {
             let msg: SharedString = err.into();
             self.status_banner = Some((false, msg.clone()));
-            self.pending_toast = Some((false, msg));
+            self.pending_toast = Some((ToastKind::Error, msg));
             cx.notify();
             return;
         }
@@ -2117,7 +3149,7 @@ impl StudioApp {
             let slug = course.bundle.slug.clone();
             self.mark_dirty(slug);
             self.pending_toast = Some((
-                true,
+                ToastKind::Success,
                 format!("Bumped version to v{v}. Click Save to persist update.").into(),
             ));
             cx.notify();
@@ -2125,6 +3157,7 @@ impl StudioApp {
     }
 
     fn export_selected_json(&mut self, cx: &mut Context<Self>) {
+        self.flush_active_source_buffer(cx);
         let Some(sel) = self.selection else {
             return;
         };
@@ -2134,12 +3167,15 @@ impl StudioApp {
         let dest = courses_dir_for(&self.workspace_root);
         match export_course_json(course, &dest) {
             Ok(path) => {
-                self.pending_toast = Some((true, format!("Exported {}", path.display()).into()));
+                self.pending_toast = Some((
+                    ToastKind::Success,
+                    format!("Exported {}", path.display()).into(),
+                ));
             }
             Err(err) => {
                 let msg: SharedString = err.into();
                 self.status_banner = Some((false, msg.clone()));
-                self.pending_toast = Some((false, msg));
+                self.pending_toast = Some((ToastKind::Error, msg));
             }
         }
         cx.notify();
@@ -2167,6 +3203,7 @@ impl StudioApp {
         lesson_idx: usize,
         cx: &mut Context<Self>,
     ) {
+        self.flush_active_source_buffer(cx);
         self.cancel_test_compile(false, cx);
 
         let Some(course) = self.courses.get(c_idx) else {
@@ -2185,8 +3222,13 @@ impl StudioApp {
         let runner_kind = course.bundle.runner_kind;
         let runner_config = course.bundle.runner_config.clone();
         let lesson_title = lesson.title.clone();
-        let clean_source = strip_source_annotations(&lesson.source);
-        let is_bin = lesson.active_file.ends_with("main.rs") || clean_source.contains("fn main(");
+        let clean_files: BTreeMap<String, String> = lesson
+            .resolved_files()
+            .into_iter()
+            .map(|(path, src)| (path, strip_source_annotations(&src)))
+            .collect();
+        let is_bin = clean_files.contains_key("src/main.rs")
+            || clean_files.values().any(|s| s.contains("fn main("));
 
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel_flag);
@@ -2194,17 +3236,18 @@ impl StudioApp {
         self.compile_generation = self.compile_generation.wrapping_add(1);
         let compile_gen = self.compile_generation;
         self.compile_running = true;
+        self.compile_error_map.clear();
         self.compile_output = Some((true, "Running cargo check/run...".into()));
         cx.notify();
 
         let task = cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
-                    run_course_check(
+                    run_course_check_files(
                         &slug,
                         runner_kind,
                         &runner_config,
-                        &clean_source,
+                        &clean_files,
                         is_bin,
                         &lesson_title,
                         cancel_bg,
@@ -2227,8 +3270,10 @@ impl StudioApp {
                 if still_selected {
                     if res.cancelled {
                         view.compile_output = Some((false, "Compilation cancelled.".into()));
+                        view.compile_error_map.clear();
                     } else {
                         view.compile_output = Some((res.ok, res.output.into()));
+                        view.compile_error_map = res.error_map;
                     }
                 }
                 cx.notify();
@@ -2286,9 +3331,36 @@ impl StudioApp {
         let mods = &event.keystroke.modifiers;
         if (mods.control || mods.platform) && !mods.alt {
             match event.keystroke.key.as_str() {
-                "s" => self.save_selected_course(cx),
+                "s" => {
+                    self.flush_active_source_buffer(cx);
+                    self.save_selected_course(cx);
+                }
                 "/" => self.toggle_static_on_source_cursor(window, cx),
                 "k" => self.toggle_skip_on_source_selection(window, cx),
+                "1" => self.set_lesson_tab(LessonTab::Edit, window, cx),
+                "2" => self.set_lesson_tab(LessonTab::Diff, window, cx),
+                "3" => self.set_lesson_tab(LessonTab::Preview, window, cx),
+                "b" => {
+                    if self.selected_lesson_indices().is_none() {
+                        return;
+                    }
+                    self.left_files_open = !self.left_files_open;
+                    if self.left_files_open
+                        && f32::from(window.viewport_size().width) < SINGLE_SIDEBAR_WIDTH
+                    {
+                        self.right_tree_open = false;
+                    }
+                    cx.notify();
+                }
+                "e" if mods.shift => {
+                    self.right_tree_open = !self.right_tree_open;
+                    if self.right_tree_open
+                        && f32::from(window.viewport_size().width) < SINGLE_SIDEBAR_WIDTH
+                    {
+                        self.left_files_open = false;
+                    }
+                    cx.notify();
+                }
                 _ => {}
             }
         }
@@ -2309,7 +3381,7 @@ impl StudioApp {
                 .justify_center()
                 .text_sm()
                 .text_color(rgb(palette::TEXT_DIM))
-                .child("Select a course, chapter, or lesson on the left — or click + Course.")
+                .child("Select a course, chapter, or lesson on the right — or click + Course.")
                 .into_any_element();
         };
 
@@ -2395,10 +3467,7 @@ impl StudioApp {
                                     .items_center()
                                     .gap_2()
                                     .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(Input::new(&self.c_accent)),
+                                        div().flex_1().min_w_0().child(Input::new(&self.c_accent)),
                                     )
                                     .child(
                                         div()
@@ -2522,16 +3591,13 @@ impl StudioApp {
                                     .text_color(rgb(palette::TEXT_MUTED))
                                     .child("Sandbox Cargo.toml"),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child(if runner == RunnerKind::None {
-                                        "Not used when Runner Kind is Typing Only"
-                                    } else {
-                                        "Cargo manifest used to compile and run lessons in this course"
-                                    }),
-                            ),
+                            .child(div().text_xs().text_color(rgb(palette::TEXT_DIM)).child(
+                                if runner == RunnerKind::None {
+                                    "Not used when Runner Kind is Typing Only"
+                                } else {
+                                    "Cargo manifest used to compile and run lessons in this course"
+                                },
+                            )),
                     )
                     .child(
                         div()
@@ -2810,49 +3876,282 @@ impl StudioApp {
                         .child(labeled_input("Chapter Title", &self.ch_title).flex_1()),
                 )
                 .into_any_element(),
-            Selection::Lesson { .. } => div()
-                .id("st-lesson-pane")
-                .size_full()
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .pr_2()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_3()
-                        .flex_shrink_0()
-                        .child(labeled_input("Lesson Slug", &self.l_slug).flex_1())
-                        .child(
-                            labeled_input("Number", &self.l_number)
-                                .w(px(110.0))
-                                .flex_shrink_0(),
+            Selection::Lesson {
+                course_idx,
+                chapter_idx,
+                lesson_idx,
+            } => {
+                let Some(course) = self.courses.get(course_idx) else {
+                    return div().into_any_element();
+                };
+                let Some(lesson) = course
+                    .bundle
+                    .chapters
+                    .get(chapter_idx)
+                    .and_then(|c| c.lessons.get(lesson_idx))
+                else {
+                    return div().into_any_element();
+                };
+                let pred_label =
+                    lesson_predecessor_label(&course.bundle.chapters, chapter_idx, lesson_idx);
+                let is_blank = lesson.blank_slate;
+                let editing_file = self
+                    .active_edit_file
+                    .clone()
+                    .unwrap_or_else(|| lesson.active_file.clone());
+                let is_editing_target = editing_file == lesson.active_file;
+                let summary_title = format!(
+                    "L{} · {}{}",
+                    lesson.number,
+                    lesson.title,
+                    if lesson.subtitle.trim().is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", lesson.subtitle)
+                    }
+                );
+                let slug_badge = lesson.id.clone();
+
+                let mode_switcher = ButtonGroup::new("st-lesson-mode-group").small().children(
+                    [
+                        (LessonTab::Edit, "Edit (⌃1)", "Edit lesson source files"),
+                        (
+                            LessonTab::Diff,
+                            "Diff (⌃2)",
+                            "Inspect unified diff against predecessor lesson",
+                        ),
+                        (
+                            LessonTab::Preview,
+                            "Learner Preview (⌃3)",
+                            "Interactive ghost-typing Learner POV",
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(tab, label, tip)| {
+                        let active = self.lesson_tab == tab;
+                        let id: SharedString = format!("st-tab-{label}").into();
+                        let btn = Button::new(id).small().label(label).tooltip(tip).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                this.set_lesson_tab(tab, window, cx);
+                            }),
+                        );
+                        if active {
+                            btn.primary()
+                        } else {
+                            btn.secondary()
+                        }
+                    }),
+                );
+
+                let compile_controls = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .when(self.compile_running, |row| {
+                        row.child(
+                            Button::new("studio-cancel-compile-btn")
+                                .danger()
+                                .small()
+                                .icon(IconName::Close)
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.cancel_test_compile(true, cx);
+                                })),
                         )
-                        .child(labeled_input("Active File", &self.l_active_file).flex_1()),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_3()
-                        .flex_shrink_0()
-                        .child(labeled_input("Title", &self.l_title).flex_1())
-                        .child(labeled_input("Subtitle", &self.l_subtitle).flex_1()),
-                )
-                .child(labeled_input(
-                    "Project Files (comma-separated)",
-                    &self.l_project_files,
-                ))
-                .child(labeled_textarea("Lore / Context", &self.l_lore))
-                .child(
-                    div()
+                    })
+                    .child(
+                        Button::new("studio-test-compile-btn")
+                            .success()
+                            .small()
+                            .icon(IconName::Play)
+                            .loading(self.compile_running)
+                            .label(if self.compile_running {
+                                "Compiling..."
+                            } else {
+                                "Test Compile"
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_test_compile(course_idx, chapter_idx, lesson_idx, cx);
+                            })),
+                    );
+
+                let lineage_bar = div()
+                    .flex_shrink_0()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded_lg()
+                    .bg(if is_blank {
+                        rgba(0xfbbf2414)
+                    } else {
+                        rgb(0x111622)
+                    })
+                    .border_1()
+                    .border_color(rgb(if is_blank {
+                        palette::ACCENT_AMBER
+                    } else {
+                        palette::BORDER_SUBTLE
+                    }))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(if is_blank {
+                                Tag::warning().outline().small().child("BLANK SLATE")
+                            } else {
+                                Tag::info().outline().small().child("INHERITS")
+                            })
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(if is_blank {
+                                        palette::ACCENT_AMBER
+                                    } else {
+                                        palette::TEXT_MUTED
+                                    }))
+                                    .child(if is_blank {
+                                        "Blank Slate · Independent codebase".to_string()
+                                    } else if let Some(pred) = pred_label {
+                                        format!("Inherits from {pred}")
+                                    } else {
+                                        "First lesson in course · Initial codebase".to_string()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        Button::new("st-blank-slate-btn")
+                            .xsmall()
+                            .label(if is_blank {
+                                "Re-attach Inheritance"
+                            } else {
+                                "Blank Slate"
+                            })
+                            .when(is_blank, |b| b.warning())
+                            .when(!is_blank, |b| b.secondary())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.toggle_blank_slate(
+                                    course_idx,
+                                    chapter_idx,
+                                    lesson_idx,
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    );
+
+                let metadata_bar = div()
+                    .flex_shrink_0()
+                    .rounded_lg()
+                    .bg(rgb(0x111622))
+                    .border_1()
+                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("st-meta-summary-bar")
+                            .px_2p5()
+                            .py_1p5()
+                            .cursor_pointer()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.metadata_expanded = !this.metadata_expanded;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .gap_2()
+                                    .child(
+                                        Icon::new(if self.metadata_expanded {
+                                            IconName::ChevronDown
+                                        } else {
+                                            IconName::ChevronRight
+                                        })
+                                        .xsmall()
+                                        .text_color(rgb(palette::TEXT_DIM)),
+                                    )
+                                    .child(Tag::secondary().small().child(slug_badge))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette::TEXT_TYPED))
+                                            .child(summary_title),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_DIM))
+                                    .flex_shrink_0()
+                                    .child(if self.metadata_expanded {
+                                        "Hide Metadata"
+                                    } else {
+                                        "Edit Metadata & Lore"
+                                    }),
+                            ),
+                    )
+                    .when(self.metadata_expanded, |col| {
+                        col.child(
+                            div()
+                                .px_2p5()
+                                .pb_2p5()
+                                .pt_1p5()
+                                .border_t_1()
+                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap_2()
+                                        .child(labeled_input("Lesson Slug", &self.l_slug).flex_1())
+                                        .child(
+                                            labeled_input("Number", &self.l_number)
+                                                .w(px(100.0))
+                                                .flex_shrink_0(),
+                                        )
+                                        .child(labeled_input("Title", &self.l_title).flex_1())
+                                        .child(
+                                            labeled_input("Subtitle", &self.l_subtitle).flex_1(),
+                                        ),
+                                )
+                                .child(labeled_textarea("Lore / Context", &self.l_lore)),
+                        )
+                    });
+
+                let tab_body: gpui::AnyElement = match self.lesson_tab {
+                    LessonTab::Edit => div()
+                        .flex_1()
+                        .min_h_0()
                         .flex()
                         .flex_col()
-                        .gap_1p5()
-                        .flex_shrink_0()
+                        .gap_2()
                         .child(
                             div()
                                 .flex()
@@ -2861,14 +4160,24 @@ impl StudioApp {
                                 .items_center()
                                 .justify_between()
                                 .gap_2()
+                                .flex_shrink_0()
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::TEXT_MUTED))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
                                         .child(
-                                            "Source Code (/// @static lines · /*@skip*/.../*@endskip*/ skips)",
-                                        ),
+                                            div()
+                                                .font_family("JetBrainsMono Nerd Font")
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(palette::TEXT_TYPED))
+                                                .child(editing_file),
+                                        )
+                                        .when(is_editing_target, |row| {
+                                            row.child(Tag::info().outline().small().child("TARGET"))
+                                        }),
                                 )
                                 .child(
                                     div()
@@ -2882,7 +4191,9 @@ impl StudioApp {
                                                 .xsmall()
                                                 .label("Toggle /*@skip*/ (⌃K)")
                                                 .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.toggle_skip_on_source_selection(window, cx);
+                                                    this.toggle_skip_on_source_selection(
+                                                        window, cx,
+                                                    );
                                                 })),
                                         )
                                         .child(
@@ -2898,12 +4209,121 @@ impl StudioApp {
                         )
                         .child(
                             div()
+                                .flex_1()
+                                .min_h_0()
                                 .w_full()
-                                .h(px(360.0))
                                 .child(Editor::new(&self.l_source).h_full()),
-                        ),
-                )
-                .into_any_element(),
+                        )
+                        .when_some(self.compile_output.clone(), |pane, (ok, out)| {
+                            let copy_text = out.clone();
+                            pane.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .flex_shrink_0()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(if ok {
+                                                Tag::success().outline().small().child("COMPILE OK")
+                                            } else {
+                                                Tag::danger()
+                                                    .outline()
+                                                    .small()
+                                                    .child("COMPILE ERROR")
+                                            })
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .child(
+                                                        Clipboard::new("st-copy-compile-out")
+                                                            .value(copy_text)
+                                                            .tooltip("Copy compiler output"),
+                                                    )
+                                                    .child(
+                                                        Button::new("st-close-compile-out")
+                                                            .ghost()
+                                                            .xsmall()
+                                                            .icon(IconName::Close)
+                                                            .on_click(cx.listener(
+                                                                |this, _, _, cx| {
+                                                                    this.compile_output = None;
+                                                                    cx.notify();
+                                                                },
+                                                            )),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("studio-compile-out")
+                                            .max_h(px(140.0))
+                                            .p_2()
+                                            .rounded_lg()
+                                            .bg(rgb(0x090b0f))
+                                            .border_1()
+                                            .border_color(rgb(if ok {
+                                                palette::ACCENT_EMERALD
+                                            } else {
+                                                palette::TEXT_ERROR
+                                            }))
+                                            .font_family("JetBrainsMono Nerd Font")
+                                            .text_xs()
+                                            .text_color(rgb(if ok {
+                                                palette::ACCENT_EMERALD
+                                            } else {
+                                                palette::TEXT_ERROR
+                                            }))
+                                            .overflow_scrollbar()
+                                            .child(out),
+                                    ),
+                            )
+                        })
+                        .into_any_element(),
+                    LessonTab::Diff => self
+                        .render_diff_tab(course_idx, chapter_idx, lesson_idx, cx)
+                        .into_any_element(),
+                    LessonTab::Preview => self
+                        .render_learner_preview_tab(course_idx, chapter_idx, lesson_idx, cx)
+                        .into_any_element(),
+                };
+
+                div()
+                    .id("st-lesson-pane")
+                    .size_full()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .pb_2()
+                            .border_b_1()
+                            .border_color(rgb(palette::BORDER_SUBTLE))
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(mode_switcher)
+                            .child(compile_controls),
+                    )
+                    .child(lineage_bar)
+                    .when(self.lesson_tab != LessonTab::Preview, |col| {
+                        col.child(metadata_bar)
+                    })
+                    .child(tab_body)
+                    .into_any_element()
+            }
         };
 
         div()
@@ -2932,6 +4352,36 @@ impl Render for StudioApp {
             self.load_selection_into_inputs(window, cx);
         }
 
+        if let Some(target_line) = self.pending_editor_jump_line.take() {
+            self.l_source.update(cx, |editor, cx| {
+                let mut pos = editor.cursor_position();
+                pos.line = target_line as u32;
+                pos.character = 0;
+                editor.set_cursor_position(pos, window, cx);
+                editor.focus(window, cx);
+            });
+        }
+
+        if self.lesson_tab == LessonTab::Preview {
+            self.ensure_preview_sessions();
+            if self.pending_preview_scroll_sync {
+                self.pending_preview_scroll_sync = false;
+                let entity = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    let _ = entity.update(cx, |this, cx| {
+                        if this.sync_preview_scrolloff() {
+                            cx.notify();
+                        }
+                    });
+                });
+            }
+        }
+
+        if self.pending_focus_preview {
+            self.pending_focus_preview = false;
+            window.focus(&self.preview_focus_handle, cx);
+        }
+
         if self.pending_clear_auth_password {
             self.pending_clear_auth_password = false;
             self.auth_password
@@ -2943,11 +4393,11 @@ impl Render for StudioApp {
             window.close_dialog(cx);
         }
 
-        if let Some((ok, msg)) = self.pending_toast.take() {
-            let note = if ok {
-                Notification::success(msg)
-            } else {
-                Notification::error(msg)
+        if let Some((kind, msg)) = self.pending_toast.take() {
+            let note = match kind {
+                ToastKind::Success => Notification::success(msg),
+                ToastKind::Warning => Notification::warning(msg),
+                ToastKind::Error => Notification::error(msg),
             };
             window.push_notification(note, cx);
         }
@@ -2956,8 +4406,20 @@ impl Render for StudioApp {
             self.show_pr_dialog(course, in_git, has_gh, window, cx);
         }
 
+        // Responsive auto-collapse mirroring codestep (<1120px Right, <920px Left).
+        if metrics.vp_w < LORE_AUTOCOLLAPSE_WIDTH && self.last_vp_width >= LORE_AUTOCOLLAPSE_WIDTH {
+            self.right_tree_open = false;
+        }
+        if metrics.vp_w < PROJECT_AUTOCOLLAPSE_WIDTH
+            && self.last_vp_width >= PROJECT_AUTOCOLLAPSE_WIDTH
+        {
+            self.left_files_open = false;
+        }
+        self.last_vp_width = metrics.vp_w;
+
+        let narrow_exclusive = metrics.vp_w < SINGLE_SIDEBAR_WIDTH;
+        let files_w = (metrics.vp_w * 0.18).clamp(200.0, 300.0);
         let tree_w = (metrics.vp_w * 0.21).clamp(220.0, 320.0);
-        let preview_w = (metrics.vp_w * 0.32).clamp(300.0, 500.0);
         let has_dirty = !self.dirty_courses.is_empty();
         let mode = self.mode();
         let admin_badge_label = self
@@ -2977,13 +4439,19 @@ impl Render for StudioApp {
             _ => None,
         };
 
+        let show_left_files = selected_lesson.is_some() && self.left_files_open;
+        let show_right_tree = self.right_tree_open;
+
         let split = h_resizable("studio-split")
             .child(
                 resizable_panel()
+                    .visible(show_left_files)
                     .fixed()
-                    .size(px(tree_w))
-                    .size_range(px(200.0)..px(420.0))
-                    .child(self.render_tree(cx)),
+                    .size(px(files_w))
+                    .size_range(px(180.0)..px(380.0))
+                    .when_some(selected_lesson, |p, (c, ch, l)| {
+                        p.child(self.render_lesson_file_tree(c, ch, l, cx))
+                    }),
             )
             .child(
                 resizable_panel()
@@ -2992,13 +4460,138 @@ impl Render for StudioApp {
             )
             .child(
                 resizable_panel()
-                    .visible(selected_lesson.is_some())
+                    .visible(show_right_tree)
                     .fixed()
-                    .size(px(preview_w))
-                    .size_range(px(260.0)..px(600.0))
-                    .when_some(selected_lesson, |p, (c, ch, l)| {
-                        p.child(self.render_lesson_preview_pane(c, ch, l, cx))
-                    }),
+                    .size(px(tree_w))
+                    .size_range(px(200.0)..px(420.0))
+                    .child(self.render_tree(cx)),
+            );
+
+        let workspace_row = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .gap(px(metrics.panel_gap * 0.6))
+            .when(selected_lesson.is_some(), |row| {
+                row.child(
+                    div()
+                        .id("studio-left-dock-rail")
+                        .h_full()
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .pt_1()
+                        .child(
+                            div()
+                                .id("studio-files-dock-tab")
+                                .w(px(metrics.dock_tab_w))
+                                .py_3()
+                                .rounded_lg()
+                                .bg(rgb(if self.left_files_open {
+                                    palette::BG_CARD
+                                } else {
+                                    palette::BG_BUTTON
+                                }))
+                                .border_1()
+                                .border_color(rgb(if self.left_files_open {
+                                    palette::ACCENT_CYAN
+                                } else {
+                                    palette::BORDER_SUBTLE
+                                }))
+                                .cursor_pointer()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_1p5()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.left_files_open = !this.left_files_open;
+                                    if this.left_files_open && narrow_exclusive {
+                                        this.right_tree_open = false;
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(
+                                    Icon::new(if self.left_files_open {
+                                        IconName::FolderOpen
+                                    } else {
+                                        IconName::Folder
+                                    })
+                                    .small()
+                                    .text_color(rgb(
+                                        if self.left_files_open {
+                                            palette::ACCENT_CYAN
+                                        } else {
+                                            palette::TEXT_MUTED
+                                        },
+                                    )),
+                                )
+                                .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
+                                    if self.left_files_open {
+                                        palette::ACCENT_CYAN
+                                    } else {
+                                        palette::BORDER_BUTTON
+                                    },
+                                ))),
+                        ),
+                )
+            })
+            .child(div().flex_1().min_w_0().h_full().child(split))
+            .child(
+                div()
+                    .id("studio-right-dock-rail")
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pt_1()
+                    .child(
+                        div()
+                            .id("studio-curriculum-dock-tab")
+                            .w(px(metrics.dock_tab_w))
+                            .py_3()
+                            .rounded_lg()
+                            .bg(rgb(if self.right_tree_open {
+                                palette::BG_CARD
+                            } else {
+                                palette::BG_BUTTON
+                            }))
+                            .border_1()
+                            .border_color(rgb(if self.right_tree_open {
+                                palette::ACCENT_PURPLE
+                            } else {
+                                palette::BORDER_SUBTLE
+                            }))
+                            .cursor_pointer()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_1p5()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.right_tree_open = !this.right_tree_open;
+                                if this.right_tree_open && narrow_exclusive {
+                                    this.left_files_open = false;
+                                }
+                                cx.notify();
+                            }))
+                            .child(Icon::new(IconName::BookOpen).small().text_color(rgb(
+                                if self.right_tree_open {
+                                    palette::ACCENT_PURPLE
+                                } else {
+                                    palette::TEXT_MUTED
+                                },
+                            )))
+                            .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
+                                if self.right_tree_open {
+                                    palette::ACCENT_PURPLE
+                                } else {
+                                    palette::BORDER_BUTTON
+                                },
+                            ))),
+                    ),
             );
 
         div()
@@ -3183,7 +4776,7 @@ impl Render for StudioApp {
                     cx.notify();
                 })))
             })
-            .child(div().flex_1().min_h_0().min_w_0().child(split))
+            .child(workspace_row)
     }
 }
 
@@ -3278,11 +4871,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        Selection, course_settings_horizontal_split, is_valid_hex_color, move_lesson_in_course,
-        next_unique_lesson_id, reorder_chapter_in_course, reorder_lesson_in_chapter,
-        toggle_skip_in_source,
+        Selection, apply_blank_slate_transition, course_settings_horizontal_split,
+        create_inherited_lesson, flush_source_if_present, inheritance_parent_snapshot,
+        initial_sidebar_visibility, is_valid_hex_color, lesson_predecessor_label,
+        move_lesson_in_course, next_unique_lesson_id, reorder_chapter_in_course,
+        reorder_lesson_in_chapter, toggle_skip_in_source,
     };
     use codestep::curriculum::{ChapterData, LessonData};
+    use std::collections::BTreeMap;
 
     fn sample_lesson(id: &str, num: &str, title: &str) -> LessonData {
         LessonData {
@@ -3294,6 +4890,8 @@ mod tests {
             project_files: vec!["src/main.rs".to_string()],
             lore: String::new(),
             source: "fn main() {}".to_string(),
+            files: BTreeMap::from([("src/main.rs".to_string(), "fn main() {}".to_string())]),
+            blank_slate: false,
         }
     }
 
@@ -3617,5 +5215,116 @@ mod tests {
         let (num, id) = next_unique_lesson_id(&chapters, 1);
         assert_eq!(num, 2);
         assert_eq!(id, "c2l02");
+    }
+
+    #[test]
+    fn add_lesson_clones_predecessor_files_across_chapters() {
+        let mut ch0 = sample_chapter("01", "Foundations");
+        let mut prev = sample_lesson("c1l01", "01", "Boot");
+        prev.files.insert(
+            "src/theme.rs".to_string(),
+            "pub const BG: u32 = 1;".to_string(),
+        );
+        prev.active_file = "src/theme.rs".to_string();
+        ch0.lessons.push(prev);
+
+        let ch1 = sample_chapter("02", "Widgets");
+        let chapters = vec![ch0, ch1];
+
+        let new_lesson = create_inherited_lesson(&chapters, 1);
+        assert_eq!(new_lesson.files.len(), 2);
+        assert_eq!(
+            new_lesson.files.get("src/theme.rs").map(String::as_str),
+            Some("pub const BG: u32 = 1;")
+        );
+        assert_eq!(new_lesson.active_file, "src/theme.rs");
+        assert_eq!(new_lesson.source, "pub const BG: u32 = 1;");
+        assert_eq!(
+            new_lesson.project_files,
+            vec!["src/main.rs", "src/theme.rs"]
+        );
+        assert!(!new_lesson.blank_slate);
+    }
+
+    #[test]
+    fn blank_slate_keep_vs_reset_and_reattach_transitions() {
+        let mut lesson = sample_lesson("c1l02", "02", "Theme");
+        lesson.files.insert(
+            "src/theme.rs".to_string(),
+            "pub const BG: u32 = 2;".to_string(),
+        );
+        lesson.active_file = "src/theme.rs".to_string();
+
+        // Keep snapshot as blank slate
+        apply_blank_slate_transition(&mut lesson, true, false);
+        assert!(lesson.blank_slate);
+        assert_eq!(lesson.files.len(), 2);
+        assert_eq!(lesson.active_file, "src/theme.rs");
+
+        // Re-attach inheritance (non-destructive)
+        apply_blank_slate_transition(&mut lesson, false, false);
+        assert!(!lesson.blank_slate);
+        assert_eq!(lesson.files.len(), 2);
+
+        // Reset to empty starter
+        apply_blank_slate_transition(&mut lesson, true, true);
+        assert!(lesson.blank_slate);
+        assert_eq!(lesson.files.len(), 1);
+        assert_eq!(lesson.active_file, "src/main.rs");
+        assert!(lesson.source.contains("fn main()"));
+    }
+
+    #[test]
+    fn drag_reorder_detects_inherited_parent_change() {
+        let mut ch0 = sample_chapter("01", "Intro");
+        ch0.lessons = vec![
+            sample_lesson("c1l01", "01", "A"),
+            sample_lesson("c1l02", "02", "B"),
+        ];
+        let mut chapters = vec![ch0];
+        assert_eq!(
+            lesson_predecessor_label(&chapters, 0, 1).as_deref(),
+            Some("C01 · L01")
+        );
+
+        let before = inheritance_parent_snapshot(&chapters);
+        let (changed, _) = reorder_lesson_in_chapter(&mut chapters[0].lessons, 0, 0, 1, 0, None);
+        assert!(changed);
+        let after = inheritance_parent_snapshot(&chapters);
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn flush_source_if_present_never_resurrects_deleted_file() {
+        let mut lesson = sample_lesson("c1l01", "01", "Boot");
+        assert!(!flush_source_if_present(
+            &mut lesson,
+            "src/deleted.rs",
+            "stale buffer from another file"
+        ));
+        assert!(!lesson.files.contains_key("src/deleted.rs"));
+        assert_eq!(lesson.files.len(), 1);
+
+        // Existing file updates cleanly and syncs legacy source
+        assert!(flush_source_if_present(
+            &mut lesson,
+            "src/main.rs",
+            "fn main() { println!(\"updated\"); }"
+        ));
+        assert_eq!(lesson.source, "fn main() { println!(\"updated\"); }");
+
+        // No-op when unchanged
+        assert!(!flush_source_if_present(
+            &mut lesson,
+            "src/main.rs",
+            "fn main() { println!(\"updated\"); }"
+        ));
+    }
+
+    #[test]
+    fn initial_sidebar_visibility_respects_narrow_viewports() {
+        assert_eq!(initial_sidebar_visibility(800.0), (false, false));
+        assert_eq!(initial_sidebar_visibility(960.0), (true, false));
+        assert_eq!(initial_sidebar_visibility(1280.0), (true, true));
     }
 }

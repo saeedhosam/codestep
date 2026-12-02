@@ -1,8 +1,10 @@
 use crate::curriculum::{DEFAULT_GPUI_CARGO_TOML, RunnerConfig, RunnerKind};
 use crate::storage::sandbox_root_dir;
+use course_validate::{sync_sandbox_files, validate_lesson_file_set};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io::{ErrorKind, Read};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +16,7 @@ const CARGO_RUN_TIMEOUT: Duration = Duration::from_secs(20);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SandboxError {
     InvalidSlug,
+    InvalidPath(String),
     CargoNotFound,
     Io(String),
     SpawnFailed(String),
@@ -28,7 +31,10 @@ impl fmt::Display for SandboxError {
                 f,
                 "Rust's `cargo` was not found on your PATH.\nInstall Rust from https://rustup.rs and restart CodeStep."
             ),
-            Self::Io(msg) | Self::SpawnFailed(msg) | Self::PollFailed(msg) => write!(f, "{msg}"),
+            Self::InvalidPath(msg)
+            | Self::Io(msg)
+            | Self::SpawnFailed(msg)
+            | Self::PollFailed(msg) => write!(f, "{msg}"),
         }
     }
 }
@@ -40,6 +46,7 @@ pub struct SandboxCheckResult {
     pub cancelled: bool,
     pub output: String,
     pub error_lines: Vec<usize>,
+    pub error_map: BTreeMap<String, Vec<usize>>,
 }
 
 fn sandbox_dir(course_slug: &str) -> Result<PathBuf, SandboxError> {
@@ -75,87 +82,83 @@ edition = "2024"
     )
 }
 
-/// Validates that `rel_path` is a clean relative path strictly inside the sandbox root
-/// and does not target any reserved Cargo/entry-point files.
-fn sanitize_extra_file_path(rel_path: &str) -> Option<PathBuf> {
-    let p = Path::new(rel_path);
-    let mut normalized = PathBuf::new();
-    let mut parts = Vec::new();
-    for comp in p.components() {
-        match comp {
-            Component::Normal(seg) => {
-                normalized.push(seg);
-                parts.push(seg.to_string_lossy().to_string());
-            }
-            // Reject absolute paths, root/prefix, `..`, and `.` traversal tricks.
-            _ => return None,
-        }
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    let lower = parts.join("/").to_ascii_lowercase();
-    if matches!(
-        lower.as_str(),
-        "cargo.toml" | "cargo.lock" | "build.rs" | "src/main.rs" | "src/lib.rs" | ".cargo"
-    ) || lower.starts_with(".cargo/")
-    {
-        return None;
-    }
-    Some(normalized)
-}
-
-/// Ensures the sandbox project directory, `Cargo.toml`, and `extra_files` are up to date.
+/// Ensures the sandbox project directory, `Cargo.toml`, `extra_files`, and `lesson_files` are up
+/// to date, pruning all stale non-reserved files/directories under `dir` (preserving ONLY
+/// `target/`, `Cargo.toml`, and `Cargo.lock`).
+///
 /// Returns `Ok(toml_changed)` so callers know whether an existing `Cargo.lock` may be stale.
 fn ensure_sandbox_project(
     dir: &Path,
     cargo_toml: &str,
-    extra_files: &std::collections::HashMap<String, String>,
+    extra_files: &HashMap<String, String>,
+    lesson_files: &BTreeMap<String, String>,
 ) -> Result<bool, SandboxError> {
-    let src_dir = dir.join("src");
-    std::fs::create_dir_all(&src_dir)
-        .map_err(|e| SandboxError::Io(format!("failed to create sandbox dir: {e}")))?;
-
-    let toml_path = dir.join("Cargo.toml");
-    let toml_changed = std::fs::read_to_string(&toml_path)
-        .map(|existing| existing != cargo_toml)
-        .unwrap_or(true);
-    if toml_changed {
-        std::fs::write(&toml_path, cargo_toml)
-            .map_err(|e| SandboxError::Io(format!("failed to write sandbox Cargo.toml: {e}")))?;
-        let lock_path = dir.join("Cargo.lock");
-        if lock_path.exists() {
-            let _ = std::fs::remove_file(&lock_path);
+    validate_lesson_file_set(lesson_files).map_err(SandboxError::InvalidPath)?;
+    sync_sandbox_files(dir, cargo_toml, extra_files, lesson_files).map_err(|msg| {
+        if msg.starts_with("failed to ") {
+            SandboxError::Io(msg)
+        } else {
+            SandboxError::InvalidPath(msg)
         }
-    }
+    })
+}
 
-    for (rel_path, content) in extra_files {
-        let Some(safe_rel) = sanitize_extra_file_path(rel_path) else {
+fn normalize_rustc_location_file(raw_file: &str) -> Option<String> {
+    let normalized = raw_file.trim().replace('\\', "/");
+    let stripped = normalized.strip_prefix("./").unwrap_or(&normalized);
+    if stripped.is_empty() {
+        return None;
+    }
+    // Skip diagnostics pointing into external registry/stdlib sources.
+    if stripped.contains("/.cargo/") || stripped.contains("/rustc/") {
+        return None;
+    }
+    let is_abs = stripped.starts_with('/')
+        || (stripped.len() >= 3
+            && stripped.as_bytes()[0].is_ascii_alphabetic()
+            && stripped.as_bytes()[1] == b':'
+            && stripped.as_bytes()[2] == b'/');
+    if is_abs {
+        if let Some(idx) = stripped.rfind("/src/") {
+            return Some(stripped[idx + 1..].to_string());
+        }
+        if let Some(idx) = stripped.rfind("/tests/") {
+            return Some(stripped[idx + 1..].to_string());
+        }
+        return None;
+    }
+    Some(stripped.to_string())
+}
+
+/// Parses 1-based line numbers from real `rustc` diagnostic locations (`--> src/theme.rs:16:5`)
+/// across all project files, returning a map of `rel_path -> deduplicated 1-based line numbers`.
+pub fn parse_rustc_error_map(stderr: &str) -> BTreeMap<String, Vec<usize>> {
+    let mut map: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for line in stderr.lines() {
+        let trimmed = line.trim_start();
+        let Some(loc) = trimmed.strip_prefix("--> ") else {
             continue;
         };
-        let dst = dir.join(&safe_rel);
-        if let Some(parent) = dst.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                SandboxError::Io(format!(
-                    "failed to create sandbox dir for {}: {e}",
-                    safe_rel.display()
-                ))
-            })?;
-        }
-        let needs_write = std::fs::read_to_string(&dst)
-            .map(|existing| existing != *content)
-            .unwrap_or(true);
-        if needs_write {
-            std::fs::write(&dst, content).map_err(|e| {
-                SandboxError::Io(format!(
-                    "failed to write sandbox file {}: {e}",
-                    safe_rel.display()
-                ))
-            })?;
+        let mut parts = loc.rsplitn(3, ':');
+        let _col = parts.next();
+        let Some(ln_str) = parts.next() else {
+            continue;
+        };
+        let Some(file_part) = parts.next() else {
+            continue;
+        };
+        let Ok(ln) = ln_str.trim().parse::<usize>() else {
+            continue;
+        };
+        let Some(rel_file) = normalize_rustc_location_file(file_part) else {
+            continue;
+        };
+        let entry = map.entry(rel_file).or_default();
+        if !entry.contains(&ln) {
+            entry.push(ln);
         }
     }
-
-    Ok(toml_changed)
+    map
 }
 
 /// Parses 1-based line numbers from real `rustc` diagnostic locations (`--> src/main.rs:16:5`)
@@ -299,12 +302,13 @@ fn run_command_with_timeout(
     Ok((termination, stdout, stderr))
 }
 
-/// Runs the course's configured compiler/runner in an isolated user-data sandbox directory.
-pub fn run_course_check(
+/// Runs the course's configured compiler/runner on a multi-file lesson workspace in an isolated
+/// user-data sandbox directory, pruning all stale non-reserved files/directories before compiling.
+pub fn run_course_check_files(
     course_slug: &str,
     runner_kind: RunnerKind,
     runner_config: &RunnerConfig,
-    source: &str,
+    files: &BTreeMap<String, String>,
     is_bin: bool,
     lesson_title: &str,
     cancel: Arc<AtomicBool>,
@@ -317,6 +321,17 @@ pub fn run_course_check(
                 "✓ Verified lesson \"{lesson_title}\" (no external compiler required).\n"
             ),
             error_lines: Vec::new(),
+            error_map: BTreeMap::new(),
+        };
+    }
+
+    if let Err(err) = validate_lesson_file_set(files) {
+        return SandboxCheckResult {
+            ok: false,
+            cancelled: false,
+            output: format!("error: {err}\n"),
+            error_lines: Vec::new(),
+            error_map: BTreeMap::new(),
         };
     }
 
@@ -328,6 +343,7 @@ pub fn run_course_check(
                 cancelled: false,
                 output: format!("error: {err}\n"),
                 error_lines: Vec::new(),
+                error_map: BTreeMap::new(),
             };
         }
     };
@@ -341,7 +357,31 @@ pub fn run_course_check(
         None => default_rust_cli_cargo_toml(project_name),
     };
 
-    let toml_changed = match ensure_sandbox_project(&dir, &cargo_toml, &runner_config.extra_files) {
+    // For legacy single-file lessons whose active_file is neither src/main.rs nor src/lib.rs
+    // (e.g. src/components.rs), route that file to src/main.rs or src/lib.rs for Cargo.
+    let mut effective_files = files.clone();
+    if effective_files.len() == 1
+        && !effective_files.contains_key("src/main.rs")
+        && !effective_files.contains_key("src/lib.rs")
+    {
+        let only_src = effective_files.values().next().cloned().unwrap_or_default();
+        effective_files.clear();
+        effective_files.insert(
+            if is_bin {
+                "src/main.rs".to_string()
+            } else {
+                "src/lib.rs".to_string()
+            },
+            only_src,
+        );
+    }
+
+    let toml_changed = match ensure_sandbox_project(
+        &dir,
+        &cargo_toml,
+        &runner_config.extra_files,
+        &effective_files,
+    ) {
         Ok(changed) => changed,
         Err(err) => {
             return SandboxCheckResult {
@@ -349,51 +389,31 @@ pub fn run_course_check(
                 cancelled: false,
                 output: format!("error: {err}\n"),
                 error_lines: Vec::new(),
+                error_map: BTreeMap::new(),
             };
         }
     };
 
-    let main_path = dir.join("src/main.rs");
-    let lib_path = dir.join("src/lib.rs");
-    let (target_path, target_rel, other_path, target_flag, subcmd, cmd_label) =
-        match (runner_kind, is_bin) {
-            (RunnerKind::RustCli, true) => (
-                &main_path,
-                "src/main.rs",
-                &lib_path,
-                "--bin",
-                "run",
-                format!("cargo run --bin {bin_name}"),
-            ),
-            (_, true) => (
-                &main_path,
-                "src/main.rs",
-                &lib_path,
-                "--bin",
-                "check",
-                format!("cargo check --bin {bin_name}"),
-            ),
-            (_, false) => (
-                &lib_path,
-                "src/lib.rs",
-                &main_path,
-                "--lib",
-                "check",
-                "cargo check --lib".to_string(),
-            ),
-        };
-
-    if other_path.exists() {
-        let _ = std::fs::remove_file(other_path);
-    }
-    if let Err(err) = std::fs::write(target_path, source) {
-        return SandboxCheckResult {
-            ok: false,
-            cancelled: false,
-            output: format!("error: failed to write learner source: {err}\n"),
-            error_lines: Vec::new(),
-        };
-    }
+    let (target_rel, target_flag, subcmd, cmd_label) = match (runner_kind, is_bin) {
+        (RunnerKind::RustCli, true) => (
+            "src/main.rs",
+            "--bin",
+            "run",
+            format!("cargo run --bin {bin_name}"),
+        ),
+        (_, true) => (
+            "src/main.rs",
+            "--bin",
+            "check",
+            format!("cargo check --bin {bin_name}"),
+        ),
+        (_, false) => (
+            "src/lib.rs",
+            "--lib",
+            "check",
+            "cargo check --lib".to_string(),
+        ),
+    };
 
     let manifest = dir.join("Cargo.toml");
     let target_dir = dir.join("target");
@@ -428,6 +448,7 @@ pub fn run_course_check(
                     cancelled: true,
                     output: format!("{log}note: previous run cancelled.\n"),
                     error_lines: Vec::new(),
+                    error_map: BTreeMap::new(),
                 },
                 RunTermination::TimedOut => {
                     let hint = if has_lock {
@@ -444,6 +465,7 @@ pub fn run_course_check(
                         cancelled: false,
                         output: log,
                         error_lines: parse_rustc_error_lines(&stderr, target_rel),
+                        error_map: parse_rustc_error_map(&stderr),
                     }
                 }
                 RunTermination::Exited { ok, code } => {
@@ -456,16 +478,20 @@ pub fn run_course_check(
                     } else {
                         log.push_str(&format!("cargo exited with code {code}\n"));
                     }
-                    let error_lines = if ok {
-                        Vec::new()
+                    let (error_lines, error_map) = if ok {
+                        (Vec::new(), BTreeMap::new())
                     } else {
-                        parse_rustc_error_lines(&stderr, target_rel)
+                        (
+                            parse_rustc_error_lines(&stderr, target_rel),
+                            parse_rustc_error_map(&stderr),
+                        )
                     };
                     SandboxCheckResult {
                         ok,
                         cancelled: false,
                         output: log,
                         error_lines,
+                        error_map,
                     }
                 }
             }
@@ -475,8 +501,39 @@ pub fn run_course_check(
             cancelled: false,
             output: format!("$ {cmd_label}\nerror: {err}\n"),
             error_lines: Vec::new(),
+            error_map: BTreeMap::new(),
         },
     }
+}
+
+/// Backward-compatible single-file wrapper around [`run_course_check_files`].
+pub fn run_course_check(
+    course_slug: &str,
+    runner_kind: RunnerKind,
+    runner_config: &RunnerConfig,
+    source: &str,
+    is_bin: bool,
+    lesson_title: &str,
+    cancel: Arc<AtomicBool>,
+) -> SandboxCheckResult {
+    let mut files = BTreeMap::new();
+    files.insert(
+        if is_bin {
+            "src/main.rs".to_string()
+        } else {
+            "src/lib.rs".to_string()
+        },
+        source.to_string(),
+    );
+    run_course_check_files(
+        course_slug,
+        runner_kind,
+        runner_config,
+        &files,
+        is_bin,
+        lesson_title,
+        cancel,
+    )
 }
 
 #[cfg(test)]
@@ -499,17 +556,84 @@ error[E0425]: cannot find value `x` in this scope
     }
 
     #[test]
-    fn sanitize_extra_file_path_blocks_traversal_and_reserved() {
-        assert!(sanitize_extra_file_path("../secret.rs").is_none());
-        assert!(sanitize_extra_file_path("/etc/passwd").is_none());
-        assert!(sanitize_extra_file_path("Cargo.toml").is_none());
-        assert!(sanitize_extra_file_path("build.rs").is_none());
-        assert!(sanitize_extra_file_path("src/main.rs").is_none());
-        assert!(sanitize_extra_file_path(".cargo/config.toml").is_none());
-        assert_eq!(
-            sanitize_extra_file_path("src/theme.rs"),
-            Some(PathBuf::from("src/theme.rs"))
+    fn parse_rustc_error_map_captures_multi_file_diagnostics() {
+        let stderr = r#"
+error[E0425]: cannot find value `x` in this scope
+ --> src/main.rs:12:9
+ --> src/theme/colors.rs:4:1
+ --> /tmp/codestep-sandbox/demo/src/main.rs:12:10
+ --> /tmp/codestep-sandbox/demo/src/main.rs:27:5
+ --> C:\Users\dev\sandbox\src\theme\colors.rs:19:3
+ --> /home/dev/.cargo/registry/src/index.crates.io/foo-1.0/src/lib.rs:99:1
+ --> /rustc/abcdef/library/core/src/fmt/mod.rs:42:1
+"#;
+        let map = parse_rustc_error_map(stderr);
+        assert_eq!(map.get("src/main.rs"), Some(&vec![12, 27]));
+        assert_eq!(map.get("src/theme/colors.rs"), Some(&vec![4, 19]));
+        assert_eq!(map.len(), 2, "external cargo/rustc frames must be excluded");
+    }
+
+    #[test]
+    fn ensure_sandbox_project_prunes_stale_files_and_rejects_invalid_paths() {
+        let dir = std::env::temp_dir().join(format!(
+            "codestep-sandbox-prune-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("target/debug")).unwrap();
+        std::fs::write(dir.join("target/debug/stamp"), "ok").unwrap();
+        std::fs::write(dir.join("Cargo.lock"), "# lock").unwrap();
+        std::fs::create_dir_all(dir.join("src/legacy")).unwrap();
+        std::fs::write(dir.join("src/legacy/old.rs"), "old").unwrap();
+        std::fs::write(dir.join("extra_stale.txt"), "old").unwrap();
+
+        let toml = default_rust_cli_cargo_toml("demo");
+        std::fs::write(dir.join("Cargo.toml"), &toml).unwrap();
+
+        let mut files = BTreeMap::new();
+        files.insert("src/main.rs".to_string(), "fn main() {}".to_string());
+        files.insert("src/util.rs".to_string(), "pub fn a() {}".to_string());
+
+        let changed = ensure_sandbox_project(&dir, &toml, &HashMap::new(), &files).unwrap();
+        assert!(!changed);
+        assert!(dir.join("target/debug/stamp").exists());
+        assert!(dir.join("Cargo.lock").exists());
+        assert!(dir.join("src/main.rs").exists());
+        assert!(dir.join("src/util.rs").exists());
+        assert!(!dir.join("src/legacy").exists());
+        assert!(!dir.join("extra_stale.txt").exists());
+
+        // Invalid path in lesson_files returns Err (never silent continue)
+        let mut bad = BTreeMap::new();
+        bad.insert("Cargo.toml".to_string(), "evil".to_string());
+        let err = ensure_sandbox_project(&dir, &toml, &HashMap::new(), &bad).unwrap_err();
+        assert!(matches!(err, SandboxError::InvalidPath(_)));
+
+        // Invalid path in extra_files also returns Err
+        let mut bad_extra = HashMap::new();
+        bad_extra.insert("build.rs".to_string(), "fn main() {}".to_string());
+        let err = ensure_sandbox_project(&dir, &toml, &bad_extra, &files).unwrap_err();
+        assert!(matches!(err, SandboxError::InvalidPath(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_course_check_files_rejects_invalid_paths() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut bad = BTreeMap::new();
+        bad.insert("../escape.rs".to_string(), "fn main() {}".to_string());
+        let res = run_course_check_files(
+            "demo",
+            RunnerKind::RustCli,
+            &RunnerConfig::default(),
+            &bad,
+            true,
+            "Bad Path",
+            cancel,
         );
+        assert!(!res.ok);
+        assert!(res.output.contains(".."));
     }
 
     #[test]
@@ -527,6 +651,7 @@ error[E0425]: cannot find value `x` in this scope
         assert!(res.ok);
         assert!(!res.cancelled);
         assert!(res.output.contains("Intro"));
+        assert!(res.error_map.is_empty());
     }
 
     #[test]

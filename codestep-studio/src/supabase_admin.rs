@@ -5,13 +5,14 @@ use codestep::curriculum::{
 };
 use codestep::glossary::{TokenDoc, palette};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MIGRATION_HINT: &str = "supabase/migrations/0002_admin_auth_and_atomic_upsert.sql";
+const MIGRATION_0003_HINT: &str = "supabase/migrations/0003_multifile_and_blank_slate.sql";
 
 static NEXT_LOCAL_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -101,6 +102,11 @@ impl AdminCourse {
                         lore: "[Intro]\n\nType this program and press Ctrl+Enter to run it."
                             .to_string(),
                         source: "fn main() {\n    println!(\"Hello, CodeStep!\");\n}".to_string(),
+                        files: BTreeMap::from([(
+                            "src/main.rs".to_string(),
+                            "fn main() {\n    println!(\"Hello, CodeStep!\");\n}".to_string(),
+                        )]),
+                        blank_slate: false,
                     }],
                 }],
             },
@@ -609,6 +615,10 @@ struct RemoteEpisodeRow {
     lore: String,
     #[serde(default)]
     source: String,
+    #[serde(default)]
+    files: BTreeMap<String, String>,
+    #[serde(default)]
+    blank_slate: bool,
 }
 
 #[derive(Deserialize)]
@@ -669,12 +679,39 @@ fn default_published() -> bool {
     true
 }
 
+fn map_fetch_courses_error(err: ureq::Error) -> String {
+    match err {
+        ureq::Error::Status(400, resp) => {
+            let body = resp.into_string().unwrap_or_default();
+            format_fetch_400_error(&body)
+        }
+        other => format_ureq_error("Supabase course fetch", other),
+    }
+}
+
+fn format_fetch_400_error(body: &str) -> String {
+    let lower = body.to_ascii_lowercase();
+    if lower.contains("files")
+        || lower.contains("blank_slate")
+        || lower.contains("does not exist")
+        || lower.contains("42703")
+    {
+        format!(
+            "Supabase schema is missing multi-file columns (episodes.files / episodes.blank_slate) (HTTP 400). Apply {MIGRATION_0003_HINT} in Supabase SQL Editor first."
+        )
+    } else if body.trim().is_empty() {
+        "Supabase course fetch failed (HTTP 400).".to_string()
+    } else {
+        format!("Supabase course fetch failed (HTTP 400): {}", body.trim())
+    }
+}
+
 /// Fetches all courses (including drafts) from Supabase using the active admin auth.
 pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, String> {
     refresh_if_needed(auth)?;
 
     let endpoint = format!(
-        "{}/rest/v1/courses?order=title.asc&select=id,slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,published,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))",
+        "{}/rest/v1/courses?order=title.asc&select=id,slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,published,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))",
         auth.base_url()
     );
 
@@ -689,7 +726,7 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
                 .call()
                 .map_err(Box::new)
         },
-        |e| format_ureq_error("Supabase course fetch", e),
+        map_fetch_courses_error,
     )?;
 
     let rows: Vec<RemoteAdminCourseRow> = resp
@@ -720,6 +757,8 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
                                 project_files: e.project_files,
                                 lore: e.lore,
                                 source: e.source,
+                                files: e.files,
+                                blank_slate: e.blank_slate,
                             })
                             .collect(),
                     }
@@ -768,6 +807,12 @@ pub fn build_upsert_payload(course: &AdminCourse) -> serde_json::Value {
                 .lessons
                 .iter()
                 .map(|lesson| {
+                    let resolved = lesson.resolved_files();
+                    let dual_source = resolved
+                        .get(&lesson.active_file)
+                        .cloned()
+                        .unwrap_or_else(|| lesson.source.clone());
+                    let dual_project_files: Vec<String> = resolved.keys().cloned().collect();
                     serde_json::json!({
                         "slug": lesson.id,
                         "id": lesson.id,
@@ -775,9 +820,11 @@ pub fn build_upsert_payload(course: &AdminCourse) -> serde_json::Value {
                         "title": lesson.title,
                         "subtitle": lesson.subtitle,
                         "active_file": lesson.active_file,
-                        "project_files": lesson.project_files,
+                        "project_files": dual_project_files,
                         "lore": lesson.lore,
-                        "source": lesson.source,
+                        "source": dual_source,
+                        "files": resolved,
+                        "blank_slate": lesson.blank_slate,
                     })
                 })
                 .collect();
@@ -997,6 +1044,51 @@ PLAIN_VAL = hello_world
         course.remote_id = None;
         let payload_no_id = build_upsert_payload(&course);
         assert!(payload_no_id.get("id").is_none());
+    }
+
+    #[test]
+    fn build_upsert_payload_dual_writes_multifile_and_blank_slate() {
+        let mut course = AdminCourse::new_draft("multi-file-course".to_string());
+        let lesson = &mut course.bundle.chapters[0].lessons[0];
+        lesson.active_file = "src/theme.rs".to_string();
+        lesson.source = "stale legacy source".to_string();
+        lesson.project_files = vec!["stale.rs".to_string()];
+        lesson.files = BTreeMap::from([
+            (
+                "src/main.rs".to_string(),
+                "mod theme;\nfn main() {}".to_string(),
+            ),
+            (
+                "src/theme.rs".to_string(),
+                "pub const BG: u32 = 0;".to_string(),
+            ),
+        ]);
+        lesson.blank_slate = true;
+
+        let payload = build_upsert_payload(&course);
+        let ep = &payload["seasons"][0]["episodes"][0];
+        assert_eq!(ep["active_file"], serde_json::json!("src/theme.rs"));
+        assert_eq!(ep["source"], serde_json::json!("pub const BG: u32 = 0;"));
+        assert_eq!(
+            ep["project_files"],
+            serde_json::json!(["src/main.rs", "src/theme.rs"])
+        );
+        assert_eq!(
+            ep["files"],
+            serde_json::json!({
+                "src/main.rs": "mod theme;\nfn main() {}",
+                "src/theme.rs": "pub const BG: u32 = 0;"
+            })
+        );
+        assert_eq!(ep["blank_slate"], serde_json::json!(true));
+    }
+
+    #[test]
+    fn fetch_400_missing_column_points_to_0003_migration() {
+        let msg = format_fetch_400_error(
+            r#"{"code":"42703","message":"column episodes.files does not exist"}"#,
+        );
+        assert!(msg.contains("supabase/migrations/0003_multifile_and_blank_slate.sql"));
     }
 
     #[test]
