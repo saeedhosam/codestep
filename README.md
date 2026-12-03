@@ -19,7 +19,7 @@
 
 ## Why CodeStep?
 
-- **Hands-on, not passive reading:** Type real, idiomatic code with inline token glossary tooltips on type, hover, or click.
+- **Hands-on, not passive reading:** Type real, idiomatic code with curated inline token comments—spotted by a glowing dot indicator and opened on hover or click-to-pin.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **Offline-first out of the box:** Core courses are bundled directly inside the `codestep` binary so you can start Lesson 1 offline in seconds, with optional remote catalog updates.
 

@@ -3,7 +3,7 @@ use codestep::courses::{DEFAULT_SUPABASE_ANON_KEY, DEFAULT_SUPABASE_URL};
 use codestep::curriculum::{
     ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, parse_hex_color,
 };
-use codestep::glossary::{TokenDoc, palette};
+use codestep::syntax::palette;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
@@ -88,7 +88,6 @@ impl AdminCourse {
                     cargo_toml: Some(cargo_toml),
                     extra_files,
                 },
-                glossary: HashMap::new(),
                 chapters: vec![ChapterData {
                     number: "01".to_string(),
                     title: "Getting Started".to_string(),
@@ -652,8 +651,6 @@ struct RemoteAdminCourseRow {
     runner_kind: RunnerKind,
     #[serde(default)]
     runner_config: RunnerConfig,
-    #[serde(default)]
-    glossary: HashMap<String, TokenDoc>,
     #[serde(default = "default_published")]
     published: bool,
     #[serde(default)]
@@ -711,7 +708,7 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
     refresh_if_needed(auth)?;
 
     let endpoint = format!(
-        "{}/rest/v1/courses?order=title.asc&select=id,slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,published,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))",
+        "{}/rest/v1/courses?order=title.asc&select=id,slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,published,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))",
         auth.base_url()
     );
 
@@ -781,7 +778,6 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
                     version: row.version,
                     runner_kind: row.runner_kind,
                     runner_config: row.runner_config,
-                    glossary: row.glossary,
                     chapters,
                 },
             }
@@ -885,10 +881,6 @@ pub fn build_upsert_payload(course: &AdminCourse) -> serde_json::Value {
         "runner_config".to_string(),
         serde_json::to_value(&course.bundle.runner_config)
             .unwrap_or_else(|_| serde_json::json!({})),
-    );
-    obj.insert(
-        "glossary".to_string(),
-        serde_json::to_value(&course.bundle.glossary).unwrap_or_else(|_| serde_json::json!({})),
     );
     obj.insert(
         "published".to_string(),
@@ -1032,7 +1024,7 @@ PLAIN_VAL = hello_world
         assert_eq!(payload["accent_color"], serde_json::json!("#22d3ee"));
         assert_eq!(payload["runner_kind"], serde_json::json!("rust_gpui"));
         assert_eq!(payload["published"], serde_json::json!(true));
-        assert!(payload["glossary"].is_object());
+        assert!(payload.get("glossary").is_none());
         assert_eq!(payload["seasons"].as_array().unwrap().len(), 1);
         let ep = &payload["seasons"][0]["episodes"][0];
         assert_eq!(ep["slug"], serde_json::json!("c1l01"));

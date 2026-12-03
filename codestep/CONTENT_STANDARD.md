@@ -4,14 +4,14 @@ This document defines the authoring standard for all canonical courses in `cours
 
 ## 1. Lesson Source Format
 
-Every lesson in `courses/*.json` stores a `source` string containing real, `rustfmt`-formatted Rust code rather than hand-written `TokenSpan` arrays. `codestep::glossary::parse_lesson_source_with_glossary` converts `source` into `Vec<LineSpec>` at runtime.
+Every lesson in `courses/*.json` stores a `source` string containing real, `rustfmt`-formatted Rust code rather than hand-written `TokenSpan` arrays. `codestep::syntax::parse_lesson_source` converts `source` into `Vec<LineSpec>` at runtime.
 
 ### Static Lines (`/// @static`)
 
 - Any line whose trimmed start begins with `/// @static` is marked `is_static: true`.
 - `/// @static` and an optional single following space are stripped before tokenizing, preserving any remaining indentation.
 - An empty `/// @static` line becomes a blank visual spacer (`spans: vec![]`, `is_static: true`).
-- Static lines are displayed with full syntax highlighting and hover/click `TokenDoc` tooltips, **never typed** by the learner.
+- Static lines are displayed with full syntax highlighting and hover/click custom token comments, **never typed** by the learner.
 - Use `/// @static` for:
   - Top-of-file `use ...;` imports
   - Blank spacer lines between top-level sections (`/// @static`)
@@ -20,7 +20,7 @@ Every lesson in `courses/*.json` stores a `source` string containing real, `rust
 
 - Wrap any span of code (on a single line or across multiple lines) in `/*@skip*/.../*@endskip*/` to mark it as skippable with `Tab` (`⇥`) in the learner editor.
 - In **CodeStep Studio**, highlight any part of the lesson source and click **Toggle `/*@skip*/` (`⌃K`)** to wrap or unwrap it.
-- Markers are stripped before display and compilation while preserving full syntax highlighting and hover tooltips inside the skipped region.
+- Markers are stripped before display and compilation while preserving full syntax highlighting and custom token comments inside the skipped region.
 - Nothing is auto-skipped implicitly (neither string literals nor hex color literals).
 
 ### Typed Lines
@@ -44,22 +44,36 @@ Every lesson must read like a real, self-contained Rust file—no "magic" struct
 - Write `lore` as crisp, plain-English sci-fi dialogue scenes (`VEX:`, `SERA:`, short `[stage beats]`) in the tone of *The Martian* × *Outer Wilds* × *Portal*.
 - Never use archaic prose or `"you want to..."`.
 
-## 4. Automatic Tokenization & Glossary (`codestep/src/glossary.rs`)
+## 4. Syntax Highlighting & Custom Token Comments (`codestep/src/syntax.rs`)
 
-`parse_lesson_source_with_glossary` merges course-specific `bundle.glossary` entries with built-in Rust/GPUI entries:
+`parse_lesson_source` tokenizes Rust and GPUI code with automatic syntax coloring (`lookup_syntax_color`) and attaches authored inline comments (`/*@note...*/.../*@endnote*/`):
 
 | Construct | Behavior |
 | --- | --- |
-| Leading spaces / whitespace | Plain (`doc: None`, `auto_skip: false`) |
-| `"..."` string literals | Highlighted with `DOC_STR_LITERAL` (`auto_skip: false` unless inside `/*@skip*/.../*@endskip*/`) |
-| `0x...` hex color literals | Highlighted with `DOC_HEX_SKIP` (`auto_skip: false` unless inside `/*@skip*/.../*@endskip*/`) |
+| Leading spaces / whitespace | Plain (`note: None`, `auto_skip: false`) |
+| `"..."` string literals | Highlighted in emerald (`auto_skip: false` unless inside `/*@skip*/.../*@endskip*/`) |
+| `0x...` hex color literals | Highlighted in amber (`auto_skip: false` unless inside `/*@skip*/.../*@endskip*/`) |
 | `/*@skip*/.../*@endskip*/` | Marks any enclosed range `auto_skip: true` (stripped before display/compile) |
-| `#[...]` attributes | Looked up in glossary (e.g. `#[derive(IntoElement)]`, `#[gpui::test]`) |
-| `actions!` / `prelude::*` | Looked up in glossary |
-| `cx.<method>` / `window.<method>` | Looked up in glossary (e.g. `cx.listener`, `cx.notify`) |
-| `.<method>` | Looked up in glossary (e.g. `.flex`, `.bg`, `.on_mouse_down`, `.occlude`) |
-| Rust keywords & GPUI types | Looked up in glossary (`struct`, `impl`, `Context`, `Render`, `div`, `rgb`, ...) |
-| Punctuation & delimiters | Plain (`doc: None`, `auto_skip: false`) |
+| `/*@note...*/.../*@endnote*/` | Attaches a `TokenNote` to the enclosed single-line span (`note_group: Some(id)`) |
+| Keywords, types, attributes, macros, `cx.*`, `.<method>` | Automatically syntax-colored with zero automatic tooltips |
+| Punctuation & delimiters | Plain (`note: None`, `auto_skip: false`) |
+
+### Inline Custom Token Comments (`/*@note...*/.../*@endnote*/`)
+
+Annotate specific tokens or expressions inline using single-line valid Rust block comments:
+
+- **Opening forms** (must stay on one physical line; never put raw literal newlines inside a marker):
+  - `/*@note: Body text*/`
+  - `/*@note[Title]: Body text*/`
+  - `/*@note[Title | #rrggbb]: Body text*/`
+  - `/*@note[#rrggbb]: Body text*/`
+- **Closing marker:** `/*@endnote*/`
+- **Escaping inside header/body:** `*\/` → `*/`, `\n` → newline (use `\\n` in raw JSON strings for multi-paragraph notes), `\\` → `\`.
+- **Composition:** Composes cleanly with `/// @static` and `/*@skip*/.../*@endskip*/` in either nesting order.
+- **Validation rules:** Every note must stay on a single physical line, have a non-empty body, wrap a non-empty target code span, and use a valid `#rrggbb` hex color if specified.
+- **UI behavior:** Annotated token groups show a subtle glowing dot indicator at their top-right corner (defaulting to `#22d3ee` cyan unless `#rrggbb` is set) and a subtle underline. Hovering previews the comment card; clicking pins or unpins it.
+- **Authoring in CodeStep Studio:** Select any token or expression in the Edit tab (or place the cursor inside an existing note) and click **`Add / Edit Note` (`⌃M`)**, or click an entry in the **Notes (`N`)** pill bar to edit or remove it.
+- **Curating great notes:** Explain a concept once when first introduced—or with a fresh angle when used in a new context—rather than repeating dictionary definitions. Aim for ~3–6 crisp, conversational notes per lesson tied directly to what the code is doing right there.
 
 ## 5. Progressive Codebase, Multi-File Lessons & Blank Slate
 
@@ -77,13 +91,14 @@ When `blank_slate` is `false`, CodeStep diffs the lesson's `active_file` against
 
 | Diff Line Kind | Meaning | Learner Editor Behavior |
 | --- | --- | --- |
-| `Context` | Unchanged inherited line | Pre-filled and read-only (syntax highlighted + glossary tooltips) |
+| `Context` | Unchanged inherited line | Pre-filled and read-only (syntax highlighted + custom token comments from current lesson) |
 | `Added` | Newly added or modified line | Typed by the learner |
 | `Removed` | Deleted line from previous lesson | Rendered as a faded, non-editable `-` row for visual diff context and excluded from compilation |
 
 Explicit authoring markers layer cleanly on top of automatic diffs:
 - `/// @static` forces any `Added` line (such as a new `use ...;` import or visual spacer) to be pre-filled and non-typed.
 - `/*@skip*/.../*@endskip*/` marks any enclosed range inside `Added` lines as `Tab`-skippable (`⇥`); markers are stripped before display and compilation.
+- `/*@note...*/.../*@endnote*/` attaches contextual comment popovers to any span on `Context` or `Added` lines; markers are stripped before display and compilation.
 
 ### Allowed vs. Blocked File Paths
 

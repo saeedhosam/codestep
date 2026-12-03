@@ -2,7 +2,7 @@
 name: author-gpui-episode
 description: >-
   Use when adding, editing, or reorganizing HELIO-OS / CodeStep lessons, chapters,
-  or GPUI glossary tooltips inside courses/*.json and codestep.
+  or custom inline token comments inside courses/*.json and codestep.
 ---
 
 # Authoring Lessons in CodeStep
@@ -18,7 +18,10 @@ Follow this procedure when adding or updating lessons in `courses/*.json` and `c
    - Format code in standard `rustfmt` style in logical order (`use` → structs/actions → `impl` → `fn main()`).
    - Write `lore` as crisp, plain-English sci-fi dialogue scenes (`VEX:`, `SERA:`, short `[stage beats]`) for **HELIO-OS** (*The Martian* × *Outer Wilds* × *Portal*) — never archaic prose or `"you want to..."`.
    - Ensure `id` is unique across the entire course and `active_file` is present in `project_files`.
-3. **Update the glossary:** Add beginner-friendly `TokenDoc` entries to the course's `bundle.glossary` map or `codestep/src/glossary.rs` (`lookup_doc`).
+3. **Curate custom token comments (`/*@note...*/.../*@endnote*/`):**
+   - Annotate genuinely new or non-obvious tokens/expressions inline using single-line markers (`/*@note[Title]: Body*/target/*@endnote*/` or `/*@note[Title | #rrggbb]: Body*/target/*@endnote*/`; escape `*\/`, `\n`, `\\`).
+   - Annotated tokens display a glowing dot indicator with hover preview and click-to-pin comment cards.
+   - Explain each concept **once** when first introduced (or with a fresh angle in a new context), tying notes directly to what the code is doing (~3–6 notes per lesson). Keep every marker on one physical line with non-empty body and target code.
 4. **Sync the live preview (`codestep/src/preview.rs`):** For `gpui-helio-os`, confirm that running the lesson renders only the UI, state, and interactions actually written or seen up to that lesson (and that `s1e01` includes `fn main()`).
 5. **Validate:**
    ```bash

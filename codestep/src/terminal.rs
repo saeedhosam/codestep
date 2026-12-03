@@ -1,6 +1,6 @@
 use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
-use crate::glossary::palette;
+use crate::syntax::palette;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
 };

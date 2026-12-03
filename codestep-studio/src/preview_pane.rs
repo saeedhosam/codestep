@@ -2,7 +2,7 @@ use crate::{LessonTab, Selection, StudioApp};
 use codestep::diff::{
     DiffLine, FileDiffStatus, diff_file_lines, diff_file_statuses, parse_lesson_file_with_diff,
 };
-use codestep::glossary::{LineKind, TokenDoc, palette};
+use codestep::syntax::{LineKind, TokenNote, TokenSpan, palette};
 use codestep::typing::TypingSession;
 use gpui::{
     Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, Window, deferred,
@@ -19,75 +19,211 @@ use std::collections::BTreeMap;
 const PREVIEW_LINE_HEIGHT_PX: f32 = 24.0;
 const SCROLLOFF_LINES: f32 = 5.0;
 
-fn render_anchored_tooltip_card(
-    id: SharedString,
-    doc: &TokenDoc,
-    is_pinned: bool,
-) -> impl IntoElement {
-    let accent = doc.accent;
-    let badge = doc.badge.to_string();
-    let title = doc.title.to_string();
-    let summary = doc.summary.to_string();
+fn note_rgba(accent: u32, alpha: u32) -> u32 {
+    ((accent & 0x00ff_ffff) << 8) | (alpha & 0xff)
+}
 
-    div().absolute().left_0().top(px(22.0)).child(
-        deferred(
-            div()
-                .id(id)
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .w(px(300.0))
-                .p_2p5()
-                .rounded_lg()
-                .bg(rgb(0x111622))
-                .border_1()
-                .border_color(rgb(accent))
-                .shadow_lg()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_1p5()
-                        .child(
+fn render_note_dot(accent: u32, active: bool) -> impl IntoElement {
+    div()
+        .w(px(7.0))
+        .h(px(7.0))
+        .rounded_full()
+        .bg(rgba(note_rgba(accent, if active { 0x55 } else { 0x33 })))
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .child(div().w(px(4.0)).h(px(4.0)).rounded_full().bg(rgb(accent)))
+}
+
+fn render_anchored_note_card(
+    id: SharedString,
+    note: &TokenNote,
+    is_pinned: bool,
+    open_below: bool,
+    cx: &mut Context<StudioApp>,
+) -> impl IntoElement {
+    let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
+    let title = note
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let paragraphs: Vec<String> = note.body.split('\n').map(str::to_string).collect();
+    let has_header = title.is_some() || is_pinned;
+    let close_id: SharedString = format!("{id}-close").into();
+    let priority = if is_pinned { 5 } else { 3 };
+
+    div()
+        .absolute()
+        .left_0()
+        .when(open_below, |el| el.top_full().mt_1p5())
+        .when(!open_below, |el| el.bottom_full().mb_1p5())
+        .child(
+            deferred(
+                div()
+                    .id(id)
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .w(px(300.0))
+                    .p_2p5()
+                    .rounded_lg()
+                    .bg(rgb(0x111622))
+                    .border_1()
+                    .border_color(rgba(note_rgba(accent, 0x55)))
+                    .shadow_lg()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .when(has_header, |card| {
+                        card.child(
                             div()
                                 .flex()
                                 .flex_row()
                                 .items_center()
+                                .justify_between()
                                 .gap_1p5()
-                                .child(Tag::secondary().small().child(badge))
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::TEXT_TYPED))
-                                        .child(title),
-                                ),
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .min_w_0()
+                                        .child(render_note_dot(accent, true))
+                                        .when_some(title, |row, t| {
+                                            row.child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(palette::TEXT_TYPED))
+                                                    .truncate()
+                                                    .child(t),
+                                            )
+                                        }),
+                                )
+                                .when(is_pinned, |row| {
+                                    row.child(
+                                        div()
+                                            .id(close_id)
+                                            .px_1()
+                                            .rounded_sm()
+                                            .cursor_pointer()
+                                            .flex_shrink_0()
+                                            .text_xs()
+                                            .text_color(rgb(palette::TEXT_DIM))
+                                            .hover(|s| {
+                                                s.bg(rgba(0xffffff12))
+                                                    .text_color(rgb(palette::TEXT_TYPED))
+                                            })
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.preview_pinned_note = None;
+                                                    cx.notify();
+                                                }),
+                                            )
+                                            .child("×"),
+                                    )
+                                }),
                         )
-                        .when(is_pinned, |row| {
-                            row.child(
-                                div()
-                                    .text_size(px(9.0))
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child("PINNED"),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette::TEXT_MUTED))
-                        .whitespace_normal()
-                        .child(summary),
-                ),
+                    })
+                    .children(paragraphs.into_iter().map(|para| {
+                        div()
+                            .text_xs()
+                            .text_color(rgb(palette::TEXT_MUTED))
+                            .whitespace_normal()
+                            .child(para)
+                    })),
+            )
+            .with_priority(priority),
         )
-        .with_priority(2),
-    )
+}
+
+fn render_preview_span_content(
+    span: &TokenSpan,
+    line_kind: LineKind,
+    span_start: usize,
+    is_cursor_line: bool,
+    cursor_col: usize,
+    typed_chars: &[char],
+) -> gpui::AnyElement {
+    if line_kind != LineKind::Added {
+        let color = if line_kind == LineKind::Removed {
+            palette::TEXT_ERROR
+        } else {
+            span.accent.unwrap_or(palette::TEXT_MUTED)
+        };
+        return div()
+            .flex()
+            .flex_row()
+            .when(line_kind == LineKind::Removed, |el| el.line_through())
+            .text_color(rgb(color))
+            .child(span.text.clone())
+            .into_any_element();
+    }
+
+    let span_chars: Vec<char> = span.text.chars().collect();
+    let mut char_els: Vec<gpui::AnyElement> = Vec::with_capacity(span_chars.len());
+    for (i, &expected_ch) in span_chars.iter().enumerate() {
+        let abs_col = span_start + i;
+        let is_caret = is_cursor_line && abs_col == cursor_col;
+        let typed_opt = typed_chars.get(abs_col).copied();
+        let (ch_str, fg, bg) = match typed_opt {
+            Some(actual) if actual == expected_ch => (
+                actual.to_string(),
+                span.accent.unwrap_or(palette::TEXT_TYPED),
+                if is_caret {
+                    rgba(0x22d3ee44)
+                } else {
+                    rgba(0x00000000)
+                },
+            ),
+            Some(actual) => (
+                if actual == ' ' {
+                    "·".to_string()
+                } else {
+                    actual.to_string()
+                },
+                palette::TEXT_ERROR,
+                rgba(0xf43f5e33),
+            ),
+            None => (
+                expected_ch.to_string(),
+                palette::TEXT_GHOST,
+                if is_caret {
+                    rgba(0x22d3ee55)
+                } else if span.auto_skip {
+                    rgba(0xfbbf2418)
+                } else {
+                    rgba(0x00000000)
+                },
+            ),
+        };
+        char_els.push(
+            div()
+                .bg(bg)
+                .border_b_2()
+                .border_color(if is_caret {
+                    rgb(palette::ACCENT_CYAN)
+                } else {
+                    rgba(0x00000000)
+                })
+                .text_color(rgb(fg))
+                .child(ch_str)
+                .into_any_element(),
+        );
+    }
+
+    div()
+        .flex()
+        .flex_row()
+        .children(char_els)
+        .into_any_element()
 }
 
 impl StudioApp {
@@ -508,8 +644,7 @@ impl StudioApp {
                 } else {
                     prev_files.get(path).map(String::as_str)
                 };
-                let parsed =
-                    parse_lesson_file_with_diff(prev_src, curr_src, &course.bundle.glossary);
+                let parsed = parse_lesson_file_with_diff(prev_src, curr_src);
                 sessions.insert(path.clone(), TypingSession::new(parsed));
             }
 
@@ -528,8 +663,8 @@ impl StudioApp {
                 self.preview_active_file = Some(default_file);
             }
             self.preview_session_key = Some(key);
-            self.preview_hovered_token = None;
-            self.preview_pinned_doc = None;
+            self.preview_hovered_note = None;
+            self.preview_pinned_note = None;
             self.pending_preview_scroll_sync = true;
         }
 
@@ -602,7 +737,7 @@ impl StudioApp {
         }
 
         if key == "escape" {
-            self.preview_pinned_doc = None;
+            self.preview_pinned_note = None;
             cx.stop_propagation();
             cx.notify();
             return;
@@ -679,7 +814,7 @@ impl StudioApp {
         };
 
         if handled {
-            self.preview_pinned_doc = None;
+            self.preview_pinned_note = None;
             self.pending_preview_scroll_sync = true;
             window.focus(&self.preview_focus_handle, cx);
             cx.stop_propagation();
@@ -767,8 +902,8 @@ impl StudioApp {
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.preview_active_file = Some(click_path.clone());
-                        this.preview_hovered_token = None;
-                        this.preview_pinned_doc = None;
+                        this.preview_hovered_note = None;
+                        this.preview_pinned_note = None;
                         this.pending_preview_scroll_sync = true;
                         window.focus(&this.preview_focus_handle, cx);
                         cx.notify();
@@ -848,183 +983,195 @@ impl StudioApp {
 
                 let mut col_offset = 0usize;
                 let mut span_els: Vec<gpui::AnyElement> = Vec::new();
+                let make_skip_pill = |cx: &mut Context<Self>| {
+                    div()
+                        .id("st-pv-skip-pill")
+                        .ml_1()
+                        .px_1p5()
+                        .rounded_sm()
+                        .bg(rgba(0xfbbf2428))
+                        .border_1()
+                        .border_color(rgb(palette::ACCENT_AMBER))
+                        .text_size(px(10.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(palette::ACCENT_AMBER))
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                if let Some(active) = this.preview_active_file.clone()
+                                    && let Some(sess) = this.preview_sessions.get_mut(&active)
+                                {
+                                    sess.handle_tab();
+                                    this.pending_preview_scroll_sync = true;
+                                }
+                                window.focus(&this.preview_focus_handle, cx);
+                                cx.notify();
+                            }),
+                        )
+                        .child("⇥ Tab")
+                        .into_any_element()
+                };
 
-                for (span_idx, span) in line.spans.iter().enumerate() {
-                    let span_chars: Vec<char> = span.text.chars().collect();
-                    let span_len = span_chars.len();
-                    let span_start = col_offset;
-                    col_offset += span_len;
-
-                    let is_pinned = self
-                        .preview_pinned_doc
-                        .as_ref()
-                        .is_some_and(|(li, si, _)| *li == line_idx && *si == span_idx);
-                    let is_hovered = self
-                        .preview_hovered_token
-                        .as_ref()
-                        .is_some_and(|(li, si, _)| *li == line_idx && *si == span_idx);
-                    let show_tooltip =
-                        is_pinned || (self.preview_pinned_doc.is_none() && is_hovered);
-
-                    let tok_id: SharedString = format!("st-pv-tok-{line_idx}-{span_idx}").into();
-                    let doc_hover = span.doc.clone();
-                    let doc_click = span.doc.clone();
-
-                    let mut tok_div = div().id(tok_id).relative().flex().flex_row().when(
-                        span.doc.is_some(),
-                        |el| {
-                            el.cursor_pointer()
-                                .hover(|s| s.bg(rgba(palette::ACCENT_CYAN_HOVER)).rounded_sm())
-                                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                                    if *hovered {
-                                        if let Some(d) = doc_hover.clone() {
-                                            this.preview_hovered_token =
-                                                Some((line_idx, span_idx, d));
-                                        }
-                                    } else if this.preview_hovered_token.as_ref().is_some_and(
-                                        |(li, si, _)| *li == line_idx && *si == span_idx,
-                                    ) {
-                                        this.preview_hovered_token = None;
-                                    }
-                                    cx.notify();
-                                }))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        if let Some(d) = doc_click.clone() {
-                                            let already = this
-                                                .preview_pinned_doc
-                                                .as_ref()
-                                                .is_some_and(|(li, si, _)| {
-                                                    *li == line_idx && *si == span_idx
-                                                });
-                                            if already {
-                                                this.preview_pinned_doc = None;
-                                            } else {
-                                                this.preview_pinned_doc =
-                                                    Some((line_idx, span_idx, d));
-                                            }
-                                        }
-                                        window.focus(&this.preview_focus_handle, cx);
-                                        cx.notify();
-                                    }),
-                                )
-                        },
-                    );
-
-                    if line.kind != LineKind::Added {
-                        let color = if line.kind == LineKind::Removed {
-                            palette::TEXT_ERROR
-                        } else {
-                            span.accent.unwrap_or(palette::TEXT_MUTED)
-                        };
-                        tok_div = tok_div.child(
-                            div()
-                                .when(line.kind == LineKind::Removed, |el| el.line_through())
-                                .text_color(rgb(color))
-                                .child(span.text.clone()),
-                        );
-                    } else {
-                        // Editable line: render typed, caret, and ghost characters.
-                        let mut char_els: Vec<gpui::AnyElement> = Vec::with_capacity(span_len);
-                        for (i, &expected_ch) in span_chars.iter().enumerate() {
-                            let abs_col = span_start + i;
-                            let is_caret = is_cursor_line && abs_col == session.cursor_col;
-                            let typed_opt = typed_chars.get(abs_col).copied();
-                            let (ch_str, fg, bg) = match typed_opt {
-                                Some(actual) if actual == expected_ch => (
-                                    actual.to_string(),
-                                    span.accent.unwrap_or(palette::TEXT_TYPED),
-                                    if is_caret {
-                                        rgba(0x22d3ee44)
-                                    } else {
-                                        rgba(0x00000000)
-                                    },
-                                ),
-                                Some(actual) => (
-                                    if actual == ' ' {
-                                        "·".to_string()
-                                    } else {
-                                        actual.to_string()
-                                    },
-                                    palette::TEXT_ERROR,
-                                    rgba(0xf43f5e33),
-                                ),
-                                None => (
-                                    expected_ch.to_string(),
-                                    palette::TEXT_GHOST,
-                                    if is_caret {
-                                        rgba(0x22d3ee55)
-                                    } else if span.auto_skip {
-                                        rgba(0xfbbf2418)
-                                    } else {
-                                        rgba(0x00000000)
-                                    },
-                                ),
-                            };
-                            char_els.push(
-                                div()
-                                    .bg(bg)
-                                    .border_b_2()
-                                    .border_color(if is_caret {
-                                        rgb(palette::ACCENT_CYAN)
-                                    } else {
-                                        rgba(0x00000000)
-                                    })
-                                    .text_color(rgb(fg))
-                                    .child(ch_str)
-                                    .into_any_element(),
-                            );
-                        }
-                        tok_div = tok_div.children(char_els);
-                    }
-
-                    if show_tooltip && let Some(doc) = &span.doc {
-                        let tip_id: SharedString =
-                            format!("st-pv-tip-{line_idx}-{span_idx}").into();
-                        tok_div =
-                            tok_div.child(render_anchored_tooltip_card(tip_id, doc, is_pinned));
-                    }
-
-                    span_els.push(tok_div.into_any_element());
-
-                    // Inline ⇥ skip pill right after the last span of an active skip run.
-                    if is_cursor_line
-                        && let Some((_, _, end_span_idx, _)) = &active_skip
-                        && *end_span_idx == span_idx
+                let mut span_idx = 0usize;
+                while span_idx < line.spans.len() {
+                    let span = &line.spans[span_idx];
+                    if line.kind != LineKind::Removed
+                        && let (Some(note), Some(group_id)) = (&span.note, span.note_group)
                     {
+                        let group_start = span_idx;
+                        let mut group_end = span_idx;
+                        while group_end + 1 < line.spans.len()
+                            && line.spans[group_end + 1].note_group == Some(group_id)
+                        {
+                            group_end += 1;
+                        }
+
+                        let mut group_children: Vec<gpui::AnyElement> = Vec::new();
+                        let mut trailing_skip_pill: Option<gpui::AnyElement> = None;
+
+                        for idx in group_start..=group_end {
+                            let s = &line.spans[idx];
+                            let s_len = s.text.chars().count();
+                            let s_start = col_offset;
+                            col_offset += s_len;
+                            group_children.push(render_preview_span_content(
+                                s,
+                                line.kind,
+                                s_start,
+                                is_cursor_line,
+                                session.cursor_col,
+                                &typed_chars,
+                            ));
+                            if is_cursor_line
+                                && let Some((_, _, end_span_idx, _)) = &active_skip
+                                && *end_span_idx == idx
+                            {
+                                if idx == group_end {
+                                    trailing_skip_pill = Some(make_skip_pill(cx));
+                                } else {
+                                    group_children.push(make_skip_pill(cx));
+                                }
+                            }
+                        }
+
+                        let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
+                        let is_pinned = self
+                            .preview_pinned_note
+                            .as_ref()
+                            .is_some_and(|(li, gid, _)| *li == line_idx && *gid == group_id);
+                        let is_hovered = self
+                            .preview_hovered_note
+                            .as_ref()
+                            .is_some_and(|(li, gid, _)| *li == line_idx && *gid == group_id);
+                        let show_note =
+                            is_pinned || (self.preview_pinned_note.is_none() && is_hovered);
+
+                        let is_active = is_hovered || is_pinned;
+                        let note_el_id: SharedString =
+                            format!("st-pv-note-{line_idx}-{group_id}").into();
+                        let hover_note = note.clone();
+                        let click_note = note.clone();
+                        let hover_bg = note_rgba(accent, 0x1e);
+
+                        let mut note_div = div()
+                            .id(note_el_id)
+                            .relative()
+                            .flex()
+                            .flex_row()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .border_b_1()
+                            .border_color(if is_active {
+                                rgba(note_rgba(accent, 0x88))
+                            } else {
+                                rgba(0x00000000)
+                            })
+                            .when(is_active, |el| el.bg(rgba(hover_bg)))
+                            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                                if *hovered {
+                                    this.preview_hovered_note =
+                                        Some((line_idx, group_id, hover_note.clone()));
+                                } else if this.preview_hovered_note.as_ref().is_some_and(
+                                    |(li, gid, _)| *li == line_idx && *gid == group_id,
+                                ) {
+                                    this.preview_hovered_note = None;
+                                }
+                                cx.notify();
+                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    let already = this.preview_pinned_note.as_ref().is_some_and(
+                                        |(li, gid, _)| *li == line_idx && *gid == group_id,
+                                    );
+                                    if already {
+                                        this.preview_pinned_note = None;
+                                    } else {
+                                        this.preview_pinned_note =
+                                            Some((line_idx, group_id, click_note.clone()));
+                                    }
+                                    window.focus(&this.preview_focus_handle, cx);
+                                    cx.notify();
+                                }),
+                            )
+                            .children(group_children)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top(px(-2.0))
+                                    .right(px(-3.0))
+                                    .child(render_note_dot(accent, is_active)),
+                            );
+
+                        if show_note {
+                            let tip_id: SharedString =
+                                format!("st-pv-tip-{line_idx}-{group_id}").into();
+                            note_div = note_div.child(render_anchored_note_card(
+                                tip_id,
+                                note,
+                                is_pinned,
+                                line_idx < 3,
+                                cx,
+                            ));
+                        }
+
+                        span_els.push(note_div.into_any_element());
+                        if let Some(pill) = trailing_skip_pill {
+                            span_els.push(pill);
+                        }
+                        span_idx = group_end + 1;
+                    } else {
+                        let span_len = span.text.chars().count();
+                        let span_start = col_offset;
+                        col_offset += span_len;
+
                         span_els.push(
                             div()
-                                .id("st-pv-skip-pill")
-                                .ml_1()
-                                .px_1p5()
-                                .rounded_sm()
-                                .bg(rgba(0xfbbf2428))
-                                .border_1()
-                                .border_color(rgb(palette::ACCENT_AMBER))
-                                .text_size(px(10.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette::ACCENT_AMBER))
-                                .cursor_pointer()
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        if let Some(active) = this.preview_active_file.clone()
-                                            && let Some(sess) =
-                                                this.preview_sessions.get_mut(&active)
-                                        {
-                                            sess.handle_tab();
-                                            this.pending_preview_scroll_sync = true;
-                                        }
-                                        window.focus(&this.preview_focus_handle, cx);
-                                        cx.notify();
-                                    }),
-                                )
-                                .child("⇥ Tab")
+                                .flex()
+                                .flex_row()
+                                .border_b_1()
+                                .border_color(rgba(0x00000000))
+                                .child(render_preview_span_content(
+                                    span,
+                                    line.kind,
+                                    span_start,
+                                    is_cursor_line,
+                                    session.cursor_col,
+                                    &typed_chars,
+                                ))
                                 .into_any_element(),
                         );
+
+                        if is_cursor_line
+                            && let Some((_, _, end_span_idx, _)) = &active_skip
+                            && *end_span_idx == span_idx
+                        {
+                            span_els.push(make_skip_pill(cx));
+                        }
+                        span_idx += 1;
                     }
                 }
 
@@ -1103,7 +1250,7 @@ impl StudioApp {
                                     sess.move_cursor(line_idx, col);
                                     this.pending_preview_scroll_sync = true;
                                 }
-                                this.preview_pinned_doc = None;
+                                this.preview_pinned_note = None;
                                 window.focus(&this.preview_focus_handle, cx);
                                 cx.notify();
                             }),
@@ -1160,7 +1307,7 @@ impl StudioApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    this.preview_pinned_doc = None;
+                    this.preview_pinned_note = None;
                     window.focus(&this.preview_focus_handle, cx);
                     cx.notify();
                 }),

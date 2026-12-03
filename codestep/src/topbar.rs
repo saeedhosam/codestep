@@ -1,5 +1,5 @@
 use crate::CodeStepApp;
-use crate::glossary::palette;
+use crate::syntax::palette;
 use crate::layout::LayoutMetrics;
 use crate::shortcuts::render_shortcut;
 use gpui::{
@@ -20,6 +20,12 @@ impl CodeStepApp {
         let chapter = self.current_chapter();
         let lesson = self.current_lesson();
         let (typed_len, total, _errors, accuracy, done) = self.stats();
+        let pct = (typed_len * 100).checked_div(total).unwrap_or(100);
+        let stat_label = if accuracy < 100 {
+            format!("{pct}% · {accuracy}% acc")
+        } else {
+            format!("{pct}%")
+        };
         div()
             .flex()
             .flex_row()
@@ -102,27 +108,14 @@ impl CodeStepApp {
                                 el.child(self.render_selector_dropdown(metrics, cx))
                             }),
                     )
-                    .when(metrics.show_topbar_subtitle, |el| {
-                        el.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(rgb(palette::TEXT_MUTED))
-                                .child(lesson.subtitle.clone()),
-                        )
-                    })
                     .child(
                         div()
                             .flex_shrink_0()
                             .whitespace_nowrap()
                             .text_xs()
                             .text_color(rgb(palette::TEXT_DIM))
-                            .child(format!("{typed_len}/{total} chars · {accuracy}% acc")),
-                    )
-                    .when(done, |el| {
-                        el.child(Tag::success().outline().small().child("COMPLETE"))
-                    }),
+                            .child(stat_label),
+                    ),
             )
             .child(
                 div()

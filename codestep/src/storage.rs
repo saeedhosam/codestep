@@ -47,8 +47,6 @@ pub struct SavedProgress {
     #[serde(default)]
     pub code_font_px: f32,
     #[serde(default)]
-    pub muted_docs: Vec<String>,
-    #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
 }
 
@@ -63,8 +61,6 @@ struct LegacySavedProgress {
     code_font_px: f32,
     #[serde(default)]
     typed_by_ep: HashMap<String, String>,
-    #[serde(default)]
-    muted_docs: Vec<String>,
 }
 
 fn app_data_root(app_folder: &str) -> Option<PathBuf> {
@@ -148,7 +144,6 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
                 Some(DEFAULT_GPUI_COURSE_SLUG.to_string())
             },
             code_font_px: legacy.code_font_px,
-            muted_docs: legacy.muted_docs,
             courses,
         });
     }
@@ -272,7 +267,6 @@ mod tests {
             Some(DEFAULT_GPUI_COURSE_SLUG)
         );
         assert_eq!(parsed.code_font_px, 16.0);
-        assert_eq!(parsed.muted_docs, vec!["div"]);
         let gpui = parsed.courses.get(DEFAULT_GPUI_COURSE_SLUG).unwrap();
         assert_eq!(gpui.selected_chapter, 1);
         assert_eq!(gpui.selected_lesson, 2);
@@ -330,7 +324,6 @@ mod tests {
         let saved = SavedProgress {
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
-            muted_docs: vec![],
             courses,
         };
         let raw = serde_json::to_string(&saved).unwrap();
@@ -386,7 +379,6 @@ mod tests {
         let saved = SavedProgress {
             last_course: Some("rust-the-book".to_string()),
             code_font_px: 16.0,
-            muted_docs: vec!["div".to_string()],
             courses: HashMap::new(),
         };
         save_progress_to_path(&path, &saved).unwrap();

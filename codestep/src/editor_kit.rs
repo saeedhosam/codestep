@@ -1,4 +1,4 @@
-use crate::glossary::palette;
+use crate::syntax::palette;
 use gpui::{App, Entity, Hsla, Window, prelude::*, rgb, rgba};
 use gpui_component::input::{EditorState, InputState, TabSize, TextareaState};
 use gpui_component::{Theme, ThemeMode};

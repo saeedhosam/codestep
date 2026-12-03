@@ -1,5 +1,5 @@
 use crate::{Selection, StudioApp};
-use codestep::glossary::palette;
+use codestep::syntax::palette;
 use gpui::{
     Context, FontWeight, IntoElement, Render, SharedString, Window, div, prelude::*, rgb, rgba,
 };
@@ -63,10 +63,8 @@ impl StudioApp {
         for (c_idx, course) in self.courses.iter().enumerate() {
             let expanded = self.expanded_courses.contains(&c_idx);
             let is_course_sel = self.selection == Some(Selection::CourseSettings(c_idx));
-            let is_gloss_sel = self.selection == Some(Selection::CourseGlossary(c_idx));
             let toggle_id: SharedString = format!("st-course-{c_idx}").into();
             let settings_id: SharedString = format!("st-cset-{c_idx}").into();
-            let gloss_id: SharedString = format!("st-cgloss-{c_idx}").into();
             let add_chapter_id: SharedString = format!("st-add-chapter-{c_idx}").into();
             let del_course_id: SharedString = format!("st-del-course-{c_idx}").into();
             let is_dirty = self.dirty_courses.contains(&course.bundle.slug);
@@ -507,20 +505,6 @@ impl StudioApp {
                 settings_btn.secondary()
             };
 
-            let gloss_btn = Button::new(gloss_id)
-                .xsmall()
-                .icon(IconName::BookOpen)
-                .label(format!("Glossary ({})", course.bundle.glossary.len()))
-                .flex_1()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.select(Selection::CourseGlossary(c_idx), cx);
-                }));
-            let gloss_btn = if is_gloss_sel {
-                gloss_btn.primary()
-            } else {
-                gloss_btn.secondary()
-            };
-
             course_rows.push(
                 div()
                     .flex()
@@ -609,8 +593,7 @@ impl StudioApp {
                                 .flex()
                                 .flex_row()
                                 .gap_1()
-                                .child(settings_btn)
-                                .child(gloss_btn),
+                                .child(settings_btn),
                         )
                         .children(chapter_rows)
                         .child(

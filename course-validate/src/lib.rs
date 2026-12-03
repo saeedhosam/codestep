@@ -1,7 +1,23 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Component, Path};
 use std::process::Command;
+
+pub const SKIP_OPEN: &str = "/*@skip*/";
+pub const SKIP_CLOSE: &str = "/*@endskip*/";
+pub const NOTE_OPEN_PREFIX: &str = "/*@note";
+pub const NOTE_CLOSE: &str = "/*@endnote*/";
+
+/// Contextual custom comment attached to an inline annotated token range.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<u32>,
+}
 
 fn is_false(v: &bool) -> bool {
     !*v
@@ -442,21 +458,360 @@ pub fn sync_sandbox_files(
     Ok(toml_changed)
 }
 
+/// Byte offsets within a single physical line for one `/*@note...*/.../*@endnote*/` annotation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineNoteSpan {
+    pub marker_start: usize,
+    pub content_start: usize,
+    pub content_end: usize,
+    pub marker_end: usize,
+    pub note: TokenNote,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ParsedLineMarkers {
+    pub clean: String,
+    pub skip_ranges: Vec<Range<usize>>,
+    pub note_ranges: Vec<(Range<usize>, TokenNote)>,
+    pub raw_notes: Vec<LineNoteSpan>,
+}
+
+pub fn unescape_note_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        let rest = &raw[i..];
+        if rest.starts_with("\\\\") {
+            out.push('\\');
+            i += 2;
+        } else if rest.starts_with("\\n") {
+            out.push('\n');
+            i += 2;
+        } else if rest.starts_with("*\\/") {
+            out.push_str("*/");
+            i += 3;
+        } else if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+pub fn escape_note_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            out.push_str("\\\\");
+            i += 1;
+        } else if bytes[i] == b'\n' {
+            out.push_str("\\n");
+            i += 1;
+        } else if bytes[i] == b'\r' {
+            i += 1;
+        } else if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            out.push_str("*\\/");
+            i += 2;
+        } else if let Some(ch) = raw[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn parse_strict_hex_rrggbb(s: &str) -> Result<u32, String> {
+    let Some(hex) = s.strip_prefix('#') else {
+        return Err(format!(
+            "invalid #hex accent color '{s}' (expected #rrggbb)"
+        ));
+    };
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "invalid #hex accent color '{s}' (expected #rrggbb)"
+        ));
+    }
+    u32::from_str_radix(hex, 16)
+        .map_err(|_| format!("invalid #hex accent color '{s}' (expected #rrggbb)"))
+}
+
+/// Parses an opening `/*@note...*/` marker starting at `start` within a single physical `line`.
+/// Returns `(TokenNote, byte_offset_after_closing_star_slash)`.
+pub fn parse_note_open_marker(line: &str, start: usize) -> Result<(TokenNote, usize), String> {
+    if !line[start..].starts_with(NOTE_OPEN_PREFIX) {
+        return Err("expected /*@note marker".to_string());
+    }
+    let mut i = start + NOTE_OPEN_PREFIX.len();
+    let mut close_idx = None;
+    while i < line.len() {
+        let rest = &line[i..];
+        if rest.starts_with("\\\\") || rest.starts_with("\\n") {
+            i += 2;
+        } else if rest.starts_with("*\\/") {
+            i += 3;
+        } else if rest.starts_with("*/") {
+            close_idx = Some(i);
+            break;
+        } else if let Some(ch) = rest.chars().next() {
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let Some(raw_end) = close_idx else {
+        return Err("unclosed /*@note marker (missing '*/' on same line)".to_string());
+    };
+    let marker_end = raw_end + 2;
+    let inner = &line[(start + NOTE_OPEN_PREFIX.len())..raw_end];
+    let s = inner.trim_start();
+
+    let (title, accent, body_raw) = if s.starts_with('[') {
+        let mut j = 1;
+        let mut bracket_end = None;
+        while j < s.len() {
+            let r = &s[j..];
+            if r.starts_with("\\\\") || r.starts_with("\\n") {
+                j += 2;
+            } else if r.starts_with("*\\/") {
+                j += 3;
+            } else if r.starts_with(']') {
+                bracket_end = Some(j);
+                break;
+            } else if let Some(ch) = r.chars().next() {
+                j += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let Some(b_end) = bracket_end else {
+            return Err("malformed /*@note[...] header (missing ']')".to_string());
+        };
+        let header_raw = &s[1..b_end];
+        let after_bracket = s[(b_end + 1)..].trim_start();
+        let Some(body_raw) = after_bracket.strip_prefix(':') else {
+            return Err("malformed /*@note[...] header (expected ':' after ']')".to_string());
+        };
+
+        if let Some((left, right)) = header_raw.split_once('|') {
+            let title_str = unescape_note_text(left).trim().to_string();
+            if title_str.is_empty() {
+                return Err(
+                    "empty title before '|' in /*@note[...] header (use /*@note[#rrggbb]: ...*/)"
+                        .to_string(),
+                );
+            }
+            let color_str = unescape_note_text(right);
+            let color = parse_strict_hex_rrggbb(color_str.trim())?;
+            (Some(title_str), Some(color), body_raw)
+        } else {
+            let header_text = unescape_note_text(header_raw).trim().to_string();
+            if header_text.is_empty() {
+                return Err("empty /*@note[] header".to_string());
+            }
+            if header_text.starts_with('#') {
+                let color = parse_strict_hex_rrggbb(&header_text)?;
+                (None, Some(color), body_raw)
+            } else {
+                (Some(header_text), None, body_raw)
+            }
+        }
+    } else if let Some(body_raw) = s.strip_prefix(':') {
+        (None, None, body_raw)
+    } else {
+        return Err("malformed /*@note header (expected ':' or '[...]:')".to_string());
+    };
+
+    let body = unescape_note_text(body_raw).trim().to_string();
+    if body.is_empty() {
+        return Err("/*@note has an empty note body".to_string());
+    }
+
+    Ok((
+        TokenNote {
+            title,
+            body,
+            accent,
+        },
+        marker_end,
+    ))
+}
+
+/// Formats an opening `/*@note...*/` marker from a [`TokenNote`].
+pub fn format_note_open(note: &TokenNote) -> String {
+    let body = escape_note_text(note.body.trim());
+    let title = note
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(escape_note_text);
+    let accent = note.accent.map(|c| format!("#{:06x}", c & 0x00ff_ffff));
+
+    match (title, accent) {
+        (None, None) => format!("{NOTE_OPEN_PREFIX}: {body}*/"),
+        (Some(t), None) => format!("{NOTE_OPEN_PREFIX}[{t}]: {body}*/"),
+        (None, Some(c)) => format!("{NOTE_OPEN_PREFIX}[{c}]: {body}*/"),
+        (Some(t), Some(c)) => format!("{NOTE_OPEN_PREFIX}[{t} | {c}]: {body}*/"),
+    }
+}
+
+fn scan_line_markers(
+    line: &str,
+    in_skip: &mut bool,
+    strict: bool,
+) -> Result<ParsedLineMarkers, String> {
+    let mut clean = String::with_capacity(line.len());
+    let mut skip_ranges = Vec::new();
+    let mut note_ranges = Vec::new();
+    let mut raw_notes = Vec::new();
+    let mut skip_start: Option<usize> = if *in_skip { Some(0) } else { None };
+    let mut active_note: Option<(usize, usize, usize, TokenNote)> = None;
+    let mut i = 0;
+
+    while i < line.len() {
+        let rest = &line[i..];
+        if rest.starts_with(SKIP_OPEN) {
+            if !*in_skip {
+                *in_skip = true;
+                skip_start = Some(clean.len());
+            }
+            i += SKIP_OPEN.len();
+        } else if rest.starts_with(SKIP_CLOSE) {
+            if *in_skip {
+                if let Some(start) = skip_start.take()
+                    && clean.len() > start
+                {
+                    skip_ranges.push(start..clean.len());
+                }
+                *in_skip = false;
+            }
+            i += SKIP_CLOSE.len();
+        } else if rest.starts_with(NOTE_OPEN_PREFIX) {
+            if active_note.is_some() && strict {
+                return Err("nested /*@note...*/ markers are not allowed".to_string());
+            }
+            match parse_note_open_marker(line, i) {
+                Ok((note, marker_end)) => {
+                    if active_note.is_none() {
+                        active_note = Some((i, marker_end, clean.len(), note));
+                    }
+                    i = marker_end;
+                }
+                Err(err) => {
+                    if strict {
+                        return Err(err);
+                    }
+                    if let Some(ch) = rest.chars().next() {
+                        clean.push(ch);
+                        i += ch.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+            }
+        } else if rest.starts_with(NOTE_CLOSE) {
+            match active_note.take() {
+                Some((marker_start, content_start, clean_start, note)) => {
+                    if strict && clean[clean_start..].trim().is_empty() {
+                        return Err(
+                            "/*@note...*/ has an empty annotated target before /*@endnote*/"
+                                .to_string(),
+                        );
+                    }
+                    if clean.len() > clean_start {
+                        note_ranges.push((clean_start..clean.len(), note.clone()));
+                    }
+                    raw_notes.push(LineNoteSpan {
+                        marker_start,
+                        content_start,
+                        content_end: i,
+                        marker_end: i + NOTE_CLOSE.len(),
+                        note,
+                    });
+                }
+                None if strict => {
+                    return Err("stray /*@endnote*/ without matching /*@note...*/".to_string());
+                }
+                None => {}
+            }
+            i += NOTE_CLOSE.len();
+        } else if let Some(ch) = rest.chars().next() {
+            clean.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    if strict && active_note.is_some() {
+        return Err("unclosed /*@note...*/ (missing /*@endnote*/ on same line)".to_string());
+    }
+
+    if *in_skip
+        && let Some(start) = skip_start
+        && clean.len() > start
+    {
+        skip_ranges.push(start..clean.len());
+    }
+
+    Ok(ParsedLineMarkers {
+        clean,
+        skip_ranges,
+        note_ranges,
+        raw_notes,
+    })
+}
+
+/// Leniently parses and strips `/*@skip*/`, `/*@endskip*/`, `/*@note...*/`, and `/*@endnote*/`
+/// from a single physical line of code.
+pub fn parse_line_markers_lenient(line: &str, in_skip: &mut bool) -> ParsedLineMarkers {
+    scan_line_markers(line, in_skip, false).unwrap_or_default()
+}
+
+/// Validates all `/*@note...*/.../*@endnote*/` annotations in a lesson source file.
+pub fn validate_note_annotations(source: &str) -> Result<(), String> {
+    let mut in_skip = false;
+    for (line_idx, raw_line) in source.lines().enumerate() {
+        let trimmed = raw_line.trim_start();
+        let code = if let Some(rest) = trimmed.strip_prefix("/// @static") {
+            rest.strip_prefix(' ').unwrap_or(rest)
+        } else {
+            raw_line
+        };
+        if let Err(err) = scan_line_markers(code, &mut in_skip, true) {
+            return Err(format!("Line {}: {err}", line_idx + 1));
+        }
+    }
+    Ok(())
+}
+
 pub fn strip_static_prefix(source: &str) -> String {
+    let mut in_skip = false;
     source
         .lines()
         .map(|raw| {
             let trimmed = raw.trim_start();
-            let line = if let Some(rest) = trimmed.strip_prefix("/// @static") {
+            let (is_static, code) = if let Some(rest) = trimmed.strip_prefix("/// @static") {
                 if rest.trim().is_empty() {
-                    String::new()
+                    (true, "")
                 } else {
-                    rest.strip_prefix(' ').unwrap_or(rest).to_string()
+                    (true, rest.strip_prefix(' ').unwrap_or(rest))
                 }
             } else {
-                raw.to_string()
+                (false, raw)
             };
-            line.replace("/*@skip*/", "").replace("/*@endskip*/", "")
+            let parsed = parse_line_markers_lenient(code, &mut in_skip);
+            if is_static && parsed.clean.trim().is_empty() {
+                String::new()
+            } else {
+                parsed.clean
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -585,9 +940,22 @@ pub fn validate_bundle_all(bundle: &CourseBundle) -> Vec<String> {
                         bundle.slug, chapter.number, lesson.number, lesson.id
                     ));
                 }
+                for (path, src) in &lesson.files {
+                    if let Err(e) = validate_note_annotations(src) {
+                        errors.push(format!(
+                            "Course '{}' C{}L{} ({}) file '{path}': {e}",
+                            bundle.slug, chapter.number, lesson.number, lesson.id
+                        ));
+                    }
+                }
             } else if lesson.source.trim().is_empty() {
                 errors.push(format!(
                     "Course '{}' C{}L{} ({}): empty lesson source.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id
+                ));
+            } else if let Err(e) = validate_note_annotations(&lesson.source) {
+                errors.push(format!(
+                    "Course '{}' C{}L{} ({}): {e}",
                     bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
             }
@@ -1179,5 +1547,116 @@ fn main() {
     #[test]
     fn validate_bundle_json_rejects_malformed_json() {
         assert!(validate_bundle_json("{not json").is_err());
+    }
+
+    #[test]
+    fn strip_static_prefix_strips_notes_and_skip_in_any_order() {
+        let input = concat!(
+            "/// @static /*@note[Import]: Brings div in*/use gpui::div;/*@endnote*/\n",
+            "fn main() {\n",
+            "    /*@note: Color*//*@skip*/rgb(0x0b0e14)/*@endskip*//*@endnote*/;\n",
+            "    /*@skip*//*@note[#22d3ee]: Titleless*/px(12.0)/*@endnote*//*@endskip*/;\n",
+            "}"
+        );
+        let expected = concat!(
+            "use gpui::div;\n",
+            "fn main() {\n",
+            "    rgb(0x0b0e14);\n",
+            "    px(12.0);\n",
+            "}"
+        );
+        assert_eq!(strip_static_prefix(input), expected);
+    }
+
+    #[test]
+    fn validates_all_note_header_forms_and_escapes() {
+        let valid = concat!(
+            "/// @static /*@note: Plain body*/use gpui::div;/*@endnote*/\n",
+            "let a = /*@note[Title]: With title*/1/*@endnote*/;\n",
+            "let b = /*@note[Title *\\/ | #22d3ee]: Line 1\\nLine 2 with *\\/ and \\\\ slash*/2/*@endnote*/;\n",
+            "let c = /*@note[#34d399]: Accent only*/3/*@endnote*/;\n",
+            "let d = /*@skip*//*@note[Nested]: Works*/4/*@endnote*//*@endskip*/;\n",
+            "let e = /*@note[Outer]: Works*//*@skip*/5/*@endskip*//*@endnote*/;"
+        );
+        assert!(validate_note_annotations(valid).is_ok());
+
+        let (note, _) = parse_note_open_marker(
+            "/*@note[Title *\\/ | #22d3ee]: Line 1\\nLine 2 with *\\/ and \\\\ slash*/",
+            0,
+        )
+        .unwrap();
+        assert_eq!(note.title.as_deref(), Some("Title */"));
+        assert_eq!(note.accent, Some(0x22d3ee));
+        assert_eq!(note.body, "Line 1\nLine 2 with */ and \\ slash");
+    }
+
+    #[test]
+    fn rejects_invalid_note_annotations() {
+        // Missing */ on line
+        assert!(
+            validate_note_annotations("/*@note: unclosed\nfn main() {}/*@endnote*/").is_err()
+        );
+        // Missing /*@endnote*/ on line
+        assert!(validate_note_annotations("/*@note: hi*/fn main() {}").is_err());
+        // Stray /*@endnote*/
+        assert!(validate_note_annotations("fn main() {}/*@endnote*/").is_err());
+        // Nested notes
+        assert!(
+            validate_note_annotations(
+                "/*@note: a*//*@note: b*/foo/*@endnote*//*@endnote*/"
+            )
+            .is_err()
+        );
+        // Empty note body
+        assert!(validate_note_annotations("/*@note: */foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[T]:   */foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[#22d3ee]: \n */foo/*@endnote*/").is_err());
+        // Empty annotated target (direct or via skip)
+        assert!(validate_note_annotations("/*@note: hi*//*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note: hi*/   /*@endnote*/").is_err());
+        assert!(
+            validate_note_annotations("/*@note: hi*//*@endskip*//*@endnote*/").is_err()
+        );
+        assert!(
+            validate_note_annotations("/*@note: hi*//*@skip*//*@endskip*//*@endnote*/").is_err()
+        );
+        // Invalid #hex accent color
+        assert!(validate_note_annotations("/*@note[#123]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[#1234567]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[#zzzzzz]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[Title | #bad]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[Title | cyan]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[ | #22d3ee]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[]: hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note[Title] hi*/foo/*@endnote*/").is_err());
+        assert!(validate_note_annotations("/*@note hi*/foo/*@endnote*/").is_err());
+    }
+
+    #[test]
+    fn validate_bundle_all_checks_notes_in_single_and_multi_file_lessons() {
+        let mut b = sample_bundle();
+        b.chapters[0].lessons[0].source = "fn main() { /*@note: unclosed*/ }".to_string();
+        let errs = validate_bundle_all(&b);
+        assert!(
+            errs.iter().any(|e| e.contains("s1e01") && e.contains("Line 1")),
+            "got: {errs:?}"
+        );
+
+        let mut b2 = sample_bundle();
+        let l = &mut b2.chapters[0].lessons[0];
+        l.source.clear();
+        l.files
+            .insert("src/main.rs".to_string(), "mod a; fn main() {}".to_string());
+        l.files.insert(
+            "src/a.rs".to_string(),
+            "pub fn f() { /*@note[#bad]: body*/1/*@endnote*/ }".to_string(),
+        );
+        let errs2 = validate_bundle_all(&b2);
+        assert!(
+            errs2
+                .iter()
+                .any(|e| e.contains("src/a.rs") && e.contains("#hex")),
+            "got: {errs2:?}"
+        );
     }
 }

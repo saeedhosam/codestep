@@ -12,7 +12,10 @@ use codestep::diff::DiffLine;
 use codestep::editor_kit::{
     init_editor_kit, new_code_editor, new_multiline_input, new_single_line_input,
 };
-use codestep::glossary::{SKIP_CLOSE, SKIP_OPEN, TokenDoc, palette, strip_source_annotations};
+use codestep::syntax::{
+    SKIP_CLOSE, SKIP_OPEN, TokenNote, find_notes_in_source, palette, remove_note_in_source,
+    strip_source_annotations, upsert_note_in_source,
+};
 use codestep::layout::{
     LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
     SINGLE_SIDEBAR_WIDTH, initial_window_bounds,
@@ -25,9 +28,9 @@ use file_tree::{
     sync_lesson_legacy_fields,
 };
 use gpui::{
-    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Render, ScrollHandle,
-    SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
-    prelude::*, px, rgb, rgba,
+    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, Render,
+    ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, deferred, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::alert::Alert;
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
@@ -49,7 +52,6 @@ use local_store::{
     validate_course, validate_course_all,
 };
 use pr_helper::{create_course_pr, detect_gh_cli, is_git_repo, manual_pr_instructions};
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -83,7 +85,6 @@ pub(crate) enum ToastKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Selection {
     CourseSettings(usize),
-    CourseGlossary(usize),
     Chapter {
         course_idx: usize,
         chapter_idx: usize,
@@ -99,12 +100,27 @@ impl Selection {
     fn course_idx(self) -> usize {
         match self {
             Self::CourseSettings(c)
-            | Self::CourseGlossary(c)
             | Self::Chapter { course_idx: c, .. }
             | Self::Lesson { course_idx: c, .. } => c,
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NoteEditorDraft {
+    range: std::ops::Range<usize>,
+    target_preview: String,
+    is_existing: bool,
+}
+
+const NOTE_ACCENT_PRESETS: [(&str, u32); 6] = [
+    ("Cyan", palette::ACCENT_CYAN),
+    ("Purple", palette::ACCENT_PURPLE),
+    ("Amber", palette::ACCENT_AMBER),
+    ("Emerald", palette::ACCENT_EMERALD),
+    ("Pink", palette::ACCENT_PINK),
+    ("Sky", palette::ACCENT_SKY),
+];
 
 type LessonCacheKey = (Option<Selection>, Option<String>, u64);
 
@@ -128,8 +144,8 @@ pub(crate) struct StudioApp {
     pending_pr_dialog: Option<(AdminCourse, bool, bool)>,
     pending_close_dialog: bool,
     pending_clear_auth_password: bool,
-    pub(crate) preview_hovered_token: Option<(usize, usize, TokenDoc)>,
-    pub(crate) preview_pinned_doc: Option<(usize, usize, TokenDoc)>,
+    pub(crate) preview_hovered_note: Option<(usize, u32, TokenNote)>,
+    pub(crate) preview_pinned_note: Option<(usize, u32, TokenNote)>,
     pub(crate) preview_sessions: BTreeMap<String, TypingSession>,
     pub(crate) preview_active_file: Option<String>,
     pub(crate) preview_session_key: Option<(Option<Selection>, u64)>,
@@ -198,12 +214,14 @@ pub(crate) struct StudioApp {
     l_lore: Entity<TextareaState>,
     pub(crate) l_source: Entity<EditorState>,
 
-    // Glossary inputs
-    g_token: Entity<InputState>,
-    g_badge: Entity<InputState>,
-    g_title: Entity<InputState>,
-    g_summary: Entity<TextareaState>,
-    g_accent: Entity<InputState>,
+    // Inline custom comment (/*@note...*/) editor state
+    note_editor: Option<NoteEditorDraft>,
+    note_title_input: Entity<InputState>,
+    note_body_input: Entity<TextareaState>,
+    note_accent: Option<u32>,
+    note_editor_error: Option<SharedString>,
+    notes_strip_open: bool,
+    more_menu_open: bool,
 
     syncing_inputs: bool,
     _subs: Vec<Subscription>,
@@ -588,12 +606,9 @@ impl StudioApp {
         );
         let file_dialog_input = new_single_line_input("e.g. src/theme.rs", window, cx);
 
-        let g_token = new_single_line_input("e.g. Option", window, cx);
-        let g_badge = new_single_line_input("e.g. STD ENUM", window, cx);
-        let g_title = new_single_line_input("e.g. Option<T>", window, cx);
-        let g_summary =
-            new_multiline_input("Concise explanation shown in tooltip", 2, 5, window, cx);
-        let g_accent = new_single_line_input("#38bdf8", window, cx);
+        let note_title_input = new_single_line_input("Title (optional)", window, cx);
+        let note_body_input =
+            new_multiline_input("Add an inline comment...", 2, 4, window, cx);
 
         let auth_email = new_single_line_input("admin@example.com", window, cx);
         let auth_password = cx.new(|cx| {
@@ -671,8 +686,8 @@ impl StudioApp {
             pending_pr_dialog: None,
             pending_close_dialog: false,
             pending_clear_auth_password: false,
-            preview_hovered_token: None,
-            preview_pinned_doc: None,
+            preview_hovered_note: None,
+            preview_pinned_note: None,
             preview_sessions: BTreeMap::new(),
             preview_active_file: None,
             preview_session_key: None,
@@ -726,11 +741,13 @@ impl StudioApp {
             l_subtitle,
             l_lore,
             l_source,
-            g_token,
-            g_badge,
-            g_title,
-            g_summary,
-            g_accent,
+            note_editor: None,
+            note_title_input,
+            note_body_input,
+            note_accent: None,
+            note_editor_error: None,
+            notes_strip_open: false,
+            more_menu_open: false,
             syncing_inputs: false,
             _subs,
         };
@@ -1295,6 +1312,9 @@ impl StudioApp {
         self.syncing_inputs = true;
         self.active_edit_file = Some(path.to_string());
         self.diff_selected_file = Some(path.to_string());
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.notes_strip_open = false;
         self.l_source
             .update(cx, |e, cx| e.set_value(content, window, cx));
         self.syncing_inputs = false;
@@ -1352,6 +1372,8 @@ impl StudioApp {
         };
         self.flush_active_source_buffer(cx);
         self.lesson_tab = tab;
+        self.note_editor = None;
+        self.note_editor_error = None;
         if tab == LessonTab::Edit {
             if let Some(lesson) = self
                 .courses
@@ -1987,8 +2009,12 @@ impl StudioApp {
         self.selection = Some(sel);
         self.compile_output = None;
         self.compile_error_map.clear();
-        self.preview_hovered_token = None;
-        self.preview_pinned_doc = None;
+        self.preview_hovered_note = None;
+        self.preview_pinned_note = None;
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.notes_strip_open = false;
+        self.more_menu_open = false;
         self.diff_selected_file = None;
         if let Selection::Lesson {
             course_idx,
@@ -2055,18 +2081,6 @@ impl StudioApp {
                         )
                     });
                 }
-            }
-            Selection::CourseGlossary(_) => {
-                self.g_token
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-                self.g_badge
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-                self.g_title
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-                self.g_summary
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-                self.g_accent
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
             }
             Selection::Chapter {
                 course_idx,
@@ -2196,7 +2210,6 @@ impl StudioApp {
                         .insert("Cargo.toml".to_string(), toml);
                 }
             }
-            Selection::CourseGlossary(_) => {}
             Selection::Chapter { chapter_idx, .. } => {
                 let number = self.ch_number.read(cx).value().trim().to_string();
                 let title = self.ch_title.read(cx).value().to_string();
@@ -2232,7 +2245,10 @@ impl StudioApp {
                     lesson.subtitle = subtitle;
                     lesson.lore = lore;
                     let target_key = edit_file.unwrap_or_else(|| lesson.active_file.clone());
-                    let _ = flush_source_if_present(lesson, &target_key, &source);
+                    if flush_source_if_present(lesson, &target_key, &source) {
+                        self.note_editor = None;
+                        self.note_editor_error = None;
+                    }
                 }
             }
         }
@@ -2340,8 +2356,12 @@ impl StudioApp {
             .collect();
         self.dirty_courses.remove(&slug);
         self.compile_output = None;
-        self.preview_hovered_token = None;
-        self.preview_pinned_doc = None;
+        self.preview_hovered_note = None;
+        self.preview_pinned_note = None;
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.notes_strip_open = false;
+        self.more_menu_open = false;
         self.selection = if self.courses.is_empty() {
             None
         } else {
@@ -3282,44 +3302,375 @@ impl StudioApp {
         self.compile_task = Some(task);
     }
 
-    fn save_glossary_entry(&mut self, c_idx: usize, cx: &mut Context<Self>) {
-        let token = self.g_token.read(cx).value().trim().to_string();
-        if token.is_empty() {
-            self.status_banner = Some((false, "Token key cannot be empty.".into()));
+    fn load_note_into_editor(
+        &mut self,
+        draft: NoteEditorDraft,
+        note: &TokenNote,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = note.title.clone().unwrap_or_default();
+        let body = note.body.clone();
+        self.note_title_input
+            .update(cx, |i, cx| i.set_value(title, window, cx));
+        self.note_body_input
+            .update(cx, |i, cx| i.set_value(body, window, cx));
+        self.note_accent = note.accent;
+        self.note_editor = Some(draft);
+        self.note_editor_error = None;
+        self.note_body_input
+            .update(cx, |i, cx| i.focus(window, cx));
+        cx.notify();
+    }
+
+    fn open_note_editor_from_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.selection, Some(Selection::Lesson { .. }))
+            || self.lesson_tab != LessonTab::Edit
+        {
+            return;
+        }
+        let (full, range) = self
+            .l_source
+            .read_with(cx, |editor, _| (editor.value().to_string(), editor.selected_range()));
+        match resolve_note_target_at_range(&full, range) {
+            Ok((draft, note)) => {
+                self.load_note_into_editor(draft, &note, window, cx);
+            }
+            Err(msg) => {
+                window.push_notification(Notification::info(msg), cx);
+            }
+        }
+    }
+
+    fn open_note_editor_from_pill(
+        &mut self,
+        idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let full = self.l_source.read(cx).value().to_string();
+        let Some(span) = find_notes_in_source(&full).into_iter().nth(idx) else {
+            return;
+        };
+        self.l_source.update(cx, |editor, cx| {
+            editor.set_selected_range(span.content_start..span.content_end, cx);
+        });
+        let draft = NoteEditorDraft {
+            range: span.marker_start..span.marker_end,
+            target_preview: span.target_text,
+            is_existing: true,
+        };
+        self.load_note_into_editor(draft, &span.note, window, cx);
+    }
+
+    fn save_note_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.note_editor.clone() else {
+            return;
+        };
+        let title_raw = self.note_title_input.read(cx).value().trim().to_string();
+        let body = self.note_body_input.read(cx).value().trim().to_string();
+        if body.is_empty() {
+            self.note_editor_error = Some("Comment cannot be empty.".into());
             cx.notify();
             return;
         }
-        let badge = self.g_badge.read(cx).value().trim().to_string();
-        let title = self.g_title.read(cx).value().trim().to_string();
-        let summary = self.g_summary.read(cx).value().trim().to_string();
-        let accent = parse_hex_color(
-            self.g_accent.read(cx).value().as_ref(),
-            palette::ACCENT_CYAN,
-        );
-
-        if let Some(course) = self.courses.get_mut(c_idx) {
-            course.bundle.glossary.insert(
-                token.clone(),
-                TokenDoc {
-                    badge: Cow::Owned(if badge.is_empty() {
-                        "TOKEN".to_string()
-                    } else {
-                        badge
-                    }),
-                    title: Cow::Owned(if title.is_empty() {
-                        token.clone()
-                    } else {
-                        title
-                    }),
-                    summary: Cow::Owned(summary),
-                    accent,
-                },
-            );
-            let slug = course.bundle.slug.clone();
-            self.mark_dirty(slug);
-            self.status_banner = Some((true, format!("Saved glossary token '{token}'.").into()));
-            cx.notify();
+        let note = TokenNote {
+            title: (!title_raw.is_empty()).then_some(title_raw),
+            body,
+            accent: self.note_accent,
+        };
+        let full = self.l_source.read(cx).value().to_string();
+        match upsert_note_in_source(&full, draft.range, &note) {
+            Ok((updated, new_sel)) => {
+                self.note_editor = None;
+                self.note_editor_error = None;
+                self.l_source.update(cx, |editor, cx| {
+                    editor.replace_all(updated, window, cx);
+                    editor.set_selected_range(new_sel, cx);
+                    editor.focus(window, cx);
+                });
+                cx.notify();
+            }
+            Err(err) => {
+                self.note_editor_error = Some(err.into());
+                cx.notify();
+            }
         }
+    }
+
+    fn remove_note_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.note_editor.clone() else {
+            return;
+        };
+        let full = self.l_source.read(cx).value().to_string();
+        self.note_editor = None;
+        self.note_editor_error = None;
+        if let Some((updated, new_sel)) = remove_note_in_source(&full, draft.range) {
+            self.l_source.update(cx, |editor, cx| {
+                editor.replace_all(updated, window, cx);
+                editor.set_selected_range(new_sel, cx);
+                editor.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    fn cancel_note_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.l_source
+            .update(cx, |editor, cx| editor.focus(window, cx));
+        cx.notify();
+    }
+
+    fn render_notes_strip(&self, notes: &[codestep::syntax::SourceNoteSpan], cx: &mut Context<Self>) -> impl IntoElement {
+        let active_range = self.note_editor.as_ref().map(|d| d.range.clone());
+
+        let pills: Vec<gpui::AnyElement> = notes
+            .iter()
+            .enumerate()
+            .map(|(idx, span)| {
+                let accent = span.note.accent.unwrap_or(palette::ACCENT_CYAN);
+                let is_editing = active_range
+                    .as_ref()
+                    .is_some_and(|r| *r == (span.marker_start..span.marker_end));
+                let title_label = span
+                    .note
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let preview = if span.target_text.chars().count() > 24 {
+                    let truncated: String = span.target_text.chars().take(23).collect();
+                    format!("{truncated}…")
+                } else {
+                    span.target_text.clone()
+                };
+                let label = match title_label {
+                    Some(t) => format!("{t} · {preview}"),
+                    None => preview,
+                };
+                let pill_id: SharedString = format!("st-note-pill-{idx}").into();
+                let halo = ((accent & 0x00ff_ffff) << 8) | 0x38;
+                let active_bg = ((accent & 0x00ff_ffff) << 8) | 0x1e;
+
+                div()
+                    .id(pill_id)
+                    .px_2()
+                    .py_0p5()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(if is_editing {
+                        rgba(active_bg)
+                    } else {
+                        rgb(0x111622)
+                    })
+                    .border_1()
+                    .border_color(rgb(if is_editing {
+                        accent
+                    } else {
+                        palette::BORDER_SUBTLE
+                    }))
+                    .hover(|s| s.border_color(rgb(accent)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_note_editor_from_pill(idx, window, cx);
+                    }))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .w(px(7.0))
+                            .h(px(7.0))
+                            .rounded_full()
+                            .bg(rgba(halo))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(div().w(px(4.0)).h(px(4.0)).rounded_full().bg(rgb(accent))),
+                    )
+                    .child(
+                        div()
+                            .font_family("JetBrainsMono Nerd Font")
+                            .text_xs()
+                            .text_color(rgb(if is_editing {
+                                palette::TEXT_TYPED
+                            } else {
+                                palette::TEXT_MUTED
+                            }))
+                            .child(label),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+
+        div()
+            .flex_shrink_0()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(0x0c1018))
+            .border_1()
+            .border_color(rgb(palette::BORDER_SUBTLE))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .children(pills)
+    }
+
+    fn render_note_editor_card(
+        &self,
+        draft: &NoteEditorDraft,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let border_accent = self.note_accent.unwrap_or(palette::ACCENT_CYAN);
+        let is_existing = draft.is_existing;
+
+        let swatches = NOTE_ACCENT_PRESETS.into_iter().map(|(name, color)| {
+            let is_sel = self.note_accent == Some(color);
+            let id: SharedString = format!("st-note-swatch-{name}").into();
+            div()
+                .id(id)
+                .w(px(14.0))
+                .h(px(14.0))
+                .rounded_full()
+                .cursor_pointer()
+                .bg(rgb(color))
+                .border_2()
+                .border_color(if is_sel {
+                    rgb(palette::TEXT_TYPED)
+                } else {
+                    rgba(0x00000000)
+                })
+                .hover(|s| s.border_color(rgb(palette::TEXT_MUTED)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.note_accent = if this.note_accent == Some(color) {
+                        None
+                    } else {
+                        Some(color)
+                    };
+                    this.note_editor_error = None;
+                    cx.notify();
+                }))
+        });
+
+        div()
+            .flex_shrink_0()
+            .p_2()
+            .rounded_lg()
+            .bg(rgb(0x111622))
+            .border_1()
+            .border_color(rgba(((border_accent & 0x00ff_ffff) << 8) | 0x66))
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .flex_shrink_0()
+                            .max_w(px(220.0))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_DIM))
+                                    .child("Note on"),
+                            )
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(rgb(0x090c12))
+                                    .font_family("JetBrainsMono Nerd Font")
+                                    .text_xs()
+                                    .text_color(rgb(border_accent))
+                                    .truncate()
+                                    .child(draft.target_preview.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(120.0))
+                            .child(Input::new(&self.note_title_input).small()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .flex_shrink_0()
+                            .children(swatches),
+                    )
+                    .child(
+                        Button::new("st-note-close-btn")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Close)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cancel_note_editor(window, cx);
+                            })),
+                    ),
+            )
+            .child(Textarea::new(&self.note_body_input))
+            .when_some(self.note_editor_error.clone(), |col, err| {
+                col.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette::TEXT_ERROR))
+                        .child(err),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        Button::new("st-note-save-btn")
+                            .primary()
+                            .xsmall()
+                            .label("Save")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.save_note_editor(window, cx);
+                            })),
+                    )
+                    .when(is_existing, |row| {
+                        row.child(
+                            Button::new("st-note-remove-btn")
+                                .danger()
+                                .xsmall()
+                                .label("Remove")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.remove_note_editor(window, cx);
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new("st-note-cancel-btn")
+                            .ghost()
+                            .xsmall()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.cancel_note_editor(window, cx);
+                            })),
+                    ),
+            )
     }
 
     fn handle_global_key(
@@ -3329,6 +3680,11 @@ impl StudioApp {
         cx: &mut Context<Self>,
     ) {
         let mods = &event.keystroke.modifiers;
+        if event.keystroke.key.as_str() == "escape" && self.more_menu_open {
+            self.more_menu_open = false;
+            cx.notify();
+            return;
+        }
         if (mods.control || mods.platform) && !mods.alt {
             match event.keystroke.key.as_str() {
                 "s" => {
@@ -3337,6 +3693,7 @@ impl StudioApp {
                 }
                 "/" => self.toggle_static_on_source_cursor(window, cx),
                 "k" => self.toggle_skip_on_source_selection(window, cx),
+                "m" => self.open_note_editor_from_source(window, cx),
                 "1" => self.set_lesson_tab(LessonTab::Edit, window, cx),
                 "2" => self.set_lesson_tab(LessonTab::Diff, window, cx),
                 "3" => self.set_lesson_tab(LessonTab::Preview, window, cx),
@@ -3679,169 +4036,6 @@ impl StudioApp {
                     .child(split_body)
                     .into_any_element()
             }
-            Selection::CourseGlossary(c_idx) => {
-                let Some(course) = self.courses.get(c_idx) else {
-                    return div().into_any_element();
-                };
-                let mut keys: Vec<String> = course.bundle.glossary.keys().cloned().collect();
-                keys.sort();
-
-                let token_rows: Vec<gpui::AnyElement> = keys
-                    .into_iter()
-                    .map(|k| {
-                        let doc = self.courses[c_idx].bundle.glossary[&k].clone();
-                        let edit_key = k.clone();
-                        let del_key = k.clone();
-                        let doc_for_edit = doc.clone();
-                        let row_id: SharedString = format!("st-g-row-{k}").into();
-                        let del_id: SharedString = format!("st-g-del-{k}").into();
-
-                        div()
-                            .id(row_id)
-                            .p_2()
-                            .rounded_md()
-                            .bg(rgb(0x111622))
-                            .border_1()
-                            .border_color(rgb(palette::BORDER_SUBTLE))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.g_token
-                                    .update(cx, |i, cx| i.set_value(edit_key.clone(), window, cx));
-                                this.g_badge.update(cx, |i, cx| {
-                                    i.set_value(doc_for_edit.badge.to_string(), window, cx)
-                                });
-                                this.g_title.update(cx, |i, cx| {
-                                    i.set_value(doc_for_edit.title.to_string(), window, cx)
-                                });
-                                this.g_summary.update(cx, |i, cx| {
-                                    i.set_value(doc_for_edit.summary.to_string(), window, cx)
-                                });
-                                this.g_accent.update(cx, |i, cx| {
-                                    i.set_value(
-                                        format!("#{:06x}", doc_for_edit.accent & 0x00ff_ffff),
-                                        window,
-                                        cx,
-                                    )
-                                });
-                            }))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(doc.accent))
-                                                    .child(k),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(rgb(palette::TEXT_DIM))
-                                                    .child(format!("[{}]", doc.badge)),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(rgb(palette::TEXT_MUTED))
-                                            .child(doc.summary.to_string()),
-                                    ),
-                            )
-                            .child(
-                                Button::new(del_id)
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Close)
-                                    .tooltip("Remove glossary token")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        if let Some(c) = this.courses.get_mut(c_idx) {
-                                            c.bundle.glossary.remove(&del_key);
-                                            let slug = c.bundle.slug.clone();
-                                            this.mark_dirty(slug);
-                                            cx.notify();
-                                        }
-                                    })),
-                            )
-                            .into_any_element()
-                    })
-                    .collect();
-
-                div()
-                    .id("st-glossary-pane")
-                    .size_full()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .pr_2()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(
-                        div()
-                            .pb_2()
-                            .border_b_1()
-                            .border_color(rgb(palette::BORDER_SUBTLE))
-                            .flex_shrink_0()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::TEXT_TYPED))
-                            .child("Course Glossary Tokens (click a token below to edit)"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap_3()
-                            .flex_shrink_0()
-                            .child(labeled_input("Token Key", &self.g_token).flex_1())
-                            .child(labeled_input("Badge", &self.g_badge).flex_1())
-                            .child(
-                                labeled_input("Accent Hex", &self.g_accent)
-                                    .w(px(136.0))
-                                    .flex_shrink_0(),
-                            ),
-                    )
-                    .child(labeled_input("Display Title", &self.g_title))
-                    .child(labeled_textarea("Tooltip Summary", &self.g_summary))
-                    .child(
-                        div().flex().flex_row().flex_shrink_0().child(
-                            Button::new("st-save-gloss-btn")
-                                .primary()
-                                .small()
-                                .icon(IconName::Plus)
-                                .label("Add / Update Token")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.save_glossary_entry(c_idx, cx);
-                                })),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .flex_shrink_0()
-                            .children(token_rows),
-                    )
-                    .into_any_element()
-            }
             Selection::Chapter { .. } => div()
                 .id("st-chapter-pane")
                 .size_full()
@@ -3900,30 +4094,20 @@ impl StudioApp {
                     .clone()
                     .unwrap_or_else(|| lesson.active_file.clone());
                 let is_editing_target = editing_file == lesson.active_file;
-                let summary_title = format!(
-                    "L{} · {}{}",
-                    lesson.number,
-                    lesson.title,
-                    if lesson.subtitle.trim().is_empty() {
-                        String::new()
-                    } else {
-                        format!(" — {}", lesson.subtitle)
-                    }
-                );
-                let slug_badge = lesson.id.clone();
+                let header_title = format!("L{} · {}", lesson.number, lesson.title);
 
                 let mode_switcher = ButtonGroup::new("st-lesson-mode-group").small().children(
                     [
-                        (LessonTab::Edit, "Edit (⌃1)", "Edit lesson source files"),
+                        (LessonTab::Edit, "Edit", "Edit lesson source files (⌃1)"),
                         (
                             LessonTab::Diff,
-                            "Diff (⌃2)",
-                            "Inspect unified diff against predecessor lesson",
+                            "Diff",
+                            "Inspect unified diff against predecessor lesson (⌃2)",
                         ),
                         (
                             LessonTab::Preview,
-                            "Learner Preview (⌃3)",
-                            "Interactive ghost-typing Learner POV",
+                            "Preview",
+                            "Interactive ghost-typing Learner POV (⌃3)",
                         ),
                     ]
                     .into_iter()
@@ -3977,39 +4161,26 @@ impl StudioApp {
                             })),
                     );
 
-                let lineage_bar = div()
+                let metadata_drawer = div()
                     .flex_shrink_0()
-                    .px_2p5()
-                    .py_1p5()
+                    .p_2p5()
                     .rounded_lg()
-                    .bg(if is_blank {
-                        rgba(0xfbbf2414)
-                    } else {
-                        rgb(0x111622)
-                    })
+                    .bg(rgb(0x111622))
                     .border_1()
-                    .border_color(rgb(if is_blank {
-                        palette::ACCENT_AMBER
-                    } else {
-                        palette::BORDER_SUBTLE
-                    }))
+                    .border_color(rgb(palette::BORDER_SUBTLE))
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
                     .gap_2()
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
+                            .justify_between()
                             .gap_2()
-                            .min_w_0()
-                            .child(if is_blank {
-                                Tag::warning().outline().small().child("BLANK SLATE")
-                            } else {
-                                Tag::info().outline().small().child("INHERITS")
-                            })
+                            .pb_1p5()
+                            .border_b_1()
+                            .border_color(rgb(palette::BORDER_SUBTLE))
                             .child(
                                 div()
                                     .min_w_0()
@@ -4027,266 +4198,239 @@ impl StudioApp {
                                     } else {
                                         "First lesson in course · Initial codebase".to_string()
                                     }),
+                            )
+                            .child(
+                                Button::new("st-blank-slate-btn")
+                                    .xsmall()
+                                    .label(if is_blank {
+                                        "Re-attach Inheritance"
+                                    } else {
+                                        "Blank Slate"
+                                    })
+                                    .when(is_blank, |b| b.warning())
+                                    .when(!is_blank, |b| b.secondary())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.toggle_blank_slate(
+                                            course_idx,
+                                            chapter_idx,
+                                            lesson_idx,
+                                            window,
+                                            cx,
+                                        );
+                                    })),
                             ),
                     )
                     .child(
-                        Button::new("st-blank-slate-btn")
-                            .xsmall()
-                            .label(if is_blank {
-                                "Re-attach Inheritance"
-                            } else {
-                                "Blank Slate"
-                            })
-                            .when(is_blank, |b| b.warning())
-                            .when(!is_blank, |b| b.secondary())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.toggle_blank_slate(
-                                    course_idx,
-                                    chapter_idx,
-                                    lesson_idx,
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    );
-
-                let metadata_bar = div()
-                    .flex_shrink_0()
-                    .rounded_lg()
-                    .bg(rgb(0x111622))
-                    .border_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
-                    .flex()
-                    .flex_col()
-                    .child(
                         div()
-                            .id("st-meta-summary-bar")
-                            .px_2p5()
-                            .py_1p5()
-                            .cursor_pointer()
                             .flex()
                             .flex_row()
-                            .items_center()
-                            .justify_between()
                             .gap_2()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.metadata_expanded = !this.metadata_expanded;
-                                cx.notify();
-                            }))
+                            .child(labeled_input("Lesson Slug", &self.l_slug).flex_1())
+                            .child(
+                                labeled_input("Number", &self.l_number)
+                                    .w(px(100.0))
+                                    .flex_shrink_0(),
+                            )
+                            .child(labeled_input("Title", &self.l_title).flex_1())
+                            .child(labeled_input("Subtitle", &self.l_subtitle).flex_1()),
+                    )
+                    .child(labeled_textarea("Lore / Context", &self.l_lore));
+
+                let tab_body: gpui::AnyElement = match self.lesson_tab {
+                    LessonTab::Edit => {
+                        let source_snapshot = self.l_source.read(cx).value().to_string();
+                        let file_notes = find_notes_in_source(&source_snapshot);
+                        let has_notes = !file_notes.is_empty();
+
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
                             .child(
                                 div()
                                     .flex()
                                     .flex_row()
+                                    .flex_wrap()
                                     .items_center()
-                                    .min_w_0()
-                                    .flex_1()
+                                    .justify_between()
                                     .gap_2()
-                                    .child(
-                                        Icon::new(if self.metadata_expanded {
-                                            IconName::ChevronDown
-                                        } else {
-                                            IconName::ChevronRight
-                                        })
-                                        .xsmall()
-                                        .text_color(rgb(palette::TEXT_DIM)),
-                                    )
-                                    .child(Tag::secondary().small().child(slug_badge))
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .flex_1()
-                                            .truncate()
-                                            .text_xs()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette::TEXT_TYPED))
-                                            .child(summary_title),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .flex_shrink_0()
-                                    .child(if self.metadata_expanded {
-                                        "Hide Metadata"
-                                    } else {
-                                        "Edit Metadata & Lore"
-                                    }),
-                            ),
-                    )
-                    .when(self.metadata_expanded, |col| {
-                        col.child(
-                            div()
-                                .px_2p5()
-                                .pb_2p5()
-                                .pt_1p5()
-                                .border_t_1()
-                                .border_color(rgb(palette::BORDER_SUBTLE))
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .gap_2()
-                                        .child(labeled_input("Lesson Slug", &self.l_slug).flex_1())
-                                        .child(
-                                            labeled_input("Number", &self.l_number)
-                                                .w(px(100.0))
-                                                .flex_shrink_0(),
-                                        )
-                                        .child(labeled_input("Title", &self.l_title).flex_1())
-                                        .child(
-                                            labeled_input("Subtitle", &self.l_subtitle).flex_1(),
-                                        ),
-                                )
-                                .child(labeled_textarea("Lore / Context", &self.l_lore)),
-                        )
-                    });
-
-                let tab_body: gpui::AnyElement = match self.lesson_tab {
-                    LessonTab::Edit => div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .flex_shrink_0()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .font_family("JetBrainsMono Nerd Font")
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(palette::TEXT_TYPED))
-                                                .child(editing_file),
-                                        )
-                                        .when(is_editing_target, |row| {
-                                            row.child(Tag::info().outline().small().child("TARGET"))
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            Button::new("st-toggle-skip-btn")
-                                                .secondary()
-                                                .xsmall()
-                                                .label("Toggle /*@skip*/ (⌃K)")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.toggle_skip_on_source_selection(
-                                                        window, cx,
-                                                    );
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("st-toggle-static-btn")
-                                                .secondary()
-                                                .xsmall()
-                                                .label("Toggle /// @static (⌃/)")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.toggle_static_on_source_cursor(window, cx);
-                                                })),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_h_0()
-                                .w_full()
-                                .child(Editor::new(&self.l_source).h_full()),
-                        )
-                        .when_some(self.compile_output.clone(), |pane, (ok, out)| {
-                            let copy_text = out.clone();
-                            pane.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
                                     .flex_shrink_0()
                                     .child(
                                         div()
                                             .flex()
                                             .flex_row()
                                             .items_center()
-                                            .justify_between()
-                                            .child(if ok {
-                                                Tag::success().outline().small().child("COMPILE OK")
-                                            } else {
-                                                Tag::danger()
-                                                    .outline()
-                                                    .small()
-                                                    .child("COMPILE ERROR")
-                                            })
+                                            .gap_1p5()
                                             .child(
                                                 div()
-                                                    .flex()
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .child(
-                                                        Clipboard::new("st-copy-compile-out")
-                                                            .value(copy_text)
-                                                            .tooltip("Copy compiler output"),
-                                                    )
-                                                    .child(
-                                                        Button::new("st-close-compile-out")
-                                                            .ghost()
-                                                            .xsmall()
-                                                            .icon(IconName::Close)
-                                                            .on_click(cx.listener(
-                                                                |this, _, _, cx| {
-                                                                    this.compile_output = None;
-                                                                    cx.notify();
-                                                                },
-                                                            )),
-                                                    ),
-                                            ),
+                                                    .font_family("JetBrainsMono Nerd Font")
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(palette::TEXT_TYPED))
+                                                    .child(editing_file),
+                                            )
+                                            .when(is_editing_target, |row| {
+                                                row.child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(rgb(palette::ACCENT_CYAN))
+                                                        .child("Target"),
+                                                )
+                                            }),
                                     )
                                     .child(
                                         div()
-                                            .id("studio-compile-out")
-                                            .max_h(px(140.0))
-                                            .p_2()
-                                            .rounded_lg()
-                                            .bg(rgb(0x090b0f))
-                                            .border_1()
-                                            .border_color(rgb(if ok {
-                                                palette::ACCENT_EMERALD
-                                            } else {
-                                                palette::TEXT_ERROR
-                                            }))
-                                            .font_family("JetBrainsMono Nerd Font")
-                                            .text_xs()
-                                            .text_color(rgb(if ok {
-                                                palette::ACCENT_EMERALD
-                                            } else {
-                                                palette::TEXT_ERROR
-                                            }))
-                                            .overflow_scrollbar()
-                                            .child(out),
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                Button::new("st-note-editor-btn")
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .label("+ Note (⌃M)")
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.open_note_editor_from_source(
+                                                            window, cx,
+                                                        );
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("st-toggle-skip-btn")
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .label("Skip (⌃K)")
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.toggle_skip_on_source_selection(
+                                                            window, cx,
+                                                        );
+                                                    })),
+                                            )
+                                            .child(
+                                                Button::new("st-toggle-static-btn")
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .label("Static (⌃/)")
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.toggle_static_on_source_cursor(
+                                                            window, cx,
+                                                        );
+                                                    })),
+                                            )
+                                            .when(has_notes, |row| {
+                                                let count = file_notes.len();
+                                                let btn = Button::new("st-notes-toggle-btn")
+                                                    .xsmall()
+                                                    .label(if self.notes_strip_open {
+                                                        format!("Notes ({count}) ▴")
+                                                    } else {
+                                                        format!("Notes ({count}) ▾")
+                                                    })
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.notes_strip_open =
+                                                            !this.notes_strip_open;
+                                                        cx.notify();
+                                                    }));
+                                                row.child(if self.notes_strip_open {
+                                                    btn.secondary()
+                                                } else {
+                                                    btn.ghost()
+                                                })
+                                            }),
                                     ),
                             )
-                        })
-                        .into_any_element(),
+                            .when(self.notes_strip_open && has_notes, |col| {
+                                col.child(self.render_notes_strip(&file_notes, cx))
+                            })
+                            .when_some(self.note_editor.as_ref(), |col, draft| {
+                                col.child(self.render_note_editor_card(draft, cx))
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .child(Editor::new(&self.l_source).h_full()),
+                            )
+                            .when_some(self.compile_output.clone(), |pane, (ok, out)| {
+                                let copy_text = out.clone();
+                                pane.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .flex_shrink_0()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .justify_between()
+                                                .child(if ok {
+                                                    Tag::success()
+                                                        .outline()
+                                                        .small()
+                                                        .child("COMPILE OK")
+                                                } else {
+                                                    Tag::danger()
+                                                        .outline()
+                                                        .small()
+                                                        .child("COMPILE ERROR")
+                                                })
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .child(
+                                                            Clipboard::new("st-copy-compile-out")
+                                                                .value(copy_text)
+                                                                .tooltip("Copy compiler output"),
+                                                        )
+                                                        .child(
+                                                            Button::new("st-close-compile-out")
+                                                                .ghost()
+                                                                .xsmall()
+                                                                .icon(IconName::Close)
+                                                                .on_click(cx.listener(
+                                                                    |this, _, _, cx| {
+                                                                        this.compile_output = None;
+                                                                        cx.notify();
+                                                                    },
+                                                                )),
+                                                        ),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("studio-compile-out")
+                                                .max_h(px(140.0))
+                                                .p_2()
+                                                .rounded_lg()
+                                                .bg(rgb(0x090b0f))
+                                                .border_1()
+                                                .border_color(rgb(if ok {
+                                                    palette::ACCENT_EMERALD
+                                                } else {
+                                                    palette::TEXT_ERROR
+                                                }))
+                                                .font_family("JetBrainsMono Nerd Font")
+                                                .text_xs()
+                                                .text_color(rgb(if ok {
+                                                    palette::ACCENT_EMERALD
+                                                } else {
+                                                    palette::TEXT_ERROR
+                                                }))
+                                                .overflow_scrollbar()
+                                                .child(out),
+                                        ),
+                                )
+                            })
+                            .into_any_element()
+                    }
                     LessonTab::Diff => self
                         .render_diff_tab(course_idx, chapter_idx, lesson_idx, cx)
                         .into_any_element(),
@@ -4310,17 +4454,58 @@ impl StudioApp {
                             .border_color(rgb(palette::BORDER_SUBTLE))
                             .flex()
                             .flex_row()
-                            .flex_wrap()
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(mode_switcher)
-                            .child(compile_controls),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(mode_switcher)
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(palette::TEXT_TYPED))
+                                            .child(header_title),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .flex_shrink_0()
+                                    .child({
+                                        let btn = Button::new("st-meta-toggle-btn")
+                                            .xsmall()
+                                            .label(if self.metadata_expanded {
+                                                "Metadata ▴"
+                                            } else {
+                                                "Metadata ▾"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.metadata_expanded = !this.metadata_expanded;
+                                                cx.notify();
+                                            }));
+                                        if self.metadata_expanded {
+                                            btn.secondary()
+                                        } else {
+                                            btn.ghost()
+                                        }
+                                    })
+                                    .child(compile_controls),
+                            ),
                     )
-                    .child(lineage_bar)
-                    .when(self.lesson_tab != LessonTab::Preview, |col| {
-                        col.child(metadata_bar)
-                    })
+                    .when(self.metadata_expanded, |col| col.child(metadata_drawer))
                     .child(tab_body)
                     .into_any_element()
             }
@@ -4422,10 +4607,11 @@ impl Render for StudioApp {
         let tree_w = (metrics.vp_w * 0.21).clamp(220.0, 320.0);
         let has_dirty = !self.dirty_courses.is_empty();
         let mode = self.mode();
-        let admin_badge_label = self
+        let mode_label = self
             .admin_auth
             .as_ref()
-            .map(|a| format!("ADMIN · {}", a.label()));
+            .map(|a| format!("Admin · {}", a.label()))
+            .unwrap_or_else(|| "Local".to_string());
         let can_sign_out = self
             .admin_auth
             .as_ref()
@@ -4487,25 +4673,14 @@ impl Render for StudioApp {
                         .child(
                             div()
                                 .id("studio-files-dock-tab")
-                                .w(px(metrics.dock_tab_w))
-                                .py_3()
-                                .rounded_lg()
-                                .bg(rgb(if self.left_files_open {
-                                    palette::BG_CARD
-                                } else {
-                                    palette::BG_BUTTON
-                                }))
-                                .border_1()
-                                .border_color(rgb(if self.left_files_open {
-                                    palette::ACCENT_CYAN
-                                } else {
-                                    palette::BORDER_SUBTLE
-                                }))
+                                .w(px(28.0))
+                                .h(px(28.0))
+                                .rounded_md()
                                 .cursor_pointer()
                                 .flex()
-                                .flex_col()
                                 .items_center()
-                                .gap_1p5()
+                                .justify_center()
+                                .hover(|s| s.bg(rgba(0xffffff0c)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.left_files_open = !this.left_files_open;
                                     if this.left_files_open && narrow_exclusive {
@@ -4524,17 +4699,10 @@ impl Render for StudioApp {
                                         if self.left_files_open {
                                             palette::ACCENT_CYAN
                                         } else {
-                                            palette::TEXT_MUTED
+                                            palette::TEXT_DIM
                                         },
                                     )),
-                                )
-                                .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
-                                    if self.left_files_open {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::BORDER_BUTTON
-                                    },
-                                ))),
+                                ),
                         ),
                 )
             })
@@ -4551,25 +4719,14 @@ impl Render for StudioApp {
                     .child(
                         div()
                             .id("studio-curriculum-dock-tab")
-                            .w(px(metrics.dock_tab_w))
-                            .py_3()
-                            .rounded_lg()
-                            .bg(rgb(if self.right_tree_open {
-                                palette::BG_CARD
-                            } else {
-                                palette::BG_BUTTON
-                            }))
-                            .border_1()
-                            .border_color(rgb(if self.right_tree_open {
-                                palette::ACCENT_PURPLE
-                            } else {
-                                palette::BORDER_SUBTLE
-                            }))
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded_md()
                             .cursor_pointer()
                             .flex()
-                            .flex_col()
                             .items_center()
-                            .gap_1p5()
+                            .justify_center()
+                            .hover(|s| s.bg(rgba(0xffffff0c)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.right_tree_open = !this.right_tree_open;
                                 if this.right_tree_open && narrow_exclusive {
@@ -4581,23 +4738,131 @@ impl Render for StudioApp {
                                 if self.right_tree_open {
                                     palette::ACCENT_PURPLE
                                 } else {
-                                    palette::TEXT_MUTED
-                                },
-                            )))
-                            .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
-                                if self.right_tree_open {
-                                    palette::ACCENT_PURPLE
-                                } else {
-                                    palette::BORDER_BUTTON
+                                    palette::TEXT_DIM
                                 },
                             ))),
                     ),
             );
 
+        let more_menu = div()
+            .id("st-more-menu")
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .w(px(196.0))
+            .p_1p5()
+            .rounded_lg()
+            .bg(rgb(0x111622))
+            .border_1()
+            .border_color(rgb(palette::BORDER_SUBTLE))
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .child(
+                Button::new("st-validate-btn")
+                    .ghost()
+                    .small()
+                    .w_full()
+                    .icon(IconName::Check)
+                    .label("Validate Course")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.more_menu_open = false;
+                        this.validate_selected_course(cx);
+                    })),
+            )
+            .child(
+                Button::new("st-bump-ver-btn")
+                    .ghost()
+                    .small()
+                    .w_full()
+                    .icon(IconName::ArrowUp)
+                    .label("Bump Version")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.more_menu_open = false;
+                        this.bump_selected_version(cx);
+                    })),
+            )
+            .child(
+                Button::new("st-export-btn")
+                    .ghost()
+                    .small()
+                    .w_full()
+                    .icon(IconName::FileText)
+                    .label("Export JSON")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.more_menu_open = false;
+                        this.export_selected_json(cx);
+                    })),
+            )
+            .child(
+                Button::new("st-reload-btn")
+                    .ghost()
+                    .small()
+                    .w_full()
+                    .icon(IconName::RefreshCw)
+                    .loading(self.loading)
+                    .label("Reload")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.more_menu_open = false;
+                        this.reload_courses(cx);
+                    })),
+            )
+            .when(mode == StudioMode::Contributor, |col| {
+                col.child(
+                    Button::new("st-pull-catalog-btn")
+                        .ghost()
+                        .small()
+                        .w_full()
+                        .icon(IconName::RefreshCw)
+                        .loading(self.loading)
+                        .label("Pull Live Catalog")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.more_menu_open = false;
+                            this.pull_public_catalog(cx);
+                        })),
+                )
+                .child(
+                    Button::new("st-admin-signin-btn")
+                        .ghost()
+                        .small()
+                        .w_full()
+                        .icon(IconName::User)
+                        .label("Admin Sign In")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.more_menu_open = false;
+                            this.open_admin_sign_in_dialog(window, cx);
+                        })),
+                )
+            })
+            .when(can_sign_out, |col| {
+                col.child(
+                    Button::new("st-admin-signout-btn")
+                        .ghost()
+                        .small()
+                        .w_full()
+                        .label("Sign Out")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.more_menu_open = false;
+                            this.sign_out(cx);
+                        })),
+                )
+            });
+
         div()
             .id("studio-root")
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::handle_global_key))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.more_menu_open {
+                        this.more_menu_open = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .flex()
             .flex_col()
             .size_full()
@@ -4609,7 +4874,6 @@ impl Render for StudioApp {
                 div()
                     .flex()
                     .flex_row()
-                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -4623,93 +4887,42 @@ impl Render for StudioApp {
                             .flex_row()
                             .items_center()
                             .gap_2p5()
-                            .child(Tag::primary().outline().small().child("CodeStep Studio"))
-                            .child(if let Some(label) = admin_badge_label {
-                                Tag::success().outline().small().child(label)
-                            } else {
-                                Tag::info().outline().small().child("CONTRIBUTOR · LOCAL")
-                            })
-                            .child(if self.saving || self.pr_creating {
-                                Tag::warning().outline().small().child("Working...")
-                            } else if has_dirty {
-                                Tag::warning().outline().small().child("● Unsaved changes")
-                            } else {
-                                Tag::success().outline().small().child("✓ Synced")
-                            }),
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_TYPED))
+                                    .child("CodeStep Studio"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_DIM))
+                                    .child(mode_label),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(if self.saving || self.pr_creating || has_dirty {
+                                        palette::ACCENT_AMBER
+                                    } else {
+                                        palette::ACCENT_EMERALD
+                                    }))
+                                    .child(if self.saving || self.pr_creating {
+                                        "Working..."
+                                    } else if has_dirty {
+                                        "● Unsaved"
+                                    } else {
+                                        "✓ Saved"
+                                    }),
+                            ),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_row()
-                            .flex_wrap()
                             .items_center()
-                            .gap_2()
-                            .child(
-                                Button::new("st-validate-btn")
-                                    .secondary()
-                                    .small()
-                                    .icon(IconName::Check)
-                                    .label("Validate")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.validate_selected_course(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("st-bump-ver-btn")
-                                    .secondary()
-                                    .small()
-                                    .icon(IconName::ArrowUp)
-                                    .label("Bump Version")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.bump_selected_version(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("st-export-btn")
-                                    .secondary()
-                                    .small()
-                                    .icon(IconName::FileText)
-                                    .label("Export JSON")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.export_selected_json(cx);
-                                    })),
-                            )
-                            .when(mode == StudioMode::Admin, |row| {
-                                row.child(
-                                    Button::new("st-sync-repo-btn")
-                                        .secondary()
-                                        .small()
-                                        .icon(IconName::FileText)
-                                        .label("Sync to courses/")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.sync_selected_to_repo(cx);
-                                        })),
-                                )
-                            })
-                            .when(mode == StudioMode::Contributor, |row| {
-                                row.child(
-                                    Button::new("st-pull-catalog-btn")
-                                        .secondary()
-                                        .small()
-                                        .icon(IconName::RefreshCw)
-                                        .loading(self.loading)
-                                        .label("Pull Live Catalog")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.pull_public_catalog(cx);
-                                        })),
-                                )
-                            })
-                            .child(
-                                Button::new("st-reload-btn")
-                                    .secondary()
-                                    .small()
-                                    .icon(IconName::RefreshCw)
-                                    .loading(self.loading)
-                                    .label("Reload")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reload_courses(cx);
-                                    })),
-                            )
+                            .gap_1p5()
                             .child(match mode {
                                 StudioMode::Admin => Button::new("st-save-btn")
                                     .success()
@@ -4718,51 +4931,72 @@ impl Render for StudioApp {
                                     .loading(self.saving)
                                     .label("Save to Supabase (⌃S)")
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        this.more_menu_open = false;
                                         this.save_selected_course(cx);
                                     })),
                                 StudioMode::Contributor => Button::new("st-save-local-btn")
-                                    .secondary()
+                                    .primary()
                                     .small()
                                     .icon(IconName::Check)
-                                    .label("Save Local (⌃S)")
+                                    .label("Save (⌃S)")
                                     .on_click(cx.listener(|this, _, _, cx| {
+                                        this.more_menu_open = false;
                                         this.save_selected_course(cx);
                                     })),
+                            })
+                            .when(mode == StudioMode::Admin, |row| {
+                                row.child(
+                                    Button::new("st-sync-repo-btn")
+                                        .secondary()
+                                        .small()
+                                        .icon(IconName::FileText)
+                                        .label("Sync to courses/")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.more_menu_open = false;
+                                            this.sync_selected_to_repo(cx);
+                                        })),
+                                )
                             })
                             .when(mode == StudioMode::Contributor, |row| {
                                 row.child(
                                     Button::new("st-create-pr-btn")
-                                        .primary()
+                                        .secondary()
                                         .small()
                                         .icon(IconName::ExternalLink)
                                         .loading(self.pr_creating)
                                         .label("Propose PR")
                                         .on_click(cx.listener(|this, _, _, cx| {
+                                            this.more_menu_open = false;
                                             this.prepare_pr_dialog(cx);
                                         })),
                                 )
-                                .child(
-                                    Button::new("st-admin-signin-btn")
-                                        .secondary()
-                                        .small()
-                                        .icon(IconName::User)
-                                        .label("Admin Sign In")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.open_admin_sign_in_dialog(window, cx);
-                                        })),
-                                )
                             })
-                            .when(can_sign_out, |row| {
-                                row.child(
-                                    Button::new("st-admin-signout-btn")
-                                        .secondary()
-                                        .small()
-                                        .label("Sign Out")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.sign_out(cx);
-                                        })),
-                                )
-                            }),
+                            .child(
+                                div()
+                                    .relative()
+                                    .child(
+                                        Button::new("st-more-btn")
+                                            .secondary()
+                                            .small()
+                                            .label("⋯")
+                                            .tooltip("More actions")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.more_menu_open = !this.more_menu_open;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .when(self.more_menu_open, |wrap| {
+                                        wrap.child(
+                                            div()
+                                                .absolute()
+                                                .right_0()
+                                                .top_full()
+                                                .mt_1()
+                                                .child(deferred(more_menu).with_priority(6)),
+                                        )
+                                    }),
+                            ),
                     ),
             )
             .when_some(self.status_banner.clone(), |root, (ok, msg)| {
@@ -4841,6 +5075,92 @@ fn toggle_skip_in_source(
     Some((out, new_cursor..new_cursor))
 }
 
+fn resolve_note_target_at_range(
+    source: &str,
+    range: std::ops::Range<usize>,
+) -> Result<(NoteEditorDraft, TokenNote), String> {
+    let start = range.start.min(range.end);
+    let end = range.start.max(range.end);
+    if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+        return Err("Invalid cursor or selection range.".to_string());
+    }
+
+    let existing = find_notes_in_source(source);
+    if start == end {
+        let Some(span) = existing
+            .into_iter()
+            .find(|s| s.marker_start <= start && start <= s.marker_end)
+        else {
+            return Err(
+                "Select target code on a single line or place the cursor inside an existing note."
+                    .to_string(),
+            );
+        };
+        let draft = NoteEditorDraft {
+            range: span.marker_start..span.marker_end,
+            target_preview: span.target_text,
+            is_existing: true,
+        };
+        return Ok((draft, span.note));
+    }
+
+    if let Some(span) = existing
+        .iter()
+        .find(|s| start >= s.marker_start && end <= s.marker_end)
+    {
+        let draft = NoteEditorDraft {
+            range: span.marker_start..span.marker_end,
+            target_preview: span.target_text.clone(),
+            is_existing: true,
+        };
+        return Ok((draft, span.note.clone()));
+    }
+
+    if existing
+        .iter()
+        .any(|s| start < s.marker_end && end > s.marker_start)
+    {
+        return Err("Selection overlaps an existing /*@note...*/ annotation.".to_string());
+    }
+
+    let selected = &source[start..end];
+    if selected.contains('\n') || selected.contains('\r') {
+        return Err("Note annotations must stay on a single physical line.".to_string());
+    }
+    let clean_preview = selected.replace(SKIP_OPEN, "").replace(SKIP_CLOSE, "");
+    if clean_preview.trim().is_empty() {
+        return Err("Annotated target cannot be empty.".to_string());
+    }
+
+    let line_start = source[..start].rfind('\n').map_or(0, |idx| idx + 1);
+    let line_end = source[start..]
+        .find('\n')
+        .map_or(source.len(), |idx| start + idx);
+    let line = &source[line_start..line_end];
+    let trimmed = line.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("/// @static") {
+        let leading_ws = line.len() - trimmed.len();
+        let after_static = rest.strip_prefix(' ').unwrap_or(rest);
+        let static_end = line_start + leading_ws + (line.len() - leading_ws - after_static.len());
+        if start < static_end {
+            return Err("Cannot wrap the /// @static prefix inside a note.".to_string());
+        }
+    }
+
+    Ok((
+        NoteEditorDraft {
+            range: start..end,
+            target_preview: clean_preview,
+            is_existing: false,
+        },
+        TokenNote {
+            title: None,
+            body: String::new(),
+            accent: None,
+        },
+    ))
+}
+
 fn main() {
     application()
         .with_assets(gpui_kit_assets::Assets)
@@ -4875,7 +5195,7 @@ mod tests {
         create_inherited_lesson, flush_source_if_present, inheritance_parent_snapshot,
         initial_sidebar_visibility, is_valid_hex_color, lesson_predecessor_label,
         move_lesson_in_course, next_unique_lesson_id, reorder_chapter_in_course,
-        reorder_lesson_in_chapter, toggle_skip_in_source,
+        reorder_lesson_in_chapter, resolve_note_target_at_range, toggle_skip_in_source,
     };
     use codestep::curriculum::{ChapterData, LessonData};
     use std::collections::BTreeMap;
@@ -4928,6 +5248,36 @@ mod tests {
 
         // Collapsed cursor outside any skip block is a no-op.
         assert!(toggle_skip_in_source(&unwrapped, 0..0).is_none());
+    }
+
+    #[test]
+    fn resolve_note_target_handles_selection_existing_and_errors() {
+        let src = "/// @static use gpui::div;\nlet card = /*@note[Card | #c084fc]: Flex box*/div().flex()/*@endnote*/;";
+
+        // Collapsed cursor inside existing note opens that note for editing.
+        let cursor_inside = src.find("div().flex()").unwrap() + 4;
+        let (draft, note) = resolve_note_target_at_range(src, cursor_inside..cursor_inside).unwrap();
+        assert!(draft.is_existing);
+        assert_eq!(draft.target_preview, "div().flex()");
+        assert_eq!(note.title.as_deref(), Some("Card"));
+        assert_eq!(note.accent, Some(0xc084fc));
+
+        // Collapsed cursor outside any note errors cleanly.
+        assert!(resolve_note_target_at_range(src, 0..0).is_err());
+
+        // Multi-line selection errors cleanly.
+        assert!(resolve_note_target_at_range(src, 12..35).is_err());
+
+        // Selection inside /// @static prefix errors cleanly.
+        assert!(resolve_note_target_at_range(src, 0..10).is_err());
+
+        // Selection on code after /// @static succeeds as a new note draft.
+        let use_start = src.find("gpui").unwrap();
+        let use_end = use_start + "gpui::div".len();
+        let (new_draft, new_note) = resolve_note_target_at_range(src, use_start..use_end).unwrap();
+        assert!(!new_draft.is_existing);
+        assert_eq!(new_draft.target_preview, "gpui::div");
+        assert!(new_note.body.is_empty());
     }
 
     #[test]

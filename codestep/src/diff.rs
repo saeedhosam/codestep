@@ -4,12 +4,11 @@
 //! type new or modified lines while unchanged inherited lines render as pre-filled `Context`
 //! and deleted lines render as non-editable `Removed` strikethrough rows (excluded from compile).
 
-use crate::glossary::{
-    LineKind, LineSpec, TokenDoc, parse_lesson_source_with_glossary,
-    strip_source_annotations_lines, tokenize_rust_line,
+use crate::syntax::{
+    LineKind, LineSpec, parse_lesson_source, strip_source_annotations_lines, tokenize_rust_line,
 };
 use similar::{ChangeTag, TextDiff};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// File-level diff classification between the previous lesson and the current lesson.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,22 +127,18 @@ pub fn diff_file_lines(prev_source: Option<&str>, curr_source: &str) -> Vec<Diff
 /// Parses `curr_source` into [`LineSpec`]s using an on-the-fly diff against `prev_source`.
 ///
 /// - When `prev_source` is `None` (first lesson, new file, or `blank_slate == true`), delegates
-///   directly to [`parse_lesson_source_with_glossary`].
+///   directly to [`parse_lesson_source`].
 /// - When `prev_source` is `Some(prev)`:
-///   - Unchanged lines become [`LineKind::Context`] (preserving tokenization & tooltips, with `auto_skip` cleared).
+///   - Unchanged lines become [`LineKind::Context`] (preserving syntax coloring & `/*@note...*/` comments from `curr_source`, with `auto_skip` cleared).
 ///   - Added/modified lines keep their parsed [`LineSpec`] from `curr_source`, preserving explicit
-///     `/// @static` (which stays [`LineKind::Context`]) and `/*@skip*/.../*@endskip*/` skip spans.
-///   - Deleted lines become [`LineKind::Removed`] (tokenized for display, never typed, excluded from compile).
-pub fn parse_lesson_file_with_diff(
-    prev_source: Option<&str>,
-    curr_source: &str,
-    extra: &HashMap<String, TokenDoc>,
-) -> Vec<LineSpec> {
+///     `/// @static` (which stays [`LineKind::Context`]), `/*@skip*/.../*@endskip*/`, and `/*@note...*/` comments.
+///   - Deleted lines become [`LineKind::Removed`] (syntax-colored for display with no notes, never typed, excluded from compile).
+pub fn parse_lesson_file_with_diff(prev_source: Option<&str>, curr_source: &str) -> Vec<LineSpec> {
     let Some(prev) = prev_source else {
-        return parse_lesson_source_with_glossary(curr_source, extra);
+        return parse_lesson_source(curr_source);
     };
 
-    let curr_parsed = parse_lesson_source_with_glossary(curr_source, extra);
+    let curr_parsed = parse_lesson_source(curr_source);
     let diff_lines = diff_file_lines(Some(prev), curr_source);
 
     let mut out = Vec::with_capacity(diff_lines.len());
@@ -173,7 +168,7 @@ pub fn parse_lesson_file_with_diff(
             }
             LineKind::Removed => {
                 out.push(LineSpec {
-                    spans: tokenize_rust_line(&dl.text, extra),
+                    spans: tokenize_rust_line(&dl.text),
                     kind: LineKind::Removed,
                 });
             }
@@ -185,6 +180,7 @@ pub fn parse_lesson_file_with_diff(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::syntax::palette;
 
     fn line_text(spec: &LineSpec) -> String {
         spec.spans.iter().map(|s| s.text.as_str()).collect()
@@ -303,21 +299,27 @@ mod tests {
     }
 
     #[test]
-    fn parse_lesson_file_with_diff_preserves_static_and_skip_annotations() {
-        let prev = "use gpui::div;\nfn old_fn() {}\nfn main() {\n}";
+    fn parse_lesson_file_with_diff_preserves_static_skip_and_note_annotations() {
+        let prev = "/*@note: Old note*/use gpui::div;/*@endnote*/\n/*@note: Removed*/fn old_fn() {}/*@endnote*/\nfn main() {\n}";
         let curr = concat!(
-            "use gpui::div;\n",
+            "/*@note[New Context Note]: Kept on context line*/use gpui::div;/*@endnote*/\n",
             "/// @static fn helper() {}\n",
             "fn main() {\n",
             "    let c = /*@skip*/rgb(0x22d3ee)/*@endskip*/;\n",
             "}"
         );
-        let extra = HashMap::new();
-        let specs = parse_lesson_file_with_diff(Some(prev), curr, &extra);
+        let specs = parse_lesson_file_with_diff(Some(prev), curr);
 
         assert_eq!(specs.len(), 6);
         assert_eq!(specs[0].kind, LineKind::Context);
         assert_eq!(line_text(&specs[0]), "use gpui::div;");
+        assert!(
+            specs[0]
+                .spans
+                .iter()
+                .all(|s| s.note.as_ref().and_then(|n| n.title.as_deref())
+                    == Some("New Context Note"))
+        );
 
         assert_eq!(specs[1].kind, LineKind::Removed);
         assert_eq!(line_text(&specs[1]), "fn old_fn() {}");
@@ -325,7 +327,13 @@ mod tests {
             specs[1]
                 .spans
                 .iter()
-                .any(|s| s.text == "fn" && s.doc.is_some())
+                .any(|s| s.text == "fn" && s.accent == Some(palette::ACCENT_PURPLE))
+        );
+        assert!(
+            specs[1]
+                .spans
+                .iter()
+                .all(|s| s.note.is_none() && s.note_group.is_none())
         );
 
         // Explicit `/// @static` on a newly added line stays Context!
@@ -363,9 +371,8 @@ mod tests {
     #[test]
     fn parse_lesson_file_with_diff_delegates_when_prev_is_none() {
         let curr = "/// @static use gpui::div;\nfn main() {}";
-        let extra = HashMap::new();
-        let via_diff = parse_lesson_file_with_diff(None, curr, &extra);
-        let direct = parse_lesson_source_with_glossary(curr, &extra);
+        let via_diff = parse_lesson_file_with_diff(None, curr);
+        let direct = parse_lesson_source(curr);
         assert_eq!(via_diff, direct);
     }
 
@@ -390,7 +397,7 @@ mod tests {
         assert_eq!(lines[1].text, "");
         assert_eq!(lines[1].new_line, Some(2));
 
-        let specs = parse_lesson_file_with_diff(Some(prev), curr, &HashMap::new());
+        let specs = parse_lesson_file_with_diff(Some(prev), curr);
         assert_eq!(specs.len(), 2);
         assert_eq!(specs[0].kind, LineKind::Context);
         assert_eq!(specs[1].kind, LineKind::Context);
@@ -402,5 +409,18 @@ mod tests {
         assert_eq!(blank_lines.len(), 2);
         assert_eq!(blank_lines[1].kind, LineKind::Added);
         assert_eq!(blank_lines[1].text, "");
+    }
+
+    #[test]
+    fn note_only_diff_does_not_mark_file_modified() {
+        let mut prev = BTreeMap::new();
+        prev.insert("src/main.rs".to_string(), "fn main() {}\n".to_string());
+        let mut curr = BTreeMap::new();
+        curr.insert(
+            "src/main.rs".to_string(),
+            "/*@note: Entry point*/fn main() {}/*@endnote*/\n".to_string(),
+        );
+        let st = diff_file_statuses(&prev, &curr, false);
+        assert_eq!(st["src/main.rs"], FileDiffStatus::Unchanged);
     }
 }

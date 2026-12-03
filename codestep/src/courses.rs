@@ -1,8 +1,8 @@
 use crate::curriculum::{
-    ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, TokenDoc, parse_hex_color,
+    ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, parse_hex_color,
 };
-use crate::glossary::palette;
 use crate::storage::courses_dir;
+use crate::syntax::palette;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -136,8 +136,6 @@ struct RemoteCourseRow {
     runner_kind: RunnerKind,
     #[serde(default)]
     runner_config: RunnerConfig,
-    #[serde(default)]
-    glossary: HashMap<String, TokenDoc>,
     #[serde(default, alias = "seasons")]
     chapters: Vec<RemoteChapterRow>,
 }
@@ -254,7 +252,7 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
     let (base_url, api_key) = supabase_config();
     let encoded_slug = percent_encode_query_value(slug);
     let endpoint_v2 = format!(
-        "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))"
+        "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))"
     );
 
     let agent = http_agent();
@@ -269,7 +267,7 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
         Err(ureq::Error::Status(400, _)) => {
             // Backward compatibility when remote PostgREST schema has not yet applied migration 0003.
             let endpoint_legacy = format!(
-                "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,glossary,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
+                "{base_url}/rest/v1/courses?slug=eq.{encoded_slug}&published=eq.true&select=slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config,seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source))"
             );
             agent
                 .get(&endpoint_legacy)
@@ -346,7 +344,6 @@ fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
         version: row.version,
         runner_kind: row.runner_kind,
         runner_config: row.runner_config,
-        glossary: row.glossary,
         chapters,
     }
 }

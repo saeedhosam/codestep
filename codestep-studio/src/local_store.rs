@@ -1,7 +1,7 @@
 use crate::supabase_admin::AdminCourse;
 use codestep::courses::{bundled_courses, fetch_catalog, fetch_remote_course};
 use codestep::curriculum::validate_lesson_file_set;
-use codestep::glossary::{parse_lesson_source_with_glossary, strip_source_annotations};
+use codestep::syntax::{parse_lesson_source, strip_source_annotations, validate_note_annotations};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -221,8 +221,8 @@ pub fn safe_course_slug(slug: &str) -> String {
     }
 }
 
-/// Validates a course using `course-validate` (matching CI) plus glossary parser round-trip
-/// checks for every lesson. Returns all validation errors found (empty means valid).
+/// Validates a course using `course-validate` (matching CI) plus note annotation validation
+/// and syntax parser round-trip checks for every lesson. Returns all validation errors found.
 pub fn validate_course_all(course: &AdminCourse) -> Vec<String> {
     let mut errors = match serde_json::to_string(course) {
         Ok(json) => match course_validate::validate_bundle_json(&json) {
@@ -248,7 +248,16 @@ pub fn validate_course_all(course: &AdminCourse) -> Vec<String> {
                 ));
             }
             for (path, content) in &resolved {
-                let parsed = parse_lesson_source_with_glossary(content, &course.bundle.glossary);
+                if let Err(err) = validate_note_annotations(content) {
+                    let msg = format!(
+                        "Course '{}' C{}L{} ({}) file '{path}': {err}",
+                        course.bundle.slug, chapter.number, lesson.number, lesson.id
+                    );
+                    if !errors.contains(&msg) {
+                        errors.push(msg);
+                    }
+                }
+                let parsed = parse_lesson_source(content);
                 let expected_lines: Vec<String> = strip_source_annotations(content)
                     .lines()
                     .map(String::from)
@@ -547,14 +556,18 @@ mod tests {
     }
 
     #[test]
-    fn validate_course_all_checks_schema_and_glossary_round_trip() {
+    fn validate_course_all_checks_schema_and_syntax_round_trip() {
         let mut course = AdminCourse::new_draft("../bad-slug".to_string());
         let errs = validate_course_all(&course);
         assert!(!errs.is_empty());
 
         course.bundle.slug = "good-slug".to_string();
-        course.bundle.chapters[0].lessons[0].source =
-            "/// @static use std::io;\n/// @static   \nfn main() {}".to_string();
+        let lesson_src =
+            "/// @static use std::io;\n/// @static   \nfn main() { /*@note[Entry | #22d3ee]: Program start*/println!(\"hi\");/*@endnote*/ }".to_string();
+        course.bundle.chapters[0].lessons[0].source = lesson_src.clone();
+        course.bundle.chapters[0].lessons[0]
+            .files
+            .insert("src/main.rs".to_string(), lesson_src);
         assert!(validate_course(&course).is_ok());
 
         // Duplicate lesson id should be caught by course-validate.

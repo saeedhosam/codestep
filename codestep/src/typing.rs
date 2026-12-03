@@ -1,7 +1,7 @@
 //! Pure, GPUI-free interactive typing state machine shared between `codestep` and
 //! `codestep-studio` Learner Preview.
 
-use crate::glossary::{LineKind, LineSpec, TokenDoc, TokenSpan};
+use crate::syntax::{LineKind, LineSpec, TokenSpan};
 use std::collections::HashSet;
 
 /// Aggregate typing progress and accuracy statistics for a [`TypingSession`].
@@ -512,25 +512,6 @@ impl TypingSession {
         find_active_skip_run(&line.spans, self.cursor_col)
     }
 
-    pub fn cursor_doc(&self) -> Option<(usize, usize, TokenDoc)> {
-        let line = self.lines.get(self.cursor_line)?;
-        if !line.is_editable() {
-            return None;
-        }
-        let mut offset = 0usize;
-        for (span_idx, span) in line.spans.iter().enumerate() {
-            let len = span.text.chars().count();
-            if self.cursor_col >= offset && self.cursor_col < offset + len {
-                return span
-                    .doc
-                    .as_ref()
-                    .map(|doc| (self.cursor_line, span_idx, doc.clone()));
-            }
-            offset += len;
-        }
-        None
-    }
-
     pub fn line_has_typing_error(&self, line_idx: usize) -> bool {
         let Some(line) = self.lines.get(line_idx) else {
             return false;
@@ -551,14 +532,13 @@ impl TypingSession {
 mod tests {
     use super::*;
     use crate::diff::parse_lesson_file_with_diff;
-    use crate::glossary::parse_lesson_source_with_glossary;
-    use std::collections::HashMap;
+    use crate::syntax::parse_lesson_source;
 
     #[test]
     fn removed_lines_are_excluded_from_assemble_source_and_line_mapping() {
         let prev = "fn main() {\n    let old = 1;\n}";
         let curr = "fn main() {\n    let new = 2;\n}";
-        let specs = parse_lesson_file_with_diff(Some(prev), curr, &HashMap::new());
+        let specs = parse_lesson_file_with_diff(Some(prev), curr);
         let mut session = TypingSession::new(specs);
 
         // Display lines: 0=Context("fn main() {"), 1=Removed("    let old = 1;"), 2=Added("    let new = 2;"), 3=Context("}")
@@ -589,7 +569,7 @@ mod tests {
     #[test]
     fn typing_backspace_ctrl_w_enter_and_skip_tab_work() {
         let src = "/// @static fn main() {\n    let c = /*@skip*/rgb(0x22d3ee)/*@endskip*/;\n    println!(\"{c:?}\");\n/// @static }";
-        let specs = parse_lesson_source_with_glossary(src, &HashMap::new());
+        let specs = parse_lesson_source(src);
         let mut session = TypingSession::new(specs);
 
         assert_eq!(session.cursor_line, 1);
@@ -623,7 +603,7 @@ mod tests {
     #[test]
     fn reset_auto_complete_and_restore_round_trip() {
         let src = "/// @static use std::fmt;\nlet a = 1;\nlet b = 2;";
-        let specs = parse_lesson_source_with_glossary(src, &HashMap::new());
+        let specs = parse_lesson_source(src);
         let mut session = TypingSession::new(specs);
 
         session.auto_complete();
@@ -644,14 +624,10 @@ mod tests {
     }
 
     #[test]
-    fn cursor_doc_and_multibyte_utf8_editing() {
+    fn multibyte_utf8_editing_works() {
         let src = "let msg = \"🚀 café\";";
-        let specs = parse_lesson_source_with_glossary(src, &HashMap::new());
+        let specs = parse_lesson_source(src);
         let mut session = TypingSession::new(specs);
-
-        let doc = session.cursor_doc();
-        assert!(doc.is_some());
-        assert_eq!(doc.unwrap().2.title.as_ref(), "let");
 
         for ch in src.chars() {
             session.handle_char(ch);

@@ -1,7 +1,7 @@
 use crate::CodeStepApp;
 use crate::courses::CourseSummary;
 use crate::curriculum::CourseBundle;
-use crate::glossary::palette;
+use crate::syntax::palette;
 use crate::layout::LayoutMetrics;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
 use gpui_component::alert::Alert;
@@ -30,11 +30,11 @@ impl CodeStepApp {
         let card_w = ((content_w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
 
         let status_tag = if self.catalog_loading {
-            Tag::warning().outline().small().child("SYNCING")
+            Some(Tag::warning().outline().small().child("Syncing..."))
         } else if self.catalog_error.is_some() {
-            Tag::danger().outline().small().child("OFFLINE")
+            Some(Tag::danger().outline().small().child("Offline"))
         } else {
-            Tag::success().outline().small().child("SUPABASE LIVE")
+            None
         };
 
         let continue_course: Option<&CourseBundle> = self
@@ -52,8 +52,11 @@ impl CodeStepApp {
         let catalog_cards: Vec<gpui::AnyElement> = self
             .remote_catalog
             .iter()
+            .filter(|summary| !self.installed_courses.iter().any(|c| c.slug == summary.slug))
             .map(|summary| self.render_catalog_course_card(summary, card_w, cx))
             .collect();
+        let show_catalog_section =
+            !catalog_cards.is_empty() || self.catalog_loading || self.catalog_error.is_some();
 
         div()
             .id("home-root")
@@ -79,28 +82,21 @@ impl CodeStepApp {
                     .child(
                         div()
                             .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_3()
-                            .child(Tag::primary().outline().child("CodeStep"))
+                            .flex_col()
+                            .gap_0p5()
                             .child(
                                 div()
-                                    .flex()
-                                    .flex_col()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::TEXT_TYPED))
+                                    .child("CodeStep"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_DIM))
                                     .child(
-                                        div()
-                                            .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(palette::TEXT_TYPED))
-                                            .child("Interactive Coding Courses"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(palette::TEXT_DIM))
-                                            .child(
-                                                "Download any course for offline practice and real compiler feedback",
-                                            ),
+                                        "Interactive coding courses for offline practice and real compiler feedback",
                                     ),
                             ),
                     )
@@ -110,14 +106,14 @@ impl CodeStepApp {
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(status_tag)
+                            .when_some(status_tag, |row, tag| row.child(tag))
                             .child(
                                 Button::new("home-refresh-btn")
-                                    .secondary()
+                                    .ghost()
                                     .small()
                                     .icon(IconName::RefreshCw)
                                     .loading(self.catalog_loading)
-                                    .label("Refresh Catalog")
+                                    .tooltip("Refresh Catalog")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.refresh_catalog(cx);
                                     })),
@@ -242,65 +238,65 @@ impl CodeStepApp {
                                 ),
                         )
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .child(format!(
-                                        "COURSE CATALOG ({})",
-                                        self.remote_catalog.len()
-                                    )),
-                            )
-                            .when(self.catalog_loading && catalog_cards.is_empty(), |sec| {
-                                sec.child(
+                    .when(show_catalog_section, |body| {
+                        let catalog_count = catalog_cards.len();
+                        body.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2p5()
+                                .child(
                                     div()
-                                        .p_5()
-                                        .rounded_xl()
-                                        .bg(rgb(palette::BG_CARD))
-                                        .border_1()
-                                        .border_color(rgb(palette::BORDER_SUBTLE))
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2()
                                         .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(palette::TEXT_MUTED))
-                                        .child(Spinner::new().small())
-                                        .child("Loading courses from Supabase..."),
+                                        .child(format!("COURSE CATALOG ({catalog_count})")),
                                 )
-                            })
-                            .when(!self.catalog_loading && catalog_cards.is_empty(), |sec| {
-                                sec.child(
-                                    div()
-                                        .p_5()
-                                        .rounded_xl()
-                                        .bg(rgb(palette::BG_CARD))
-                                        .border_1()
-                                        .border_color(rgb(palette::BORDER_SUBTLE))
-                                        .text_xs()
-                                        .text_color(rgb(palette::TEXT_DIM))
-                                        .child(
-                                            "No remote courses loaded yet. Check your connection and click Refresh Catalog.",
-                                        ),
-                                )
-                            })
-                            .when(!catalog_cards.is_empty(), |sec| {
-                                sec.child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .flex_wrap()
-                                        .gap(px(gap))
-                                        .children(catalog_cards),
-                                )
-                            }),
-                    ),
+                                .when(self.catalog_loading && catalog_cards.is_empty(), |sec| {
+                                    sec.child(
+                                        div()
+                                            .p_5()
+                                            .rounded_xl()
+                                            .bg(rgb(palette::BG_CARD))
+                                            .border_1()
+                                            .border_color(rgb(palette::BORDER_SUBTLE))
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .text_xs()
+                                            .text_color(rgb(palette::TEXT_MUTED))
+                                            .child(Spinner::new().small())
+                                            .child("Loading courses from Supabase..."),
+                                    )
+                                })
+                                .when(!self.catalog_loading && catalog_cards.is_empty(), |sec| {
+                                    sec.child(
+                                        div()
+                                            .p_5()
+                                            .rounded_xl()
+                                            .bg(rgb(palette::BG_CARD))
+                                            .border_1()
+                                            .border_color(rgb(palette::BORDER_SUBTLE))
+                                            .text_xs()
+                                            .text_color(rgb(palette::TEXT_DIM))
+                                            .child(
+                                                "No remote courses loaded yet. Check your connection and click Refresh.",
+                                            ),
+                                    )
+                                })
+                                .when(!catalog_cards.is_empty(), |sec| {
+                                    sec.child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .flex_wrap()
+                                            .gap(px(gap))
+                                            .children(catalog_cards),
+                                    )
+                                }),
+                        )
+                    }),
             )
     }
 
@@ -347,26 +343,9 @@ impl CodeStepApp {
                     .gap_2()
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(Tag::info().outline().small().child(course.language.clone()))
-                                    .child(Tag::secondary().small().child(course.difficulty.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(palette::TEXT_DIM))
-                                    .child(format!("v{}", course.version)),
-                            ),
+                            .text_xs()
+                            .text_color(rgb(palette::TEXT_DIM))
+                            .child(format!("{} · {}", course.language, course.difficulty)),
                     )
                     .child(
                         div()
@@ -545,32 +524,14 @@ impl CodeStepApp {
                     .gap_2()
                     .child(
                         div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        Tag::info()
-                                            .outline()
-                                            .small()
-                                            .child(summary.language.clone()),
-                                    )
-                                    .child(
-                                        Tag::secondary().small().child(summary.difficulty.clone()),
-                                    ),
-                            )
-                            .child(div().text_xs().text_color(rgb(palette::TEXT_DIM)).child(
-                                format!(
-                                    "{} chapters · {} lessons",
-                                    summary.chapter_count, summary.lesson_count
-                                ),
+                            .text_xs()
+                            .text_color(rgb(palette::TEXT_DIM))
+                            .child(format!(
+                                "{} · {} · {} ch · {} lessons",
+                                summary.language,
+                                summary.difficulty,
+                                summary.chapter_count,
+                                summary.lesson_count
                             )),
                     )
                     .child(

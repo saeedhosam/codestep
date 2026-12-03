@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-pub(crate) use codestep::{courses, curriculum, diff, glossary, layout, sandbox, storage, typing};
+pub(crate) use codestep::{courses, curriculum, diff, layout, sandbox, storage, syntax, typing};
 mod home;
 mod preview;
 mod shortcuts;
@@ -18,7 +18,7 @@ use gpui::{
     ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
     deferred, div, point, prelude::*, px, rgb, rgba,
 };
-use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
@@ -42,21 +42,6 @@ use typing::TypingSession;
 pub(crate) enum AppScreen {
     Home,
     Workspace,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TriggerSource {
-    Typing,
-    Hover,
-    Pinned,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-struct ActiveDoc {
-    source: TriggerSource,
-    line_idx: usize,
-    span_idx: usize,
-    doc: TokenDoc,
 }
 
 pub(crate) struct CodeStepApp {
@@ -97,9 +82,8 @@ pub(crate) struct CodeStepApp {
     pub(crate) file_diff_statuses: BTreeMap<String, FileDiffStatus>,
     saved_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
     lesson_target_lens: HashMap<String, usize>,
-    hovered_doc: Option<(usize, usize, TokenDoc)>,
-    pinned_doc: Option<(usize, usize, TokenDoc)>,
-    muted_docs: HashSet<String>,
+    hovered_note: Option<(usize, u32, TokenNote)>,
+    pinned_note: Option<(usize, u32, TokenNote)>,
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
@@ -107,7 +91,6 @@ pub(crate) struct CodeStepApp {
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
     pending_terminal_scroll: bool,
-    last_trigger: TriggerSource,
     last_viewport_width: f32,
 }
 
@@ -141,7 +124,7 @@ fn build_lesson_sessions(
         } else {
             prev_files.get(path).map(String::as_str)
         };
-        let specs = parse_lesson_file_with_diff(prev_src, curr_src, &course.glossary);
+        let specs = parse_lesson_file_with_diff(prev_src, curr_src);
         let mut session = TypingSession::new(specs);
         if let Some(saved) = saved_files.and_then(|m| m.get(path)).map(String::as_str) {
             session.restore(saved);
@@ -226,7 +209,6 @@ impl CodeStepApp {
         } else {
             14.0
         };
-        let muted_docs: HashSet<String> = all_progress.muted_docs.iter().cloned().collect();
         let preview_view = cx.new(|_| PreviewView::new());
         let course_progress_cache: HashMap<String, (usize, usize)> = installed_courses
             .iter()
@@ -276,9 +258,8 @@ impl CodeStepApp {
             file_diff_statuses: BTreeMap::new(),
             saved_files_by_lesson: HashMap::new(),
             lesson_target_lens: HashMap::new(),
-            hovered_doc: None,
-            pinned_doc: None,
-            muted_docs,
+            hovered_note: None,
+            pinned_note: None,
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
             readonly_editor: None,
@@ -286,7 +267,6 @@ impl CodeStepApp {
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
             pending_terminal_scroll: false,
-            last_trigger: TriggerSource::Typing,
             last_viewport_width: 0.0,
         };
         app.refresh_catalog(cx);
@@ -510,14 +490,13 @@ impl CodeStepApp {
         self.saved_files_by_lesson = saved_files_by_lesson;
         self.lesson_target_lens = lesson_target_lens;
         self.lesson_matched_cache = lesson_matched_cache;
-        self.hovered_doc = None;
-        self.pinned_doc = None;
+        self.hovered_note = None;
+        self.pinned_note = None;
         self.collapsed_dirs.clear();
         self.viewing_file = None;
         self.readonly_editor = None;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
-        self.last_trigger = TriggerSource::Typing;
         self.persist_progress();
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -527,8 +506,8 @@ impl CodeStepApp {
         self.persist_progress();
         self.selector_open = false;
         self.preview_open = false;
-        self.hovered_doc = None;
-        self.pinned_doc = None;
+        self.hovered_note = None;
+        self.pinned_note = None;
         self.viewing_file = None;
         self.readonly_editor = None;
         self.cancel_active_run();
@@ -623,10 +602,7 @@ impl CodeStepApp {
             );
         }
 
-        let mut muted: Vec<String> = self.muted_docs.iter().cloned().collect();
-        muted.sort();
         self.all_progress.code_font_px = self.code_font_px;
-        self.all_progress.muted_docs = muted;
         if let Err(err) = save_progress(&self.all_progress) {
             self.catalog_error = Some(format!("Progress save failed: {err}").into());
         }
@@ -734,8 +710,8 @@ impl CodeStepApp {
             self.code_scroll.set_offset(point(px(0.0), px(0.0)));
             window.focus(&editor_focus, cx);
         }
-        self.hovered_doc = None;
-        self.pinned_doc = None;
+        self.hovered_note = None;
+        self.pinned_note = None;
         cx.notify();
     }
 
@@ -757,7 +733,7 @@ impl CodeStepApp {
             if let Some(deleted_src) = prev_files.get(path) {
                 format!(
                     "// {path} (deleted in this lesson)\n{}",
-                    codestep::glossary::strip_source_annotations(deleted_src)
+                    codestep::syntax::strip_source_annotations(deleted_src)
                 )
             } else {
                 let mut found: Option<String> = None;
@@ -780,7 +756,7 @@ impl CodeStepApp {
             }
         };
 
-        codestep::glossary::strip_source_annotations(&raw_source)
+        codestep::syntax::strip_source_annotations(&raw_source)
     }
 
     fn request_scroll_sync(&mut self) {
@@ -909,8 +885,8 @@ impl CodeStepApp {
         self.compiler_error_lines.clear();
         self.compiler_error_map.clear();
 
-        self.hovered_doc = None;
-        self.pinned_doc = None;
+        self.hovered_note = None;
+        self.pinned_note = None;
         self.viewing_file = None;
         self.readonly_editor = None;
         self.preview_open = false;
@@ -918,7 +894,6 @@ impl CodeStepApp {
         self.terminal_status = "IDLE".into();
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
-        self.last_trigger = TriggerSource::Typing;
         self.persist_progress();
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -1084,8 +1059,7 @@ impl CodeStepApp {
             return;
         }
         session.move_cursor(line_idx, col);
-        self.pinned_doc = None;
-        self.last_trigger = TriggerSource::Typing;
+        self.pinned_note = None;
         self.request_scroll_sync();
     }
 
@@ -1164,41 +1138,6 @@ impl CodeStepApp {
         }
     }
 
-    fn typing_doc(&self) -> Option<ActiveDoc> {
-        let (line_idx, span_idx, doc) = self.active_session()?.cursor_doc()?;
-        if self.muted_docs.contains(doc.title.as_ref()) {
-            return None;
-        }
-        Some(ActiveDoc {
-            source: TriggerSource::Typing,
-            line_idx,
-            span_idx,
-            doc,
-        })
-    }
-
-    fn inspect_doc(&self) -> Option<ActiveDoc> {
-        if let Some((line_idx, span_idx, doc)) = &self.pinned_doc {
-            return Some(ActiveDoc {
-                source: TriggerSource::Pinned,
-                line_idx: *line_idx,
-                span_idx: *span_idx,
-                doc: doc.clone(),
-            });
-        }
-        if let Some((line_idx, span_idx, doc)) = &self.hovered_doc
-            && !self.muted_docs.contains(doc.title.as_ref())
-        {
-            return Some(ActiveDoc {
-                source: TriggerSource::Hover,
-                line_idx: *line_idx,
-                span_idx: *span_idx,
-                doc: doc.clone(),
-            });
-        }
-        None
-    }
-
     fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -1253,8 +1192,7 @@ impl CodeStepApp {
                 session.handle_ctrl_w();
             }
             self.sync_active_compiler_errors();
-            self.pinned_doc = None;
-            self.last_trigger = TriggerSource::Typing;
+            self.pinned_note = None;
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
@@ -1273,8 +1211,8 @@ impl CodeStepApp {
                 self.selector_open = false;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
-            } else if self.pinned_doc.is_some() {
-                self.pinned_doc = None;
+            } else if self.pinned_note.is_some() {
+                self.pinned_note = None;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
             } else if self.viewing_file.is_some() {
@@ -1345,8 +1283,7 @@ impl CodeStepApp {
                     session.handle_backspace();
                 }
                 self.sync_active_compiler_errors();
-                self.pinned_doc = None;
-                self.last_trigger = TriggerSource::Typing;
+                self.pinned_note = None;
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1357,8 +1294,7 @@ impl CodeStepApp {
                     session.handle_delete();
                 }
                 self.sync_active_compiler_errors();
-                self.pinned_doc = None;
-                self.last_trigger = TriggerSource::Typing;
+                self.pinned_note = None;
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1369,8 +1305,7 @@ impl CodeStepApp {
                     session.handle_tab();
                 }
                 self.sync_active_compiler_errors();
-                self.pinned_doc = None;
-                self.last_trigger = TriggerSource::Typing;
+                self.pinned_note = None;
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1380,8 +1315,7 @@ impl CodeStepApp {
                 if let Some(session) = self.active_session_mut() {
                     session.handle_enter();
                 }
-                self.pinned_doc = None;
-                self.last_trigger = TriggerSource::Typing;
+                self.pinned_note = None;
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1399,8 +1333,7 @@ impl CodeStepApp {
                 }
             }
             self.sync_active_compiler_errors();
-            self.pinned_doc = None;
-            self.last_trigger = TriggerSource::Typing;
+            self.pinned_note = None;
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
@@ -1409,8 +1342,7 @@ impl CodeStepApp {
                 session.handle_char(' ');
             }
             self.sync_active_compiler_errors();
-            self.pinned_doc = None;
-            self.last_trigger = TriggerSource::Typing;
+            self.pinned_note = None;
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
@@ -1541,15 +1473,12 @@ impl CodeStepApp {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_line(
         &self,
         session: &TypingSession,
         line_idx: usize,
         line: &LineSpec,
         is_readonly_view: bool,
-        typing_doc: Option<&ActiveDoc>,
-        hover_doc: Option<&ActiveDoc>,
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -1589,157 +1518,205 @@ impl CodeStepApp {
 
         let mut span_elements = Vec::new();
         let mut col = 0usize;
+        let mut span_idx = 0usize;
 
-        for (span_idx, span) in line.spans.iter().enumerate() {
+        while span_idx < line.spans.len() {
+            let first_span = &line.spans[span_idx];
+            let group_info = if !is_removed {
+                first_span
+                    .note_group
+                    .and_then(|gid| first_span.note.as_ref().map(|n| (gid, n.clone())))
+            } else {
+                None
+            };
+            let group_end = if let Some((gid, _)) = &group_info {
+                let mut end = span_idx + 1;
+                while end < line.spans.len() && line.spans[end].note_group == Some(*gid) {
+                    end += 1;
+                }
+                end
+            } else {
+                span_idx + 1
+            };
+
             let mut char_elements = Vec::new();
 
-            for target_ch in span.text.chars() {
-                if is_removed {
-                    let ch_el = div()
-                        .border_b_2()
-                        .border_color(rgba(0x00000000))
-                        .line_through()
-                        .text_color(rgba(0xf43f5e99))
-                        .child(target_ch.to_string());
-                    char_elements.push(ch_el);
-                    continue;
-                }
-                if !is_editable {
-                    let ch_el = div()
-                        .border_b_2()
-                        .border_color(rgba(0x00000000))
-                        .text_color(rgb(span.accent.unwrap_or(palette::TEXT_TYPED)))
-                        .child(target_ch.to_string());
-                    char_elements.push(ch_el);
-                    continue;
-                }
+            for (offset, span) in line.spans[span_idx..group_end].iter().enumerate() {
+                let cur_idx = span_idx + offset;
 
-                let c = col;
-                col += 1;
-
-                let is_cursor = is_active_line && c == session.cursor_col;
-                let (display_ch, text_color, is_err) = if let Some(&actual_ch) = actual_chars.get(c)
-                {
-                    if actual_ch == target_ch {
-                        (actual_ch, span.accent.unwrap_or(palette::TEXT_TYPED), false)
-                    } else {
-                        // Show what the learner ACTUALLY typed; render wrong spaces as `·` so they are never invisible.
-                        let visible = if actual_ch == ' ' { '·' } else { actual_ch };
-                        (visible, palette::TEXT_ERROR, true)
+                for target_ch in span.text.chars() {
+                    if is_removed {
+                        let ch_el = div()
+                            .border_b_2()
+                            .border_color(rgba(0x00000000))
+                            .line_through()
+                            .text_color(rgba(0xf43f5e99))
+                            .child(target_ch.to_string());
+                        char_elements.push(ch_el);
+                        continue;
                     }
-                } else {
-                    (target_ch, palette::TEXT_GHOST, false)
-                };
+                    if !is_editable {
+                        let ch_el = div()
+                            .border_b_2()
+                            .border_color(rgba(0x00000000))
+                            .text_color(rgb(span.accent.unwrap_or(palette::TEXT_TYPED)))
+                            .child(target_ch.to_string());
+                        char_elements.push(ch_el);
+                        continue;
+                    }
 
-                let char_pin_doc = span.doc.clone();
-                let mut ch_el = div()
-                    .border_b_2()
-                    .border_color(if is_err {
-                        rgb(palette::TEXT_ERROR)
+                    let c = col;
+                    col += 1;
+
+                    let is_cursor = is_active_line && c == session.cursor_col;
+                    let (display_ch, text_color, is_err) =
+                        if let Some(&actual_ch) = actual_chars.get(c) {
+                            if actual_ch == target_ch {
+                                (actual_ch, span.accent.unwrap_or(palette::TEXT_TYPED), false)
+                            } else {
+                                // Show what the learner ACTUALLY typed; render wrong spaces as `·` so they are never invisible.
+                                let visible = if actual_ch == ' ' { '·' } else { actual_ch };
+                                (visible, palette::TEXT_ERROR, true)
+                            }
+                        } else {
+                            (target_ch, palette::TEXT_GHOST, false)
+                        };
+
+                    let char_pin_note = group_info.as_ref().map(|(gid, note)| (*gid, note.clone()));
+                    let mut ch_el = div()
+                        .border_b_2()
+                        .border_color(if is_err {
+                            rgb(palette::TEXT_ERROR)
+                        } else {
+                            rgba(0x00000000)
+                        })
+                        .when(is_err, |el| el.bg(rgba(0xf43f5e33)))
+                        .when(char_pin_note.is_none(), |el| el.cursor_text())
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.move_cursor(line_idx, c);
+                                if let Some((gid, note)) = &char_pin_note {
+                                    this.pinned_note = Some((line_idx, *gid, note.clone()));
+                                }
+                                window.focus(&this.focus_handle, cx);
+                                cx.notify();
+                            }),
+                        )
+                        .text_color(rgb(text_color))
+                        .child(display_ch.to_string());
+
+                    if is_cursor {
+                        ch_el = ch_el
+                            .bg(rgba(palette::ACCENT_CYAN_SOFT))
+                            .border_color(rgb(palette::ACCENT_CYAN));
+                    }
+
+                    char_elements.push(ch_el);
+                }
+
+                if active_skip_end_span == Some(cur_idx) {
+                    char_elements.push(
+                        div()
+                            .ml_1()
+                            .px_1()
+                            .rounded_sm()
+                            .bg(rgba(palette::ACCENT_CYAN_SOFT))
+                            .border_b_2()
+                            .border_color(rgb(palette::ACCENT_AMBER))
+                            .text_color(rgb(palette::ACCENT_AMBER))
+                            .text_xs()
+                            .child("⇥"),
+                    );
+                }
+            }
+
+            if let Some((note_group, note)) = group_info {
+                let group_id: SharedString = format!("tok-{line_idx}-{note_group}").into();
+                let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
+                let is_hovered = self.hovered_note.as_ref().is_some_and(
+                    |(h_line, h_group, _)| *h_line == line_idx && *h_group == note_group,
+                );
+                let is_pinned = self.pinned_note.as_ref().is_some_and(
+                    |(p_line, p_group, _)| *p_line == line_idx && *p_group == note_group,
+                );
+                let is_active = is_hovered || is_pinned;
+                let show_popover = is_pinned || (self.pinned_note.is_none() && is_hovered);
+                let hover_note = note.clone();
+                let pin_note = note.clone();
+
+                let token_el = div()
+                    .id(group_id)
+                    .relative()
+                    .flex()
+                    .flex_row()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .border_b_1()
+                    .border_color(if is_active {
+                        rgba((accent << 8) | 0x90)
                     } else {
                         rgba(0x00000000)
                     })
-                    .when(is_err, |el| el.bg(rgba(0xf43f5e33)))
-                    .cursor_text()
+                    .when(is_active, |el| el.bg(rgba((accent << 8) | 0x1e)))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                        if *hovered {
+                            this.hovered_note = Some((line_idx, note_group, hover_note.clone()));
+                        } else if this.hovered_note.as_ref().is_some_and(
+                            |(h_line, h_group, _)| *h_line == line_idx && *h_group == note_group,
+                        ) {
+                            this.hovered_note = None;
+                        }
+                        cx.notify();
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.move_cursor(line_idx, c);
-                            if let Some(doc) = &char_pin_doc {
-                                this.pinned_doc = Some((line_idx, span_idx, doc.clone()));
-                                this.last_trigger = TriggerSource::Pinned;
-                            }
+                            this.pinned_note = Some((line_idx, note_group, pin_note.clone()));
                             window.focus(&this.focus_handle, cx);
                             cx.notify();
                         }),
                     )
-                    .text_color(rgb(text_color))
-                    .child(display_ch.to_string());
-
-                if is_cursor {
-                    ch_el = ch_el
-                        .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                        .border_color(rgb(palette::ACCENT_CYAN));
-                }
-
-                char_elements.push(ch_el);
-            }
-
-            if active_skip_end_span == Some(span_idx) {
-                char_elements.push(
-                    div()
-                        .ml_1()
-                        .px_1()
-                        .rounded_sm()
-                        .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                        .border_b_2()
-                        .border_color(rgb(palette::ACCENT_AMBER))
-                        .text_color(rgb(palette::ACCENT_AMBER))
-                        .text_xs()
-                        .child("⇥"),
-                );
-            }
-
-            if !is_removed && let Some(doc) = &span.doc {
-                let span_id: SharedString = format!("tok-{line_idx}-{span_idx}").into();
-                let is_hovered = self
-                    .hovered_doc
-                    .as_ref()
-                    .is_some_and(|(h_line, h_span, _)| *h_line == line_idx && *h_span == span_idx);
-                let hover_for_span =
-                    hover_doc.filter(|a| a.line_idx == line_idx && a.span_idx == span_idx);
-                let typing_for_span = typing_doc.filter(|a| {
-                    a.line_idx == line_idx && a.span_idx == span_idx && hover_for_span.is_none()
-                });
-                let hover_doc_clone = doc.clone();
-                let pin_doc_clone = doc.clone();
-
-                let token_el =
-                    div()
-                        .id(span_id)
-                        .relative()
-                        .flex()
-                        .flex_row()
-                        .rounded_sm()
-                        .cursor_pointer()
-                        .when(is_hovered, |el| el.bg(rgba(palette::ACCENT_CYAN_HOVER)))
-                        .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
-                            if *hovered {
-                                if !this.muted_docs.contains(hover_doc_clone.title.as_ref()) {
-                                    this.hovered_doc =
-                                        Some((line_idx, span_idx, hover_doc_clone.clone()));
-                                    this.last_trigger = TriggerSource::Hover;
-                                }
-                            } else if this.hovered_doc.as_ref().is_some_and(
-                                |(h_line, h_span, _)| *h_line == line_idx && *h_span == span_idx,
-                            ) {
-                                this.hovered_doc = None;
-                            }
-                            cx.notify();
-                        }))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.pinned_doc = Some((line_idx, span_idx, pin_doc_clone.clone()));
-                                this.last_trigger = TriggerSource::Pinned;
-                                cx.notify();
-                            }),
-                        )
-                        .children(char_elements)
-                        .when_some(typing_for_span, |el, active| {
-                            el.child(self.render_tooltip(active, metrics, cx))
-                        })
-                        .when_some(hover_for_span, |el, active| {
-                            el.child(self.render_tooltip(active, metrics, cx))
-                        });
+                    .children(char_elements)
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(-1.0))
+                            .right(px(-3.0))
+                            .w(px(7.0))
+                            .h(px(7.0))
+                            .rounded_full()
+                            .bg(rgba((accent << 8) | if is_active { 0x60 } else { 0x34 }))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().w(px(4.0)).h(px(4.0)).rounded_full().bg(rgb(accent))),
+                    )
+                    .when(show_popover, |el| {
+                        el.child(self.render_note_popover(
+                            line_idx,
+                            note_group,
+                            &note,
+                            is_pinned,
+                            metrics,
+                            cx,
+                        ))
+                    });
 
                 span_elements.push(token_el.into_any_element());
             } else {
-                let plain_el = div().flex().flex_row().children(char_elements);
+                let plain_el = div()
+                    .flex()
+                    .flex_row()
+                    .border_b_1()
+                    .border_color(rgba(0x00000000))
+                    .children(char_elements);
                 span_elements.push(plain_el.into_any_element());
             }
+
+            span_idx = group_end;
         }
 
         // Render any extra characters typed past the end of the target line in visible red!
@@ -1881,121 +1858,139 @@ impl CodeStepApp {
             )
     }
 
-    fn render_tooltip(
+    #[allow(clippy::too_many_arguments)]
+    fn render_note_popover(
         &self,
-        active: &ActiveDoc,
+        line_idx: usize,
+        note_group: u32,
+        note: &TokenNote,
+        is_pinned: bool,
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (trigger_label, trigger_color) = match active.source {
-            TriggerSource::Typing => ("[TYPING]", palette::ACCENT_CYAN),
-            TriggerSource::Hover => ("[HOVER]", palette::ACCENT_PURPLE),
-            TriggerSource::Pinned => ("[PINNED]", palette::ACCENT_EMERALD),
+        let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
+        let open_below = line_idx < 3;
+        let priority = if is_pinned { 5 } else { 3 };
+        let card_id: SharedString = format!("note-{line_idx}-{note_group}-{priority}").into();
+        let close_id: SharedString = format!("note-close-{line_idx}-{note_group}").into();
+        let has_header = note.title.is_some() || is_pinned;
+
+        let dot_el = || {
+            div()
+                .w(px(10.0))
+                .h(px(10.0))
+                .rounded_full()
+                .bg(rgba((accent << 8) | 0x44))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().w(px(5.0)).h(px(5.0)).rounded_full().bg(rgb(accent)))
         };
-        let is_typing = active.source == TriggerSource::Typing;
-        let is_muted = self.muted_docs.contains(active.doc.title.as_ref());
-        let title_key = active.doc.title.to_string();
-        let badge_text = active.doc.badge.to_string();
-        let title_text = active.doc.title.to_string();
-        let summary_text = active.doc.summary.to_string();
-        let priority = match active.source {
-            TriggerSource::Typing => 1,
-            TriggerSource::Hover => 3,
-            TriggerSource::Pinned => 5,
+
+        let body_paragraphs = note.body.split('\n').map(|para| {
+            if para.is_empty() {
+                div().h_1().into_any_element()
+            } else {
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette::TEXT_MUTED))
+                    .whitespace_normal()
+                    .child(para.to_string())
+                    .into_any_element()
+            }
+        });
+
+        let body_col = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .flex_1()
+            .min_w_0()
+            .children(body_paragraphs);
+
+        let card = div()
+            .id(card_id)
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|_, _, _, cx| {
+                    cx.stop_propagation();
+                }),
+            )
+            .w(px(metrics.tooltip_w))
+            .max_w(px(metrics.tooltip_w))
+            .p_2p5()
+            .rounded_lg()
+            .bg(rgba(palette::BG_POPUP))
+            .border_1()
+            .border_color(rgba((accent << 8) | 0x55))
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap_1p5();
+
+        let card = if has_header {
+            card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .min_w_0()
+                            .flex_1()
+                            .child(dot_el())
+                            .when_some(note.title.as_ref(), |row, title| {
+                                row.child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(palette::TEXT_TYPED))
+                                        .whitespace_normal()
+                                        .child(title.clone()),
+                                )
+                            }),
+                    )
+                    .when(is_pinned, |row| {
+                        row.child(
+                            Button::new(close_id)
+                                .ghost()
+                                .xsmall()
+                                .label("×")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.pinned_note = None;
+                                    window.focus(&this.focus_handle, cx);
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .child(body_col)
+        } else {
+            card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap_2()
+                    .child(div().pt_1().child(dot_el()))
+                    .child(body_col),
+            )
         };
-        let card_id: SharedString =
-            format!("tip-{}-{}-{}", active.line_idx, active.span_idx, priority).into();
-        let btn_id: SharedString =
-            format!("mute-{}-{}-{}", active.line_idx, active.span_idx, priority).into();
 
         div()
             .absolute()
             .left_0()
-            .when(is_typing, |el| el.top_full().mt_1p5())
-            .when(!is_typing, |el| el.bottom_full().mb_1p5())
-            .child(
-                deferred(
-                    div()
-                        .id(card_id)
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|_, _, _, cx| {
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .w(px(metrics.tooltip_w))
-                        .max_w(px(metrics.tooltip_w))
-                        .p_3()
-                        .rounded_lg()
-                        .bg(rgba(palette::BG_POPUP))
-                        .border_1()
-                        .border_color(rgb(active.doc.accent))
-                        .shadow_lg()
-                        .flex()
-                        .flex_col()
-                        .gap_1p5()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(rgb(palette::BG_BUTTON))
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(active.doc.accent))
-                                                .child(badge_text),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(trigger_color))
-                                                .child(trigger_label),
-                                        ),
-                                )
-                                .child(
-                                    Button::new(btn_id)
-                                        .secondary()
-                                        .xsmall()
-                                        .label(if is_muted { "Show on type" } else { "Got it" })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if !this.muted_docs.remove(&title_key) {
-                                                this.muted_docs.insert(title_key.clone());
-                                            }
-                                            this.persist_progress();
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette::TEXT_TYPED))
-                                .child(title_text),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(palette::TEXT_MUTED))
-                                .child(summary_text),
-                        ),
-                )
-                .with_priority(priority),
-            )
+            .when(open_below, |el| el.top_full().mt_1p5())
+            .when(!open_below, |el| el.bottom_full().mb_1p5())
+            .child(deferred(card).with_priority(priority))
     }
 }
 
@@ -2059,9 +2054,6 @@ impl Render for CodeStepApp {
             .viewing_file
             .clone()
             .unwrap_or_else(|| active_typing_file.clone());
-        let typing_doc = if is_readonly { None } else { self.typing_doc() };
-        let inspect_doc = self.inspect_doc();
-
         let mut line_elements = Vec::new();
         if !is_readonly && let Some(session) = self.active_session() {
             for (line_idx, line) in session.lines.iter().enumerate() {
@@ -2070,8 +2062,6 @@ impl Render for CodeStepApp {
                     line_idx,
                     line,
                     false,
-                    typing_doc.as_ref(),
-                    inspect_doc.as_ref(),
                     &metrics,
                     cx,
                 ));
@@ -2146,12 +2136,14 @@ impl Render for CodeStepApp {
                             .flex_shrink_0()
                             .gap_2()
                             .child(
-                                ButtonGroup::new("code-zoom-group")
-                                    .compact()
-                                    .xsmall()
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_0p5()
                                     .child(
                                         Button::new("zoom-out-btn")
-                                            .secondary()
+                                            .ghost()
                                             .xsmall()
                                             .icon(IconName::Minus)
                                             .tooltip("Zoom out (⌃-)")
@@ -2162,7 +2154,7 @@ impl Render for CodeStepApp {
                                     )
                                     .child(
                                         Button::new("zoom-reset-btn")
-                                            .secondary()
+                                            .ghost()
                                             .xsmall()
                                             .label(format!("{}px", self.code_font_px as u32))
                                             .tooltip("Reset zoom (⌃0)")
@@ -2173,7 +2165,7 @@ impl Render for CodeStepApp {
                                     )
                                     .child(
                                         Button::new("zoom-in-btn")
-                                            .secondary()
+                                            .ghost()
                                             .xsmall()
                                             .icon(IconName::Plus)
                                             .tooltip("Zoom in (⌃+)")
@@ -2183,10 +2175,8 @@ impl Render for CodeStepApp {
                                             })),
                                     ),
                             )
-                            .child(if is_readonly {
-                                Tag::warning().outline().small().child("READ-ONLY")
-                            } else {
-                                Tag::secondary().small().child("EDITING")
+                            .when(is_readonly, |row| {
+                                row.child(Tag::warning().outline().small().child("Read-only"))
                             }),
                     ),
             )
@@ -2349,25 +2339,14 @@ impl Render for CodeStepApp {
                     .child(
                         div()
                             .id("sidebar-dock-tab")
-                            .w(px(metrics.dock_tab_w))
-                            .py_3()
-                            .rounded_lg()
-                            .bg(rgb(if self.sidebar_open {
-                                palette::BG_CARD
-                            } else {
-                                palette::BG_BUTTON
-                            }))
-                            .border_1()
-                            .border_color(rgb(if self.sidebar_open {
-                                palette::ACCENT_CYAN
-                            } else {
-                                palette::BORDER_SUBTLE
-                            }))
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded_md()
+                            .hover(|s| s.bg(rgb(palette::BG_BUTTON)))
                             .cursor_pointer()
                             .flex()
-                            .flex_col()
                             .items_center()
-                            .gap_1p5()
+                            .justify_center()
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.sidebar_open = !this.sidebar_open;
                                 if this.sidebar_open && narrow_exclusive {
@@ -2391,14 +2370,7 @@ impl Render for CodeStepApp {
                                         palette::TEXT_MUTED
                                     },
                                 )),
-                            )
-                            .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
-                                if self.sidebar_open {
-                                    palette::ACCENT_CYAN
-                                } else {
-                                    palette::BORDER_BUTTON
-                                },
-                            ))),
+                            ),
                     ),
             )
             .child(div().flex_1().min_w_0().h_full().child(h_split))
@@ -2414,25 +2386,14 @@ impl Render for CodeStepApp {
                     .child(
                         div()
                             .id("lore-dock-tab")
-                            .w(px(metrics.dock_tab_w))
-                            .py_3()
-                            .rounded_lg()
-                            .bg(rgb(if self.lore_open {
-                                palette::BG_CARD
-                            } else {
-                                palette::BG_BUTTON
-                            }))
-                            .border_1()
-                            .border_color(rgb(if self.lore_open {
-                                palette::ACCENT_PURPLE
-                            } else {
-                                palette::BORDER_SUBTLE
-                            }))
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded_md()
+                            .hover(|s| s.bg(rgb(palette::BG_BUTTON)))
                             .cursor_pointer()
                             .flex()
-                            .flex_col()
                             .items_center()
-                            .gap_1p5()
+                            .justify_center()
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.lore_open = !this.lore_open;
                                 if this.lore_open && narrow_exclusive {
@@ -2447,13 +2408,6 @@ impl Render for CodeStepApp {
                                     palette::ACCENT_PURPLE
                                 } else {
                                     palette::TEXT_MUTED
-                                },
-                            )))
-                            .child(div().w(px(4.0)).h(px(14.0)).rounded_full().bg(rgb(
-                                if self.lore_open {
-                                    palette::ACCENT_PURPLE
-                                } else {
-                                    palette::BORDER_BUTTON
                                 },
                             ))),
                     ),
@@ -2485,7 +2439,7 @@ impl Render for CodeStepApp {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     let mut changed = false;
-                    if this.pinned_doc.take().is_some() {
+                    if this.pinned_note.take().is_some() {
                         changed = true;
                     }
                     if this.selector_open {
@@ -2529,10 +2483,7 @@ impl Render for CodeStepApp {
                             .child(shortcut_hint(&["⌃", ","], "Prev"))
                             .child(shortcut_hint(&["⌃", "."], "Next"))
                             .child(shortcut_hint(&["⌃", "↵"], "Run"))
-                            .child(shortcut_hint(&["⌃", "~"], "Terminal"))
-                            .when(!metrics.compact_footer, |row| {
-                                row.child(shortcut_hint(&["⇥"], "Skip"))
-                            }),
+                            .child(shortcut_hint(&["⌃", "~"], "Terminal")),
                     )
                     .child(
                         div()
@@ -2542,11 +2493,7 @@ impl Render for CodeStepApp {
                             .items_center()
                             .gap_x_3()
                             .gap_y_1()
-                            .when(!metrics.compact_footer, |row| {
-                                row.child(shortcut_hint(&["⌃", "W"], "Word"))
-                            })
-                            .child(shortcut_hint(&["⌃", "+/-"], "Zoom"))
-                            .child(shortcut_hint(&["⎋"], "Dismiss")),
+                            .child(shortcut_hint(&["⇥"], "Skip")),
                     ),
             )
             .when(self.preview_open, |el| {

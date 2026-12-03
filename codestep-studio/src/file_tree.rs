@@ -1,7 +1,7 @@
 use crate::{Selection, StudioApp};
 use codestep::curriculum::{LessonData, validate_lesson_file_path, validate_lesson_file_set};
 use codestep::diff::{FileDiffStatus, diff_file_statuses};
-use codestep::glossary::palette;
+use codestep::syntax::palette;
 use gpui::{
     Context, FontWeight, IntoElement, Render, SharedString, Window, div, prelude::*, px, rgb, rgba,
 };

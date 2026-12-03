@@ -1,10 +1,10 @@
-pub use crate::glossary::*;
+pub use crate::syntax::*;
 pub use course_validate::{
     ChapterData, LessonData, RunnerConfig, RunnerKind, previous_lesson_files, strip_static_prefix,
     validate_extra_file_path, validate_lesson_file_path, validate_lesson_file_set,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 pub const DEFAULT_GPUI_COURSE_SLUG: &str = "gpui-helio-os";
 
@@ -22,8 +22,6 @@ pub struct CourseBundle {
     pub runner_kind: RunnerKind,
     #[serde(default)]
     pub runner_config: RunnerConfig,
-    #[serde(default)]
-    pub glossary: HashMap<String, TokenDoc>,
     #[serde(alias = "seasons")]
     pub chapters: Vec<ChapterData>,
 }
@@ -124,7 +122,6 @@ mod tests {
             version: 1,
             runner_kind: RunnerKind::RustCli,
             runner_config: RunnerConfig::default(),
-            glossary: HashMap::new(),
             chapters: vec![
                 ChapterData {
                     number: "01".to_string(),
@@ -171,5 +168,23 @@ mod tests {
         assert!(!json.contains("\"blank_slate\""));
         let decoded: LessonData = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, legacy);
+    }
+
+    #[test]
+    fn legacy_course_bundle_with_glossary_still_deserializes() {
+        let json = r#"{
+            "slug": "demo",
+            "title": "Demo",
+            "tagline": "",
+            "description": "",
+            "language": "Rust",
+            "difficulty": "Beginner",
+            "accent_color": 2282478,
+            "version": 1,
+            "glossary": { "div": { "badge": "ELEMENT", "title": "div()", "summary": "box", "accent": 2282478 } },
+            "chapters": []
+        }"#;
+        let bundle: CourseBundle = serde_json::from_str(json).unwrap();
+        assert_eq!(bundle.slug, "demo");
     }
 }

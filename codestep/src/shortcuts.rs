@@ -1,4 +1,4 @@
-use crate::glossary::palette;
+use crate::syntax::palette;
 use gpui::{FontWeight, IntoElement, div, prelude::*, px, rgb, rgba};
 
 /// Renders a macOS-style raised keyboard shortcut keycap group (e.g., `⌃ ↵`).
