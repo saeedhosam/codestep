@@ -11,12 +11,14 @@ name = "codestep-studio"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1"
 codestep = { path = "../codestep" }
 course-validate = { path = "../course-validate" }
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
+lsp-types = "0.97"
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true

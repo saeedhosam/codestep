@@ -11,7 +11,7 @@
 
 pub use course_validate::{
     NOTE_CLOSE, NOTE_OPEN_PREFIX, SKIP_CLOSE, SKIP_OPEN, TokenNote, format_note_open,
-    parse_line_markers_lenient, validate_note_annotations,
+    parse_line_markers_lenient, parse_note_open_marker, validate_note_annotations,
 };
 use std::ops::Range;
 
@@ -63,6 +63,13 @@ pub struct SourceNoteSpan {
     pub content_end: usize,
     pub marker_end: usize,
     pub target_text: String,
+    pub note: TokenNote,
+}
+
+/// An inline note anchored by UTF-8 byte range inside the note-stripped editor buffer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnchoredNote {
+    pub range: Range<usize>,
     pub note: TokenNote,
 }
 
@@ -951,6 +958,205 @@ pub fn remove_note_in_source(
     Some((out, new_start..new_end))
 }
 
+/// Strips ONLY `/*@note...*/` and `/*@endnote*/` markers from `raw_source`, preserving
+/// `/// @static`, `/*@skip*/`, `/*@endskip*/`, and exact line endings untouched.
+///
+/// Returns `(clean_editor_source, anchored_notes)` where each [`AnchoredNote::range`]
+/// holds the exact UTF-8 byte range of the annotated code inside `clean_editor_source`.
+/// Any malformed or unclosed note markers are passed through verbatim.
+pub fn extract_notes_for_editor(raw_source: &str) -> (String, Vec<AnchoredNote>) {
+    let mut clean = String::with_capacity(raw_source.len());
+    let mut notes = Vec::new();
+
+    for raw_chunk in raw_source.split_inclusive('\n') {
+        let (line_body, line_ending) = if let Some(stripped) = raw_chunk.strip_suffix("\r\n") {
+            (stripped, "\r\n")
+        } else if let Some(stripped) = raw_chunk.strip_suffix('\n') {
+            (stripped, "\n")
+        } else {
+            (raw_chunk, "")
+        };
+
+        let mut i = 0usize;
+        let mut active_note: Option<(usize, usize, usize, TokenNote)> = None;
+
+        while i < line_body.len() {
+            let rest = &line_body[i..];
+            if rest.starts_with(NOTE_OPEN_PREFIX) {
+                if let Some((raw_start, _, clean_checkpoint, _)) = active_note.take() {
+                    // Malformed nested note: roll back clean output to raw_start and pass through verbatim.
+                    clean.truncate(clean_checkpoint);
+                    let next_i = i;
+                    clean.push_str(&line_body[raw_start..next_i]);
+                }
+                match parse_note_open_marker(line_body, i) {
+                    Ok((note, after_open)) => {
+                        active_note = Some((i, after_open, clean.len(), note));
+                        i = after_open;
+                    }
+                    Err(_) => {
+                        if let Some(ch) = rest.chars().next() {
+                            clean.push(ch);
+                            i += ch.len_utf8();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            } else if rest.starts_with(NOTE_CLOSE) {
+                if let Some((raw_start, _, clean_start, note)) = active_note.take() {
+                    let target_clean = &clean[clean_start..];
+                    if target_clean
+                        .replace(SKIP_OPEN, "")
+                        .replace(SKIP_CLOSE, "")
+                        .trim()
+                        .is_empty()
+                    {
+                        clean.truncate(clean_start);
+                        clean.push_str(&line_body[raw_start..(i + NOTE_CLOSE.len())]);
+                    } else {
+                        notes.push(AnchoredNote {
+                            range: clean_start..clean.len(),
+                            note,
+                        });
+                    }
+                } else {
+                    clean.push_str(NOTE_CLOSE);
+                }
+                i += NOTE_CLOSE.len();
+            } else if let Some(ch) = rest.chars().next() {
+                clean.push(ch);
+                i += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+
+        if let Some((raw_start, _, clean_checkpoint, _)) = active_note.take() {
+            clean.truncate(clean_checkpoint);
+            clean.push_str(&line_body[raw_start..]);
+        }
+
+        clean.push_str(line_ending);
+    }
+
+    (clean, notes)
+}
+
+/// Re-embeds `notes` into `clean_source` as `/*@note...*/.../*@endnote*/` markers.
+///
+/// Sorts notes by `(start, end)` and skips any empty, out-of-bounds, non-char-boundary,
+/// overlapping, or multi-line ranges so the emitted source always stays valid.
+pub fn embed_notes_into_source(clean_source: &str, notes: &[AnchoredNote]) -> String {
+    if notes.is_empty() {
+        return clean_source.to_string();
+    }
+
+    let mut valid: Vec<&AnchoredNote> = notes
+        .iter()
+        .filter(|n| {
+            let r = &n.range;
+            !n.note.body.trim().is_empty()
+                && r.start < r.end
+                && r.end <= clean_source.len()
+                && clean_source.is_char_boundary(r.start)
+                && clean_source.is_char_boundary(r.end)
+                && {
+                    let slice = &clean_source[r.start..r.end];
+                    !slice.contains('\n')
+                        && !slice.contains('\r')
+                        && !slice
+                            .replace(SKIP_OPEN, "")
+                            .replace(SKIP_CLOSE, "")
+                            .trim()
+                            .is_empty()
+                }
+        })
+        .collect();
+
+    valid.sort_by_key(|n| (n.range.start, n.range.end));
+
+    let mut out = String::with_capacity(clean_source.len() + valid.len() * 48);
+    let mut cursor = 0usize;
+
+    for item in valid {
+        let r = &item.range;
+        if r.start < cursor {
+            continue;
+        }
+        out.push_str(&clean_source[cursor..r.start]);
+        out.push_str(&format_note_open(&item.note));
+        out.push_str(&clean_source[r.start..r.end]);
+        out.push_str(NOTE_CLOSE);
+        cursor = r.end;
+    }
+
+    out.push_str(&clean_source[cursor..]);
+    out
+}
+
+/// Adjusts anchored note byte ranges after an edit replacing `start_byte..old_end_byte`
+/// with `start_byte..new_end_byte` in `new_text`.
+pub fn adjust_anchored_notes_for_edit(
+    notes: &mut Vec<AnchoredNote>,
+    start_byte: usize,
+    old_end_byte: usize,
+    new_end_byte: usize,
+    new_text: &str,
+) {
+    let delta = new_end_byte as isize - old_end_byte as isize;
+    let shift = |pos: usize| -> usize { (pos as isize + delta).max(0) as usize };
+
+    notes.retain_mut(|item| {
+        let s = item.range.start;
+        let e = item.range.end;
+
+        if e <= start_byte {
+            // Strictly before edit (or pure insertion at right edge): unchanged.
+        } else if s >= old_end_byte {
+            // Strictly after edit (or pure insertion at left edge): shift both.
+            item.range.start = shift(s);
+            item.range.end = shift(e);
+        } else if start_byte <= s && e <= old_end_byte {
+            // Completely covered by replaced/deleted region: drop.
+            return false;
+        } else if s <= start_byte && old_end_byte <= e {
+            // Edit strictly inside note: expand or shrink end.
+            item.range.end = shift(e);
+        } else if start_byte <= s && old_end_byte < e {
+            // Partial left overlap: trim left edge to end of inserted text.
+            item.range.start = new_end_byte;
+            item.range.end = shift(e);
+        } else {
+            // Partial right overlap (s < start_byte && e <= old_end_byte): trim right edge.
+            item.range.end = start_byte;
+        }
+
+        let ns = item.range.start;
+        let ne = item.range.end;
+        if ns >= ne || ne > new_text.len() || !new_text.is_char_boundary(ns) || !new_text.is_char_boundary(ne) {
+            return false;
+        }
+
+        // Clamp before any newline inserted inside a noted span.
+        if let Some(nl) = new_text[ns..ne].find(['\n', '\r']) {
+            item.range.end = ns + nl;
+        }
+
+        let fs = item.range.start;
+        let fe = item.range.end;
+        fs < fe
+            && fe <= new_text.len()
+            && new_text.is_char_boundary(fs)
+            && new_text.is_char_boundary(fe)
+            && !new_text[fs..fe]
+                .replace(SKIP_OPEN, "")
+                .replace(SKIP_CLOSE, "")
+                .trim()
+                .is_empty()
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1308,5 +1514,147 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn editor_note_round_trip_preserves_all_bundled_lessons_and_markers() {
+        for course in crate::courses::bundled_courses() {
+            for chapter in &course.chapters {
+                for lesson in &chapter.lessons {
+                    for src in lesson.resolved_files().values() {
+                        let (clean, anchored) = extract_notes_for_editor(src);
+                        assert!(
+                            !clean.contains(NOTE_OPEN_PREFIX) && !clean.contains(NOTE_CLOSE),
+                            "note markers leaked into clean editor source for {}",
+                            lesson.id
+                        );
+                        let reembedded = embed_notes_into_source(&clean, &anchored);
+                        assert_eq!(
+                            validate_note_annotations(&reembedded),
+                            Ok(()),
+                            "re-embedded source failed validation for {}",
+                            lesson.id
+                        );
+                        assert_eq!(
+                            parse_lesson_source(&reembedded),
+                            parse_lesson_source(src),
+                            "parsed LineSpecs changed after round-trip in {}",
+                            lesson.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn editor_note_extract_embed_handles_static_skip_and_malformed_markers() {
+        let src = concat!(
+            "/// @static /*@note[Import]: Std io*/use std::io;/*@endnote*/\r\n",
+            "/*@skip*//*@note: Outside skip*/rgb(0x22d3ee)/*@endnote*//*@endskip*/\n",
+            "/*@note[Title | #38bdf8]: Inside skip*//*@skip*/div()/*@endskip*//*@endnote*/\n",
+            "let broken = /*@note: unclosed;"
+        );
+        let (clean, notes) = extract_notes_for_editor(src);
+        assert_eq!(
+            clean,
+            concat!(
+                "/// @static use std::io;\r\n",
+                "/*@skip*/rgb(0x22d3ee)/*@endskip*/\n",
+                "/*@skip*/div()/*@endskip*/\n",
+                "let broken = /*@note: unclosed;"
+            )
+        );
+        assert_eq!(notes.len(), 3);
+        assert_eq!(&clean[notes[0].range.clone()], "use std::io;");
+        assert_eq!(&clean[notes[1].range.clone()], "rgb(0x22d3ee)");
+        assert_eq!(&clean[notes[2].range.clone()], "/*@skip*/div()/*@endskip*/");
+
+        let reembedded = embed_notes_into_source(&clean, &notes);
+        assert_eq!(reembedded, src);
+    }
+
+    #[test]
+    fn adjust_anchored_notes_tracks_insertions_deletions_and_newlines() {
+        let base = "let alpha = beta + gamma;";
+        let alpha_s = base.find("alpha").unwrap();
+        let beta_s = base.find("beta").unwrap();
+        let gamma_s = base.find("gamma").unwrap();
+        let note_a = TokenNote {
+            title: None,
+            body: "A".to_string(),
+            accent: None,
+        };
+        let note_b = TokenNote {
+            title: None,
+            body: "B".to_string(),
+            accent: None,
+        };
+        let note_c = TokenNote {
+            title: None,
+            body: "C".to_string(),
+            accent: None,
+        };
+        let mut notes = vec![
+            AnchoredNote {
+                range: alpha_s..(alpha_s + 5),
+                note: note_a,
+            },
+            AnchoredNote {
+                range: beta_s..(beta_s + 4),
+                note: note_b,
+            },
+            AnchoredNote {
+                range: gamma_s..(gamma_s + 5),
+                note: note_c,
+            },
+        ];
+
+        // 1. Insert "mut " before alpha (does not grow alpha's left edge)
+        let after_ins = "let mut alpha = beta + gamma;";
+        adjust_anchored_notes_for_edit(&mut notes, alpha_s, alpha_s, alpha_s + 4, after_ins);
+        assert_eq!(&after_ins[notes[0].range.clone()], "alpha");
+        assert_eq!(&after_ins[notes[1].range.clone()], "beta");
+        assert_eq!(&after_ins[notes[2].range.clone()], "gamma");
+
+        // 2. Edit strictly inside "beta" -> "beta_val"
+        let beta2 = after_ins.find("beta").unwrap();
+        let after_inner = "let mut alpha = beta_val + gamma;";
+        adjust_anchored_notes_for_edit(
+            &mut notes,
+            beta2 + 4,
+            beta2 + 4,
+            beta2 + 4,
+            after_ins,
+        );
+        // Right edge insertion at beta2+4 did NOT grow note_b:
+        assert_eq!(&after_ins[notes[1].range.clone()], "beta");
+        // Strictly inside (at beta2+2): grows note_b
+        let after_mid = "let mut alpha = be_X_ta + gamma;";
+        adjust_anchored_notes_for_edit(&mut notes, beta2 + 2, beta2 + 2, beta2 + 5, after_mid);
+        assert_eq!(&after_mid[notes[1].range.clone()], "be_X_ta");
+        assert_eq!(&after_mid[notes[2].range.clone()], "gamma");
+        let _ = after_inner;
+
+        // 3. Delete across note_b completely -> note_b is removed, note_c shifts back
+        let del_start = after_mid.find("be_X_ta").unwrap();
+        let after_del = "let mut alpha =  + gamma;";
+        adjust_anchored_notes_for_edit(
+            &mut notes,
+            del_start,
+            del_start + "be_X_ta".len(),
+            del_start,
+            after_del,
+        );
+        assert_eq!(notes.len(), 2);
+        assert_eq!(&after_del[notes[0].range.clone()], "alpha");
+        assert_eq!(&after_del[notes[1].range.clone()], "gamma");
+
+        // 4. Insert newline inside note_c ("ga\nmma") -> clamped to "ga"
+        let g_start = after_del.find("gamma").unwrap();
+        let after_nl = "let mut alpha =  + ga\nmma;";
+        adjust_anchored_notes_for_edit(&mut notes, g_start + 2, g_start + 2, g_start + 3, after_nl);
+        assert_eq!(notes.len(), 2);
+        assert_eq!(&after_nl[notes[1].range.clone()], "ga");
     }
 }

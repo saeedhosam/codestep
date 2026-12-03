@@ -13,8 +13,8 @@ use codestep::editor_kit::{
     init_editor_kit, new_code_editor, new_multiline_input, new_single_line_input,
 };
 use codestep::syntax::{
-    SKIP_CLOSE, SKIP_OPEN, TokenNote, find_notes_in_source, palette, remove_note_in_source,
-    strip_source_annotations, upsert_note_in_source,
+    AnchoredNote, SKIP_CLOSE, SKIP_OPEN, TokenNote, adjust_anchored_notes_for_edit,
+    embed_notes_into_source, extract_notes_for_editor, palette, strip_source_annotations,
 };
 use codestep::layout::{
     LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
@@ -28,15 +28,18 @@ use file_tree::{
     sync_lesson_legacy_fields,
 };
 use gpui::{
-    App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, MouseButton, Render,
-    ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, deferred, div, prelude::*, px, rgb, rgba,
+    App, Context, Entity, FocusHandle, FontWeight, HighlightStyle, Hsla, KeyDownEvent, MouseButton,
+    Render, ScrollHandle, SharedString, Subscription, Task, TitlebarOptions, UnderlineStyle,
+    Window, WindowBounds, WindowOptions, deferred, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::alert::Alert;
 use gpui_component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{
-    Editor, EditorState, Input, InputEvent, InputState, Textarea, TextareaState,
+    Editor, EditorState, GutterDecoration, GutterDecorationCollection, HoverProvider, Input,
+    InputEditsEvent, InputEvent, InputState, RangeDecoration, RangeDecorationCollection,
+    RangeDecorationStyle, Rope, RopeExt as _, TextDecoration, TextDecorationCollection, Textarea,
+    TextareaState,
 };
 use gpui_component::notification::Notification;
 use gpui_component::scroll::ScrollableElement as _;
@@ -55,6 +58,7 @@ use pr_helper::{create_course_pr, detect_gh_cli, is_git_repo, manual_pr_instruct
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use supabase_admin::{
@@ -111,6 +115,53 @@ struct NoteEditorDraft {
     range: std::ops::Range<usize>,
     target_preview: String,
     is_existing: bool,
+}
+
+fn note_rgba(accent: u32, alpha: u32) -> u32 {
+    ((accent & 0x00ff_ffff) << 8) | (alpha & 0xff)
+}
+
+struct StudioNoteHoverProvider {
+    notes: Rc<RefCell<Vec<AnchoredNote>>>,
+}
+
+impl HoverProvider for StudioNoteHoverProvider {
+    fn hover(
+        &self,
+        text: &Rope,
+        offset: usize,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Task<anyhow::Result<Option<lsp_types::Hover>>> {
+        let matched = self
+            .notes
+            .borrow()
+            .iter()
+            .find(|n| n.range.start <= offset && offset < n.range.end)
+            .cloned();
+        let Some(item) = matched else {
+            return Task::ready(Ok(None));
+        };
+        let title = item
+            .note
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let markdown = match title {
+            Some(t) => format!("**{t}**\n\n{}", item.note.body),
+            None => item.note.body.clone(),
+        };
+        let start = text.offset_to_position(item.range.start);
+        let end = text.offset_to_position(item.range.end);
+        Task::ready(Ok(Some(lsp_types::Hover {
+            contents: lsp_types::HoverContents::Markup(lsp_types::MarkupContent {
+                kind: lsp_types::MarkupKind::Markdown,
+                value: markdown,
+            }),
+            range: Some(lsp_types::Range { start, end }),
+        })))
+    }
 }
 
 const NOTE_ACCENT_PRESETS: [(&str, u32); 6] = [
@@ -215,6 +266,11 @@ pub(crate) struct StudioApp {
     pub(crate) l_source: Entity<EditorState>,
 
     // Inline custom comment (/*@note...*/) editor state
+    active_file_notes: Rc<RefCell<Vec<AnchoredNote>>>,
+    note_range_decorations: RangeDecorationCollection,
+    note_text_decorations: TextDecorationCollection,
+    note_gutter_decorations: GutterDecorationCollection,
+    suppress_note_edit_tracking: bool,
     note_editor: Option<NoteEditorDraft>,
     note_title_input: Entity<InputState>,
     note_body_input: Entity<TextareaState>,
@@ -653,13 +709,47 @@ impl StudioApp {
             }));
         }
 
-        for ed in [&c_cargo_toml, &l_source] {
-            _subs.push(cx.subscribe(ed, |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.apply_inputs_to_model(cx);
+        _subs.push(cx.subscribe(&c_cargo_toml, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.apply_inputs_to_model(cx);
+            }
+        }));
+
+        let active_file_notes: Rc<RefCell<Vec<AnchoredNote>>> = Rc::new(RefCell::new(Vec::new()));
+        let hover_notes = active_file_notes.clone();
+        let (note_range_decorations, note_text_decorations, note_gutter_decorations) =
+            l_source.update(cx, |ed, cx| {
+                let ranges = ed.create_range_decorations_collection(Vec::new(), cx);
+                let texts = ed.create_decorations_collection(Vec::new(), cx);
+                let gutters = ed.create_gutter_decorations_collection(Vec::new(), cx);
+                ed.set_gutter_decorations_width(px(3.0), cx);
+                ed.lsp_mut().hover_provider =
+                    Some(Rc::new(StudioNoteHoverProvider { notes: hover_notes }));
+                (ranges, texts, gutters)
+            });
+
+        _subs.push(cx.subscribe(&l_source, |this, _, event: &InputEditsEvent, cx| {
+            if this.syncing_inputs || this.suppress_note_edit_tracking {
+                return;
+            }
+            {
+                let mut notes = this.active_file_notes.borrow_mut();
+                for (edit, after_rope) in event.edits() {
+                    let after_text = after_rope.to_string();
+                    adjust_anchored_notes_for_edit(
+                        &mut notes,
+                        edit.start_byte,
+                        edit.old_end_byte,
+                        edit.new_end_byte,
+                        &after_text,
+                    );
                 }
-            }));
-        }
+            }
+            this.note_editor = None;
+            this.note_editor_error = None;
+            this.sync_editor_note_decorations(cx);
+            this.apply_inputs_to_model(cx);
+        }));
 
         let admin_auth = try_restore_admin_auth();
         let workspace_root = resolve_workspace_root(None);
@@ -741,6 +831,11 @@ impl StudioApp {
             l_subtitle,
             l_lore,
             l_source,
+            active_file_notes,
+            note_range_decorations,
+            note_text_decorations,
+            note_gutter_decorations,
+            suppress_note_edit_tracking: false,
             note_editor: None,
             note_title_input,
             note_body_input,
@@ -1261,6 +1356,63 @@ impl StudioApp {
         tree
     }
 
+    fn load_source_into_editor(
+        &mut self,
+        raw_source: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (clean, notes) = extract_notes_for_editor(raw_source);
+        *self.active_file_notes.borrow_mut() = notes;
+        let was_syncing = self.syncing_inputs;
+        self.syncing_inputs = true;
+        self.l_source.update(cx, |e, cx| e.set_value(clean, window, cx));
+        self.syncing_inputs = was_syncing;
+        self.sync_editor_note_decorations(cx);
+    }
+
+    fn sync_editor_note_decorations(&self, cx: &mut App) {
+        let active_range = self.note_editor.as_ref().map(|d| d.range.clone());
+        let notes = self.active_file_notes.borrow();
+        let mut range_decs = Vec::with_capacity(notes.len());
+        let mut text_decs = Vec::with_capacity(notes.len());
+        let mut gutter_decs = Vec::with_capacity(notes.len());
+
+        for item in notes.iter() {
+            let accent = item.note.accent.unwrap_or(palette::ACCENT_CYAN);
+            let is_editing = active_range.as_ref().is_some_and(|r| *r == item.range);
+            range_decs.push(
+                RangeDecoration::new(item.range.clone())
+                    .with_style(RangeDecorationStyle::Fill)
+                    .with_color(Hsla::from(rgba(note_rgba(
+                        accent,
+                        if is_editing { 0x36 } else { 0x1e },
+                    )))),
+            );
+            text_decs.push(TextDecoration::new(
+                item.range.clone(),
+                HighlightStyle {
+                    underline: Some(UnderlineStyle {
+                        thickness: px(1.5),
+                        color: Some(Hsla::from(rgba(note_rgba(
+                            accent,
+                            if is_editing { 0xee } else { 0x99 },
+                        )))),
+                        wavy: false,
+                    }),
+                    ..Default::default()
+                },
+            ));
+            gutter_decs.push(
+                GutterDecoration::new(item.range.clone()).with_color(Hsla::from(rgb(accent))),
+            );
+        }
+
+        self.note_range_decorations.set(range_decs, cx);
+        self.note_text_decorations.set(text_decs, cx);
+        self.note_gutter_decorations.set(gutter_decs, cx);
+    }
+
     pub(crate) fn flush_active_source_buffer(&mut self, cx: &mut Context<Self>) {
         if self.syncing_inputs || self.pending_input_load {
             return;
@@ -1276,7 +1428,8 @@ impl StudioApp {
         let Some(edit_file) = self.active_edit_file.clone() else {
             return;
         };
-        let current_text = self.l_source.read(cx).value().to_string();
+        let clean = self.l_source.read(cx).value().to_string();
+        let current_text = embed_notes_into_source(&clean, &self.active_file_notes.borrow());
         if let Some(course) = self.courses.get_mut(course_idx)
             && let Some(lesson) = course
                 .bundle
@@ -1309,15 +1462,12 @@ impl StudioApp {
         let Some(content) = content else {
             return;
         };
-        self.syncing_inputs = true;
         self.active_edit_file = Some(path.to_string());
         self.diff_selected_file = Some(path.to_string());
         self.note_editor = None;
         self.note_editor_error = None;
         self.notes_strip_open = false;
-        self.l_source
-            .update(cx, |e, cx| e.set_value(content, window, cx));
-        self.syncing_inputs = false;
+        self.load_source_into_editor(&content, window, cx);
         cx.notify();
     }
 
@@ -1389,11 +1539,8 @@ impl StudioApp {
                 if needs_reset {
                     let fallback = lesson.active_file.clone();
                     let content = resolved.get(&fallback).cloned().unwrap_or_default();
-                    self.syncing_inputs = true;
                     self.active_edit_file = Some(fallback);
-                    self.l_source
-                        .update(cx, |e, cx| e.set_value(content, window, cx));
-                    self.syncing_inputs = false;
+                    self.load_source_into_editor(&content, window, cx);
                 }
             }
         } else if tab == LessonTab::Preview {
@@ -1516,11 +1663,8 @@ impl StudioApp {
             Ok(clean) => {
                 let slug = course.bundle.slug.clone();
                 self.mark_dirty(slug);
-                self.syncing_inputs = true;
                 self.active_edit_file = Some(clean.clone());
-                self.l_source
-                    .update(cx, |e, cx| e.set_value(prev_content, window, cx));
-                self.syncing_inputs = false;
+                self.load_source_into_editor(&prev_content, window, cx);
                 self.pending_toast =
                     Some((ToastKind::Success, format!("Restored {clean}.").into()));
             }
@@ -1611,17 +1755,11 @@ impl StudioApp {
                                                             let slug = course.bundle.slug.clone();
                                                             this.file_dialog_error = None;
                                                             this.mark_dirty(slug);
-                                                            this.syncing_inputs = true;
                                                             this.active_edit_file =
                                                                 Some(clean.clone());
-                                                            this.l_source.update(cx, |e, cx| {
-                                                                e.set_value(
-                                                                    String::new(),
-                                                                    window,
-                                                                    cx,
-                                                                )
-                                                            });
-                                                            this.syncing_inputs = false;
+                                                            this.load_source_into_editor(
+                                                                "", window, cx,
+                                                            );
                                                             this.pending_toast = Some((
                                                                 ToastKind::Success,
                                                                 format!("Created {clean}.").into(),
@@ -1810,12 +1948,8 @@ impl StudioApp {
                                     if this.active_edit_file.as_deref()
                                         == Some(path_for_ok.as_str())
                                     {
-                                        this.syncing_inputs = true;
                                         this.active_edit_file = Some(fallback);
-                                        this.l_source.update(cx, |e, cx| {
-                                            e.set_value(next_content, window, cx)
-                                        });
-                                        this.syncing_inputs = false;
+                                        this.load_source_into_editor(&next_content, window, cx);
                                     }
                                     this.pending_toast = Some((
                                         ToastKind::Success,
@@ -1949,12 +2083,10 @@ impl StudioApp {
                                                     let next_src = lesson.source.clone();
                                                     let slug = course.bundle.slug.clone();
                                                     this.mark_dirty(slug);
-                                                    this.syncing_inputs = true;
                                                     this.active_edit_file = Some(next_active);
-                                                    this.l_source.update(cx, |e, cx| {
-                                                        e.set_value(next_src, window, cx)
-                                                    });
-                                                    this.syncing_inputs = false;
+                                                    this.load_source_into_editor(
+                                                        &next_src, window, cx,
+                                                    );
                                                     this.pending_toast = Some((
                                                         ToastKind::Warning,
                                                         "Blank Slate enabled — reset to empty starter."
@@ -2130,10 +2262,13 @@ impl StudioApp {
                         .update(cx, |i, cx| i.set_value(lesson.subtitle.clone(), window, cx));
                     self.l_lore
                         .update(cx, |i, cx| i.set_value(lesson.lore.clone(), window, cx));
-                    self.l_source
-                        .update(cx, |e, cx| e.set_value(file_source, window, cx));
+                    self.load_source_into_editor(&file_source, window, cx);
                 }
             }
+        }
+        if !matches!(sel, Selection::Lesson { .. }) {
+            self.active_file_notes.borrow_mut().clear();
+            self.sync_editor_note_decorations(cx);
         }
         self.syncing_inputs = false;
     }
@@ -2228,7 +2363,9 @@ impl StudioApp {
                 let title = self.l_title.read(cx).value().to_string();
                 let subtitle = self.l_subtitle.read(cx).value().to_string();
                 let lore = self.l_lore.read(cx).value().to_string();
-                let source = self.l_source.read(cx).value().to_string();
+                let clean_source = self.l_source.read(cx).value().to_string();
+                let source =
+                    embed_notes_into_source(&clean_source, &self.active_file_notes.borrow());
                 let edit_file = self.active_edit_file.clone();
 
                 if let Some(lesson) = self.courses[c_idx]
@@ -2245,10 +2382,7 @@ impl StudioApp {
                     lesson.subtitle = subtitle;
                     lesson.lore = lore;
                     let target_key = edit_file.unwrap_or_else(|| lesson.active_file.clone());
-                    if flush_source_if_present(lesson, &target_key, &source) {
-                        self.note_editor = None;
-                        self.note_editor_error = None;
-                    }
+                    flush_source_if_present(lesson, &target_key, &source);
                 }
             }
         }
@@ -2268,48 +2402,57 @@ impl StudioApp {
         if !self.can_edit_source_shortcuts() {
             return;
         }
+        let (pos, full) = self
+            .l_source
+            .read_with(cx, |editor, _| (editor.cursor_position(), editor.value().to_string()));
+        let mut notes = self.active_file_notes.borrow().clone();
+        let Some(updated) = toggle_static_in_source_with_notes(&full, pos.line as usize, &mut notes)
+        else {
+            return;
+        };
+        *self.active_file_notes.borrow_mut() = notes;
+        self.suppress_note_edit_tracking = true;
         self.l_source.update(cx, |editor, cx| {
-            let pos = editor.cursor_position();
-            let row = pos.line as usize;
-            let full = editor.value().to_string();
-            let mut lines: Vec<String> = full.split('\n').map(String::from).collect();
-            if row < lines.len() {
-                let cur = &mut lines[row];
-                if let Some(rest) = cur.strip_prefix("/// @static ") {
-                    *cur = rest.to_string();
-                } else if let Some(rest) = cur.strip_prefix("/// @static") {
-                    *cur = rest.to_string();
-                } else {
-                    *cur = format!("/// @static {cur}");
-                }
-                editor.replace_all(lines.join("\n"), window, cx);
-                editor.set_cursor_position(pos, window, cx);
-            }
+            editor.replace_all(updated, window, cx);
+            editor.set_cursor_position(pos, window, cx);
         });
+        self.suppress_note_edit_tracking = false;
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.sync_editor_note_decorations(cx);
+        self.apply_inputs_to_model(cx);
     }
 
     fn toggle_skip_on_source_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_edit_source_shortcuts() {
             return;
         }
-        let mut applied = false;
-        self.l_source.update(cx, |editor, cx| {
-            let full = editor.value().to_string();
-            let range = editor.selected_range();
-            if let Some((updated, new_sel)) = toggle_skip_in_source(&full, range) {
-                editor.replace_all(updated, window, cx);
-                editor.set_selected_range(new_sel, cx);
-                applied = true;
-            }
-        });
-        if !applied {
+        let (full, range) = self
+            .l_source
+            .read_with(cx, |editor, _| (editor.value().to_string(), editor.selected_range()));
+        let mut notes = self.active_file_notes.borrow().clone();
+        let Some((updated, new_sel)) =
+            toggle_skip_in_source_with_notes(&full, range, &mut notes)
+        else {
             window.push_notification(
                 Notification::info(
                     "Highlight any code in Source Code, then press ⌃K to mark it skippable.",
                 ),
                 cx,
             );
-        }
+            return;
+        };
+        *self.active_file_notes.borrow_mut() = notes;
+        self.suppress_note_edit_tracking = true;
+        self.l_source.update(cx, |editor, cx| {
+            editor.replace_all(updated, window, cx);
+            editor.set_selected_range(new_sel, cx);
+        });
+        self.suppress_note_edit_tracking = false;
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.sync_editor_note_decorations(cx);
+        self.apply_inputs_to_model(cx);
     }
 
     fn mark_dirty(&mut self, slug: String) {
@@ -3318,6 +3461,7 @@ impl StudioApp {
         self.note_accent = note.accent;
         self.note_editor = Some(draft);
         self.note_editor_error = None;
+        self.sync_editor_note_decorations(cx);
         self.note_body_input
             .update(cx, |i, cx| i.focus(window, cx));
         cx.notify();
@@ -3329,11 +3473,13 @@ impl StudioApp {
         {
             return;
         }
-        let (full, range) = self
+        let (clean, range) = self
             .l_source
             .read_with(cx, |editor, _| (editor.value().to_string(), editor.selected_range()));
-        match resolve_note_target_at_range(&full, range) {
+        let notes = self.active_file_notes.borrow();
+        match resolve_clean_note_target(&clean, &notes, range) {
             Ok((draft, note)) => {
+                drop(notes);
                 self.load_note_into_editor(draft, &note, window, cx);
             }
             Err(msg) => {
@@ -3348,19 +3494,28 @@ impl StudioApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let full = self.l_source.read(cx).value().to_string();
-        let Some(span) = find_notes_in_source(&full).into_iter().nth(idx) else {
+        let Some(item) = self.active_file_notes.borrow().get(idx).cloned() else {
             return;
         };
+        let clean = self.l_source.read(cx).value().to_string();
+        if item.range.end > clean.len()
+            || !clean.is_char_boundary(item.range.start)
+            || !clean.is_char_boundary(item.range.end)
+        {
+            return;
+        }
+        let target_preview = clean[item.range.clone()]
+            .replace(SKIP_OPEN, "")
+            .replace(SKIP_CLOSE, "");
         self.l_source.update(cx, |editor, cx| {
-            editor.set_selected_range(span.content_start..span.content_end, cx);
+            editor.set_selected_range(item.range.clone(), cx);
         });
         let draft = NoteEditorDraft {
-            range: span.marker_start..span.marker_end,
-            target_preview: span.target_text,
+            range: item.range,
+            target_preview,
             is_existing: true,
         };
-        self.load_note_into_editor(draft, &span.note, window, cx);
+        self.load_note_into_editor(draft, &item.note, window, cx);
     }
 
     fn save_note_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3379,72 +3534,117 @@ impl StudioApp {
             body,
             accent: self.note_accent,
         };
-        let full = self.l_source.read(cx).value().to_string();
-        match upsert_note_in_source(&full, draft.range, &note) {
-            Ok((updated, new_sel)) => {
-                self.note_editor = None;
-                self.note_editor_error = None;
-                self.l_source.update(cx, |editor, cx| {
-                    editor.replace_all(updated, window, cx);
-                    editor.set_selected_range(new_sel, cx);
-                    editor.focus(window, cx);
-                });
-                cx.notify();
-            }
-            Err(err) => {
-                self.note_editor_error = Some(err.into());
-                cx.notify();
-            }
+        let clean = self.l_source.read(cx).value().to_string();
+        if draft.range.start >= draft.range.end
+            || draft.range.end > clean.len()
+            || !clean.is_char_boundary(draft.range.start)
+            || !clean.is_char_boundary(draft.range.end)
+        {
+            self.note_editor_error = Some("Target code range is no longer valid.".into());
+            cx.notify();
+            return;
         }
+        {
+            let mut notes = self.active_file_notes.borrow_mut();
+            if draft.is_existing {
+                if let Some(existing) = notes.iter_mut().find(|n| n.range == draft.range) {
+                    existing.note = note;
+                } else {
+                    notes.push(AnchoredNote {
+                        range: draft.range.clone(),
+                        note,
+                    });
+                }
+            } else {
+                if notes
+                    .iter()
+                    .any(|n| draft.range.start < n.range.end && draft.range.end > n.range.start)
+                {
+                    self.note_editor_error =
+                        Some("Selection overlaps an existing note.".into());
+                    cx.notify();
+                    return;
+                }
+                notes.push(AnchoredNote {
+                    range: draft.range.clone(),
+                    note,
+                });
+            }
+            notes.sort_by_key(|n| (n.range.start, n.range.end));
+        }
+        self.note_editor = None;
+        self.note_editor_error = None;
+        self.sync_editor_note_decorations(cx);
+        self.apply_inputs_to_model(cx);
+        self.l_source.update(cx, |editor, cx| {
+            editor.set_selected_range(draft.range, cx);
+            editor.focus(window, cx);
+        });
+        cx.notify();
     }
 
     fn remove_note_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(draft) = self.note_editor.clone() else {
             return;
         };
-        let full = self.l_source.read(cx).value().to_string();
+        self.active_file_notes
+            .borrow_mut()
+            .retain(|n| n.range != draft.range);
         self.note_editor = None;
         self.note_editor_error = None;
-        if let Some((updated, new_sel)) = remove_note_in_source(&full, draft.range) {
-            self.l_source.update(cx, |editor, cx| {
-                editor.replace_all(updated, window, cx);
-                editor.set_selected_range(new_sel, cx);
-                editor.focus(window, cx);
-            });
-        }
+        self.sync_editor_note_decorations(cx);
+        self.apply_inputs_to_model(cx);
+        self.l_source.update(cx, |editor, cx| {
+            editor.set_selected_range(draft.range, cx);
+            editor.focus(window, cx);
+        });
         cx.notify();
     }
 
     fn cancel_note_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_editor = None;
         self.note_editor_error = None;
+        self.sync_editor_note_decorations(cx);
         self.l_source
             .update(cx, |editor, cx| editor.focus(window, cx));
         cx.notify();
     }
 
-    fn render_notes_strip(&self, notes: &[codestep::syntax::SourceNoteSpan], cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_notes_strip(
+        &self,
+        notes: &[AnchoredNote],
+        clean_source: &str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let active_range = self.note_editor.as_ref().map(|d| d.range.clone());
 
         let pills: Vec<gpui::AnyElement> = notes
             .iter()
             .enumerate()
-            .map(|(idx, span)| {
-                let accent = span.note.accent.unwrap_or(palette::ACCENT_CYAN);
-                let is_editing = active_range
-                    .as_ref()
-                    .is_some_and(|r| *r == (span.marker_start..span.marker_end));
-                let title_label = span
+            .map(|(idx, item)| {
+                let accent = item.note.accent.unwrap_or(palette::ACCENT_CYAN);
+                let is_editing = active_range.as_ref().is_some_and(|r| *r == item.range);
+                let title_label = item
                     .note
                     .title
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty());
-                let preview = if span.target_text.chars().count() > 24 {
-                    let truncated: String = span.target_text.chars().take(23).collect();
+                let raw_target = if item.range.end <= clean_source.len()
+                    && clean_source.is_char_boundary(item.range.start)
+                    && clean_source.is_char_boundary(item.range.end)
+                {
+                    clean_source[item.range.clone()]
+                        .replace(SKIP_OPEN, "")
+                        .replace(SKIP_CLOSE, "")
+                } else {
+                    String::new()
+                };
+                let preview = if raw_target.chars().count() > 24 {
+                    let truncated: String = raw_target.chars().take(23).collect();
                     format!("{truncated}…")
                 } else {
-                    span.target_text.clone()
+                    raw_target
                 };
                 let label = match title_label {
                     Some(t) => format!("{t} · {preview}"),
@@ -4239,7 +4439,7 @@ impl StudioApp {
                 let tab_body: gpui::AnyElement = match self.lesson_tab {
                     LessonTab::Edit => {
                         let source_snapshot = self.l_source.read(cx).value().to_string();
-                        let file_notes = find_notes_in_source(&source_snapshot);
+                        let file_notes = self.active_file_notes.borrow().clone();
                         let has_notes = !file_notes.is_empty();
 
                         div()
@@ -4342,7 +4542,11 @@ impl StudioApp {
                                     ),
                             )
                             .when(self.notes_strip_open && has_notes, |col| {
-                                col.child(self.render_notes_strip(&file_notes, cx))
+                                col.child(self.render_notes_strip(
+                                    &file_notes,
+                                    &source_snapshot,
+                                    cx,
+                                ))
                             })
                             .when_some(self.note_editor.as_ref(), |col, draft| {
                                 col.child(self.render_note_editor_card(draft, cx))
@@ -5014,9 +5218,52 @@ impl Render for StudioApp {
     }
 }
 
-fn toggle_skip_in_source(
+fn apply_single_edit(
+    buf: &mut String,
+    start: usize,
+    end: usize,
+    insert: &str,
+    notes: &mut Vec<AnchoredNote>,
+) {
+    buf.replace_range(start..end, insert);
+    adjust_anchored_notes_for_edit(notes, start, end, start + insert.len(), buf);
+}
+
+fn toggle_static_in_source_with_notes(
+    source: &str,
+    row: usize,
+    notes: &mut Vec<AnchoredNote>,
+) -> Option<String> {
+    let lines: Vec<&str> = source.split('\n').collect();
+    let cur = *lines.get(row)?;
+    let line_start: usize = lines[..row].iter().map(|l| l.len() + 1).sum();
+    let mut out = source.to_string();
+    if cur.starts_with("/// @static ") {
+        apply_single_edit(
+            &mut out,
+            line_start,
+            line_start + "/// @static ".len(),
+            "",
+            notes,
+        );
+    } else if cur.starts_with("/// @static") {
+        apply_single_edit(
+            &mut out,
+            line_start,
+            line_start + "/// @static".len(),
+            "",
+            notes,
+        );
+    } else {
+        apply_single_edit(&mut out, line_start, line_start, "/// @static ", notes);
+    }
+    Some(out)
+}
+
+fn toggle_skip_in_source_with_notes(
     source: &str,
     range: std::ops::Range<usize>,
+    notes: &mut Vec<AnchoredNote>,
 ) -> Option<(String, std::ops::Range<usize>)> {
     let start = range.start.min(source.len());
     let end = range.end.min(source.len());
@@ -5030,30 +5277,43 @@ fn toggle_skip_in_source(
             .strip_prefix(SKIP_OPEN)
             .and_then(|s| s.strip_suffix(SKIP_CLOSE))
         {
-            let mut out = String::with_capacity(source.len() - SKIP_OPEN.len() - SKIP_CLOSE.len());
-            out.push_str(&source[..start]);
-            out.push_str(inner);
-            out.push_str(&source[end..]);
-            return Some((out, start..(start + inner.len())));
+            let inner_len = inner.len();
+            let mut out = source.to_string();
+            apply_single_edit(&mut out, start, start + SKIP_OPEN.len(), "", notes);
+            let close_start = start + inner_len;
+            apply_single_edit(
+                &mut out,
+                close_start,
+                close_start + SKIP_CLOSE.len(),
+                "",
+                notes,
+            );
+            return Some((out, start..(start + inner_len)));
         }
 
         if source[..start].ends_with(SKIP_OPEN) && source[end..].starts_with(SKIP_CLOSE) {
             let new_start = start - SKIP_OPEN.len();
-            let mut out = String::with_capacity(source.len() - SKIP_OPEN.len() - SKIP_CLOSE.len());
-            out.push_str(&source[..new_start]);
-            out.push_str(selected);
-            out.push_str(&source[(end + SKIP_CLOSE.len())..]);
-            return Some((out, new_start..(new_start + selected.len())));
+            let sel_len = selected.len();
+            let mut out = source.to_string();
+            apply_single_edit(&mut out, new_start, start, "", notes);
+            let close_start = new_start + sel_len;
+            apply_single_edit(
+                &mut out,
+                close_start,
+                close_start + SKIP_CLOSE.len(),
+                "",
+                notes,
+            );
+            return Some((out, new_start..(new_start + sel_len)));
         }
 
-        let mut out = String::with_capacity(source.len() + SKIP_OPEN.len() + SKIP_CLOSE.len());
-        out.push_str(&source[..start]);
-        out.push_str(SKIP_OPEN);
-        out.push_str(selected);
-        out.push_str(SKIP_CLOSE);
-        out.push_str(&source[end..]);
+        let sel_len = selected.len();
+        let mut out = source.to_string();
+        apply_single_edit(&mut out, start, start, SKIP_OPEN, notes);
         let new_start = start + SKIP_OPEN.len();
-        return Some((out, new_start..(new_start + selected.len())));
+        let new_end = new_start + sel_len;
+        apply_single_edit(&mut out, new_end, new_end, SKIP_CLOSE, notes);
+        return Some((out, new_start..new_end));
     }
 
     // Collapsed cursor: if inside an existing `/*@skip*/.../*@endskip*/`, unwrap it.
@@ -5065,78 +5325,106 @@ fn toggle_skip_in_source(
     }
     let close_rel = source[start..].find(SKIP_CLOSE)?;
     let close_pos = start + close_rel;
-    let inner = &source[after_open..close_pos];
+    let inner_len = close_pos - after_open;
 
-    let mut out = String::with_capacity(source.len() - SKIP_OPEN.len() - SKIP_CLOSE.len());
-    out.push_str(&source[..open_pos]);
-    out.push_str(inner);
-    out.push_str(&source[(close_pos + SKIP_CLOSE.len())..]);
+    let mut out = source.to_string();
+    apply_single_edit(&mut out, open_pos, after_open, "", notes);
+    let close_after_open_rm = open_pos + inner_len;
+    apply_single_edit(
+        &mut out,
+        close_after_open_rm,
+        close_after_open_rm + SKIP_CLOSE.len(),
+        "",
+        notes,
+    );
     let new_cursor = start.saturating_sub(SKIP_OPEN.len());
     Some((out, new_cursor..new_cursor))
 }
 
-fn resolve_note_target_at_range(
+#[cfg(test)]
+fn toggle_skip_in_source(
     source: &str,
+    range: std::ops::Range<usize>,
+) -> Option<(String, std::ops::Range<usize>)> {
+    let mut notes = Vec::new();
+    toggle_skip_in_source_with_notes(source, range, &mut notes)
+}
+
+fn resolve_clean_note_target(
+    clean_source: &str,
+    notes: &[AnchoredNote],
     range: std::ops::Range<usize>,
 ) -> Result<(NoteEditorDraft, TokenNote), String> {
     let start = range.start.min(range.end);
     let end = range.start.max(range.end);
-    if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+    if end > clean_source.len()
+        || !clean_source.is_char_boundary(start)
+        || !clean_source.is_char_boundary(end)
+    {
         return Err("Invalid cursor or selection range.".to_string());
     }
 
-    let existing = find_notes_in_source(source);
     if start == end {
-        let Some(span) = existing
-            .into_iter()
-            .find(|s| s.marker_start <= start && start <= s.marker_end)
+        let Some(item) = notes
+            .iter()
+            .find(|n| n.range.start <= start && start <= n.range.end)
         else {
             return Err(
                 "Select target code on a single line or place the cursor inside an existing note."
                     .to_string(),
             );
         };
-        let draft = NoteEditorDraft {
-            range: span.marker_start..span.marker_end,
-            target_preview: span.target_text,
-            is_existing: true,
-        };
-        return Ok((draft, span.note));
+        let target_preview = clean_source[item.range.clone()]
+            .replace(SKIP_OPEN, "")
+            .replace(SKIP_CLOSE, "");
+        return Ok((
+            NoteEditorDraft {
+                range: item.range.clone(),
+                target_preview,
+                is_existing: true,
+            },
+            item.note.clone(),
+        ));
     }
 
-    if let Some(span) = existing
+    if let Some(item) = notes
         .iter()
-        .find(|s| start >= s.marker_start && end <= s.marker_end)
+        .find(|n| start >= n.range.start && end <= n.range.end)
     {
-        let draft = NoteEditorDraft {
-            range: span.marker_start..span.marker_end,
-            target_preview: span.target_text.clone(),
-            is_existing: true,
-        };
-        return Ok((draft, span.note.clone()));
+        let target_preview = clean_source[item.range.clone()]
+            .replace(SKIP_OPEN, "")
+            .replace(SKIP_CLOSE, "");
+        return Ok((
+            NoteEditorDraft {
+                range: item.range.clone(),
+                target_preview,
+                is_existing: true,
+            },
+            item.note.clone(),
+        ));
     }
 
-    if existing
+    if notes
         .iter()
-        .any(|s| start < s.marker_end && end > s.marker_start)
+        .any(|n| start < n.range.end && end > n.range.start)
     {
-        return Err("Selection overlaps an existing /*@note...*/ annotation.".to_string());
+        return Err("Selection overlaps an existing note.".to_string());
     }
 
-    let selected = &source[start..end];
+    let selected = &clean_source[start..end];
     if selected.contains('\n') || selected.contains('\r') {
-        return Err("Note annotations must stay on a single physical line.".to_string());
+        return Err("Notes must stay on a single line.".to_string());
     }
     let clean_preview = selected.replace(SKIP_OPEN, "").replace(SKIP_CLOSE, "");
     if clean_preview.trim().is_empty() {
         return Err("Annotated target cannot be empty.".to_string());
     }
 
-    let line_start = source[..start].rfind('\n').map_or(0, |idx| idx + 1);
-    let line_end = source[start..]
+    let line_start = clean_source[..start].rfind('\n').map_or(0, |idx| idx + 1);
+    let line_end = clean_source[start..]
         .find('\n')
-        .map_or(source.len(), |idx| start + idx);
-    let line = &source[line_start..line_end];
+        .map_or(clean_source.len(), |idx| start + idx);
+    let line = &clean_source[line_start..line_end];
     let trimmed = line.trim_start();
     if let Some(rest) = trimmed.strip_prefix("/// @static") {
         let leading_ws = line.len() - trimmed.len();
@@ -5195,9 +5483,11 @@ mod tests {
         create_inherited_lesson, flush_source_if_present, inheritance_parent_snapshot,
         initial_sidebar_visibility, is_valid_hex_color, lesson_predecessor_label,
         move_lesson_in_course, next_unique_lesson_id, reorder_chapter_in_course,
-        reorder_lesson_in_chapter, resolve_note_target_at_range, toggle_skip_in_source,
+        reorder_lesson_in_chapter, resolve_clean_note_target, toggle_skip_in_source,
+        toggle_skip_in_source_with_notes, toggle_static_in_source_with_notes,
     };
     use codestep::curriculum::{ChapterData, LessonData};
+    use codestep::syntax::{embed_notes_into_source, extract_notes_for_editor};
     use std::collections::BTreeMap;
 
     fn sample_lesson(id: &str, num: &str, title: &str) -> LessonData {
@@ -5251,33 +5541,70 @@ mod tests {
     }
 
     #[test]
-    fn resolve_note_target_handles_selection_existing_and_errors() {
-        let src = "/// @static use gpui::div;\nlet card = /*@note[Card | #c084fc]: Flex box*/div().flex()/*@endnote*/;";
+    fn resolve_clean_note_target_handles_selection_existing_and_errors() {
+        let raw = "/// @static use gpui::div;\nlet card = /*@note[Card | #c084fc]: Flex box*/div().flex()/*@endnote*/;";
+        let (clean, notes) = extract_notes_for_editor(raw);
+        assert_eq!(clean, "/// @static use gpui::div;\nlet card = div().flex();");
 
         // Collapsed cursor inside existing note opens that note for editing.
-        let cursor_inside = src.find("div().flex()").unwrap() + 4;
-        let (draft, note) = resolve_note_target_at_range(src, cursor_inside..cursor_inside).unwrap();
+        let cursor_inside = clean.find("div().flex()").unwrap() + 4;
+        let (draft, note) =
+            resolve_clean_note_target(&clean, &notes, cursor_inside..cursor_inside).unwrap();
         assert!(draft.is_existing);
         assert_eq!(draft.target_preview, "div().flex()");
         assert_eq!(note.title.as_deref(), Some("Card"));
         assert_eq!(note.accent, Some(0xc084fc));
 
         // Collapsed cursor outside any note errors cleanly.
-        assert!(resolve_note_target_at_range(src, 0..0).is_err());
+        assert!(resolve_clean_note_target(&clean, &notes, 0..0).is_err());
 
         // Multi-line selection errors cleanly.
-        assert!(resolve_note_target_at_range(src, 12..35).is_err());
+        assert!(resolve_clean_note_target(&clean, &notes, 12..35).is_err());
 
         // Selection inside /// @static prefix errors cleanly.
-        assert!(resolve_note_target_at_range(src, 0..10).is_err());
+        assert!(resolve_clean_note_target(&clean, &notes, 0..10).is_err());
 
         // Selection on code after /// @static succeeds as a new note draft.
-        let use_start = src.find("gpui").unwrap();
+        let use_start = clean.find("gpui").unwrap();
         let use_end = use_start + "gpui::div".len();
-        let (new_draft, new_note) = resolve_note_target_at_range(src, use_start..use_end).unwrap();
+        let (new_draft, new_note) =
+            resolve_clean_note_target(&clean, &notes, use_start..use_end).unwrap();
         assert!(!new_draft.is_existing);
         assert_eq!(new_draft.target_preview, "gpui::div");
         assert!(new_note.body.is_empty());
+    }
+
+    #[test]
+    fn toggle_static_and_skip_preserve_anchored_notes_and_reembed_cleanly() {
+        let raw = "use /*@note: Std io*/std::io/*@endnote*/;\nlet c = /*@note: Cyan*/rgb(0x22d3ee)/*@endnote*/;";
+        let (clean, mut notes) = extract_notes_for_editor(raw);
+
+        // Toggle /// @static on line 0
+        let with_static = toggle_static_in_source_with_notes(&clean, 0, &mut notes).unwrap();
+        assert!(with_static.starts_with("/// @static use std::io;"));
+        assert_eq!(&with_static[notes[0].range.clone()], "std::io");
+        assert_eq!(&with_static[notes[1].range.clone()], "rgb(0x22d3ee)");
+
+        // Toggle /*@skip*/ around `rgb(0x22d3ee)` on line 1
+        let rgb_start = with_static.find("rgb(0x22d3ee)").unwrap();
+        let rgb_end = rgb_start + "rgb(0x22d3ee)".len();
+        let (with_skip, new_sel) =
+            toggle_skip_in_source_with_notes(&with_static, rgb_start..rgb_end, &mut notes)
+                .unwrap();
+        assert_eq!(&with_skip[new_sel.clone()], "rgb(0x22d3ee)");
+        assert_eq!(&with_skip[notes[1].range.clone()], "rgb(0x22d3ee)");
+
+        let reembedded = embed_notes_into_source(&with_skip, &notes);
+        assert_eq!(
+            reembedded,
+            "/// @static use /*@note: Std io*/std::io/*@endnote*/;\nlet c = /*@skip*//*@note: Cyan*/rgb(0x22d3ee)/*@endnote*//*@endskip*/;"
+        );
+
+        // Toggle /*@skip*/ off again and /// @static off again
+        let (unskipped, _) =
+            toggle_skip_in_source_with_notes(&with_skip, new_sel, &mut notes).unwrap();
+        let unstatic = toggle_static_in_source_with_notes(&unskipped, 0, &mut notes).unwrap();
+        assert_eq!(embed_notes_into_source(&unstatic, &notes), raw);
     }
 
     #[test]
