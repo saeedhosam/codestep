@@ -1,6 +1,6 @@
 # Maintainer: Saeed Hosam <saeed@codestep.dev>
 pkgname=codestep-studio-bin
-pkgver=0.1.6
+pkgver=0.1.7
 pkgrel=1
 pkgdesc="Course authoring studio for CodeStep built with Rust and GPUI"
 arch=('x86_64')
@@ -21,7 +21,7 @@ optdepends=(
 provides=('codestep-studio')
 conflicts=('codestep-studio')
 source=("codestep-studio-v${pkgver}-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v${pkgver}/codestep-studio-v${pkgver}-x86_64-linux.tar.gz")
-sha256sums=('0b0fb225cc1397052cc79d2f71438e0077f7db598ad06a7aaf80631e6bced36d')
+sha256sums=('fc51d35765d304928f21a3e73494f54750e9c934b56e96bc312af718d81042c1')
 
 package() {
     cd "${srcdir}/codestep-studio-v${pkgver}-x86_64-linux"
