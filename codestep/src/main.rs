@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-pub(crate) use codestep::{courses, curriculum, diff, layout, sandbox, storage, syntax, typing};
+pub(crate) use codestep::{
+    courses, curriculum, diff, layout, lore, sandbox, storage, syntax, typing,
+};
 mod home;
 mod preview;
 mod shortcuts;

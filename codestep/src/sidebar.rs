@@ -445,26 +445,10 @@ impl CodeStepApp {
                             .child("BRIDGE COMMS"),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2p5()
-                    .children(lesson.lore.split("\n\n").map(|para| {
-                        let color = if para.starts_with('[') {
-                            palette::TEXT_DIM
-                        } else if para.starts_with("VEX:") {
-                            palette::ACCENT_CYAN
-                        } else if para.starts_with("SERA") {
-                            palette::ACCENT_AMBER
-                        } else {
-                            palette::TEXT_TYPED
-                        };
-                        div()
-                            .text_sm()
-                            .text_color(rgb(color))
-                            .child(para.to_string())
-                    })),
-            )
+            .child(crate::lore::render_lore_markdown(
+                "lore-sidebar",
+                &lesson.lore,
+                false,
+            ))
     }
 }

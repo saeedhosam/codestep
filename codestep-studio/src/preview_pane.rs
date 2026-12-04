@@ -1335,7 +1335,7 @@ impl StudioApp {
 
         let lore_drawer = div()
             .id("studio-preview-lore-drawer")
-            .w(px(280.0))
+            .w(px(300.0))
             .flex_shrink_0()
             .h_full()
             .p_3()
@@ -1354,21 +1354,11 @@ impl StudioApp {
                     .text_color(rgb(palette::ACCENT_PURPLE))
                     .child("BRIDGE COMMS · LORE"),
             )
-            .children(lesson.lore.split("\n\n").map(|para| {
-                let color = if para.starts_with('[') {
-                    palette::TEXT_DIM
-                } else if para.starts_with("VEX:") {
-                    palette::ACCENT_CYAN
-                } else if para.starts_with("SERA") {
-                    palette::ACCENT_AMBER
-                } else {
-                    palette::TEXT_TYPED
-                };
-                div()
-                    .text_xs()
-                    .text_color(rgb(color))
-                    .child(para.to_string())
-            }));
+            .child(codestep::lore::render_lore_markdown(
+                "studio-preview-lore",
+                &lesson.lore,
+                true,
+            ));
 
         div()
             .flex_1()

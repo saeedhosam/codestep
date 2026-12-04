@@ -263,6 +263,7 @@ pub(crate) struct StudioApp {
     l_title: Entity<InputState>,
     l_subtitle: Entity<InputState>,
     l_lore: Entity<TextareaState>,
+    lore_preview_mode: bool,
     pub(crate) l_source: Entity<EditorState>,
 
     // Inline custom comment (/*@note...*/) editor state
@@ -653,7 +654,13 @@ impl StudioApp {
         let l_number = new_single_line_input("01", window, cx);
         let l_title = new_single_line_input("Lesson title", window, cx);
         let l_subtitle = new_single_line_input("Short subtitle", window, cx);
-        let l_lore = new_multiline_input("Lesson dialogue or intro", 3, 8, window, cx);
+        let l_lore = new_multiline_input(
+            "Lesson dialogue or context (Markdown: **bold**, *italic*, `code`, ```rust)",
+            3,
+            8,
+            window,
+            cx,
+        );
         let l_source = new_code_editor(
             "rust",
             "/// @static use std::io;\nfn main() {\n    println!(\"hi\");\n}",
@@ -833,6 +840,7 @@ impl StudioApp {
             l_title,
             l_subtitle,
             l_lore,
+            lore_preview_mode: false,
             l_source,
             active_file_notes,
             note_range_decorations,
@@ -1981,16 +1989,19 @@ impl StudioApp {
         cx: &mut Context<Self>,
     ) {
         self.flush_active_source_buffer(cx);
-        let Some((currently_blank, has_predecessor)) = self.courses.get(c_idx).and_then(|c| {
-            let lesson = c
-                .bundle
-                .chapters
-                .get(ch_idx)
-                .and_then(|ch| ch.lessons.get(l_idx))?;
-            let has_prev = !c.bundle.previous_lesson_files(ch_idx, l_idx).is_empty()
-                || find_predecessor_lesson(&c.bundle.chapters, ch_idx, l_idx).is_some();
-            Some((lesson.blank_slate, has_prev))
-        }) else {
+        let Some((currently_blank, has_predecessor, file_count)) =
+            self.courses.get(c_idx).and_then(|c| {
+                let lesson = c
+                    .bundle
+                    .chapters
+                    .get(ch_idx)
+                    .and_then(|ch| ch.lessons.get(l_idx))?;
+                let has_prev = !c.bundle.previous_lesson_files(ch_idx, l_idx).is_empty()
+                    || find_predecessor_lesson(&c.bundle.chapters, ch_idx, l_idx).is_some();
+                let file_count = lesson.resolved_files().len();
+                Some((lesson.blank_slate, has_prev, file_count))
+            })
+        else {
             return;
         };
 
@@ -2034,12 +2045,27 @@ impl StudioApp {
             return;
         }
 
+        let files_phrase = match file_count {
+            0 => "any files".to_string(),
+            1 => "the 1 file".to_string(),
+            n => format!("all {n} files"),
+        };
+        let keep_desc = format!(
+            "Keeps {files_phrase} currently in this lesson as a standalone starting point, without diffing against the previous lesson."
+        );
+        let reset_desc = format!(
+            "Deletes {files_phrase} in this lesson and replaces them with a single minimal src/main.rs."
+        );
+
         let entity_keep = cx.entity();
         let entity_reset = cx.entity();
         window.open_dialog(cx, move |dialog, _, _| {
             let entity_keep = entity_keep.clone();
             let entity_reset = entity_reset.clone();
+            let keep_desc = keep_desc.clone();
+            let reset_desc = reset_desc.clone();
             dialog
+                .width(px(500.0))
                 .title("Enable Blank Slate?")
                 .child(
                     div()
@@ -2050,29 +2076,152 @@ impl StudioApp {
                             div()
                                 .text_xs()
                                 .text_color(rgb(palette::TEXT_MUTED))
-                                .child("This lesson currently inherits files from its predecessor. How should its starting codebase be initialized?"),
+                                .child("Blank Slate disconnects this lesson from its predecessor so learners start fresh with no diff. Choose how to initialize this lesson's files:"),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .p_3()
+                                        .rounded_md()
+                                        .bg(rgb(palette::BG_CARD))
+                                        .border_1()
+                                        .border_color(rgb(palette::BORDER_SUBTLE))
+                                        .flex()
+                                        .flex_row()
+                                        .gap_2p5()
+                                        .child(
+                                            div()
+                                                .w(px(3.0))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(rgb(palette::ACCENT_CYAN)),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .gap_2()
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(rgb(palette::ACCENT_CYAN))
+                                                                .child("Keep Files"),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(rgb(palette::TEXT_DIM))
+                                                                .child("Non-destructive"),
+                                                        ),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(rgb(palette::TEXT_MUTED))
+                                                        .child(keep_desc),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .p_3()
+                                        .rounded_md()
+                                        .bg(rgb(palette::BG_CARD))
+                                        .border_1()
+                                        .border_color(rgb(palette::BORDER_SUBTLE))
+                                        .flex()
+                                        .flex_row()
+                                        .gap_2p5()
+                                        .child(
+                                            div()
+                                                .w(px(3.0))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(rgb(palette::TEXT_ERROR)),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .gap_2()
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_color(rgb(palette::TEXT_ERROR))
+                                                                .child("Wipe & Reset"),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(rgb(palette::TEXT_DIM))
+                                                                .child("Destructive"),
+                                                        ),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(rgb(palette::TEXT_MUTED))
+                                                        .child(reset_desc),
+                                                ),
+                                        ),
+                                ),
+                        ),
+                )
+                .footer(
+                    div()
+                        .w_full()
+                        .border_t_1()
+                        .border_color(rgb(palette::BORDER_SUBTLE))
+                        .pt_3()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            Button::new("st-bs-cancel")
+                                .secondary()
+                                .small()
+                                .label("Cancel")
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .flex_wrap()
-                                .justify_end()
+                                .items_center()
                                 .gap_2()
-                                .child(
-                                    Button::new("st-bs-cancel")
-                                        .secondary()
-                                        .small()
-                                        .label("Cancel")
-                                        .on_click(|_, window, cx| {
-                                            window.close_dialog(cx);
-                                        }),
-                                )
                                 .child(
                                     Button::new("st-bs-reset")
                                         .danger()
                                         .small()
-                                        .label("Reset to Empty Starter")
+                                        .label("Wipe & Reset")
                                         .on_click(move |_, window, cx| {
                                             entity_reset.update(cx, |this, cx| {
                                                 if let Some(course) = this.courses.get_mut(c_idx)
@@ -2082,7 +2231,9 @@ impl StudioApp {
                                                         .get_mut(ch_idx)
                                                         .and_then(|ch| ch.lessons.get_mut(l_idx))
                                                 {
-                                                    apply_blank_slate_transition(lesson, true, true);
+                                                    apply_blank_slate_transition(
+                                                        lesson, true, true,
+                                                    );
                                                     let next_active = lesson.active_file.clone();
                                                     let next_src = lesson.source.clone();
                                                     let slug = course.bundle.slug.clone();
@@ -2106,7 +2257,7 @@ impl StudioApp {
                                     Button::new("st-bs-keep")
                                         .primary()
                                         .small()
-                                        .label("Keep Snapshot as Blank Slate")
+                                        .label("Keep Files")
                                         .on_click(move |_, window, cx| {
                                             entity_keep.update(cx, |this, cx| {
                                                 if let Some(course) = this.courses.get_mut(c_idx)
@@ -4436,7 +4587,97 @@ impl StudioApp {
                             .child(labeled_input("Title", &self.l_title).flex_1())
                             .child(labeled_input("Subtitle", &self.l_subtitle).flex_1()),
                     )
-                    .child(labeled_textarea("Lore / Context", &self.l_lore));
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .w_full()
+                            .min_w_0()
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(palette::TEXT_MUTED))
+                                                    .child("Lore / Context"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(rgb(palette::TEXT_DIM))
+                                                    .child("Markdown: **bold**, *italic*, `code`, ```blocks```"),
+                                            ),
+                                    )
+                                    .child(
+                                        ButtonGroup::new("st-lore-mode-group")
+                                            .xsmall()
+                                            .child({
+                                                let btn = Button::new("st-lore-write")
+                                                    .xsmall()
+                                                    .label("Write")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.lore_preview_mode = false;
+                                                        cx.notify();
+                                                    }));
+                                                if !self.lore_preview_mode {
+                                                    btn.primary()
+                                                } else {
+                                                    btn.secondary()
+                                                }
+                                            })
+                                            .child({
+                                                let btn = Button::new("st-lore-preview")
+                                                    .xsmall()
+                                                    .label("Preview")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.lore_preview_mode = true;
+                                                        cx.notify();
+                                                    }));
+                                                if self.lore_preview_mode {
+                                                    btn.primary()
+                                                } else {
+                                                    btn.secondary()
+                                                }
+                                            }),
+                                    ),
+                            )
+                            .child(if !self.lore_preview_mode {
+                                Textarea::new(&self.l_lore).into_any_element()
+                            } else {
+                                let lore_text = self.l_lore.read(cx).value().to_string();
+                                div()
+                                    .id("st-lore-edit-preview-box")
+                                    .w_full()
+                                    .min_h(px(76.0))
+                                    .max_h(px(220.0))
+                                    .p_3()
+                                    .rounded_md()
+                                    .bg(rgb(palette::BG_CARD))
+                                    .border_1()
+                                    .border_color(rgb(palette::BORDER_SUBTLE))
+                                    .overflow_y_scrollbar()
+                                    .child(codestep::lore::render_lore_markdown(
+                                        "studio-lore-edit-preview",
+                                        &lore_text,
+                                        true,
+                                    ))
+                                    .into_any_element()
+                            }),
+                    );
 
                 let tab_body: gpui::AnyElement =
                     match self.lesson_tab {

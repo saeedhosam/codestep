@@ -39,6 +39,7 @@ pub(crate) fn configure_codestep_midnight_theme(theme: &mut Theme) {
     c.input = hex(palette::BORDER_BUTTON);
     c.ring = hex(palette::ACCENT_CYAN);
     c.caret = hex(palette::ACCENT_CYAN);
+    c.link = hex(palette::ACCENT_SKY);
     c.selection = hexa(palette::ACCENT_CYAN_SOFT);
 
     c.popover = hex(palette::BG_CARD);
