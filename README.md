@@ -62,12 +62,19 @@ brew tap saeedhosam/tap
 brew install codestep
 ```
 
-**Arch Linux (`pacman` / AUR)**
+**Arch Linux (`pacman`)**
 ```bash
+# CodeStep
 curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-0.1.7-1-x86_64.pkg.tar.zst
 sudo pacman -U ./codestep-0.1.7-1-x86_64.pkg.tar.zst
+
+# CodeStep Studio
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
 ```
-*(Or install `codestep-bin` from the AUR / [`packaging/aur/`](packaging/aur/).)*
+
+> [!NOTE]
+> **AUR / `yay` not available yet:** `codestep-bin` and `codestep-studio-bin` have not been registered on the AUR yet, so installing via `yay` is not ready. Use the `pacman -U` commands above for now (local `PKGBUILD`s are in [`packaging/aur/`](packaging/aur/)).
 
 **Debian / Ubuntu (`.deb`)** — download `codestep-v0.1.7-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-v0.1.7-amd64.deb`.
 
@@ -89,7 +96,7 @@ Install `codestep-studio` as a separate package:
 - **Windows (PowerShell):** `$env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex` (or download `install.ps1` and run `.\install.ps1 -Studio`)
 - **Scoop:** `scoop install codestep-studio`
 - **Homebrew:** `brew install codestep-studio`
-- **Arch Linux / AUR:** `codestep-studio-bin` ([`packaging/aur/codestep-studio-bin/`](packaging/aur/codestep-studio-bin/)), or download `codestep-studio-0.1.7-1-x86_64.pkg.tar.zst` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst`
+- **Arch Linux (`pacman`):** `curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst` *(AUR / `yay` package `codestep-studio-bin` is not registered yet; local `PKGBUILD` is in [`packaging/aur/codestep-studio-bin/`](packaging/aur/codestep-studio-bin/).)*
 - **Debian / Ubuntu (`.deb`):** download `codestep-studio-v0.1.7-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-studio-v0.1.7-amd64.deb`
 - **From Source (Cargo):** `cargo install --git https://github.com/saeedhosam/codestep.git codestep-studio`
 
