@@ -6,6 +6,13 @@ on:
       - 'courses/*.json'
       - 'course-validate/**'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -15,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check course files exist
         id: files
@@ -29,11 +36,23 @@ jobs:
             echo "empty=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install Rust toolchain (matches rust-toolchain.toml)
+      - name: Read Rust toolchain from rust-toolchain.toml
+        if: steps.files.outputs.empty == 'false'
+        id: rust-toolchain
+        shell: bash
+        run: |
+          channel=$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+          if [ -z "$channel" ]; then
+            echo "Failed to read toolchain channel from rust-toolchain.toml" >&2
+            exit 1
+          fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain
         if: steps.files.outputs.empty == 'false'
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.100.0
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Cache Cargo artifacts
         if: steps.files.outputs.empty == 'false'
