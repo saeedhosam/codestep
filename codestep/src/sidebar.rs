@@ -1,8 +1,8 @@
 use crate::CodeStepApp;
 use crate::curriculum::LessonData;
 use crate::diff::FileDiffStatus;
-use crate::syntax::palette;
 use crate::layout::{LayoutMetrics, ScreenTier};
+use crate::syntax::palette;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};

@@ -1635,12 +1635,18 @@ impl CodeStepApp {
             if let Some((note_group, note)) = group_info {
                 let group_id: SharedString = format!("tok-{line_idx}-{note_group}").into();
                 let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
-                let is_hovered = self.hovered_note.as_ref().is_some_and(
-                    |(h_line, h_group, _)| *h_line == line_idx && *h_group == note_group,
-                );
-                let is_pinned = self.pinned_note.as_ref().is_some_and(
-                    |(p_line, p_group, _)| *p_line == line_idx && *p_group == note_group,
-                );
+                let is_hovered = self
+                    .hovered_note
+                    .as_ref()
+                    .is_some_and(|(h_line, h_group, _)| {
+                        *h_line == line_idx && *h_group == note_group
+                    });
+                let is_pinned = self
+                    .pinned_note
+                    .as_ref()
+                    .is_some_and(|(p_line, p_group, _)| {
+                        *p_line == line_idx && *p_group == note_group
+                    });
                 let is_active = is_hovered || is_pinned;
                 let show_popover = is_pinned || (self.pinned_note.is_none() && is_hovered);
                 let hover_note = note.clone();
@@ -1663,9 +1669,13 @@ impl CodeStepApp {
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
                             this.hovered_note = Some((line_idx, note_group, hover_note.clone()));
-                        } else if this.hovered_note.as_ref().is_some_and(
-                            |(h_line, h_group, _)| *h_line == line_idx && *h_group == note_group,
-                        ) {
+                        } else if this
+                            .hovered_note
+                            .as_ref()
+                            .is_some_and(|(h_line, h_group, _)| {
+                                *h_line == line_idx && *h_group == note_group
+                            })
+                        {
                             this.hovered_note = None;
                         }
                         cx.notify();
@@ -1696,12 +1706,7 @@ impl CodeStepApp {
                     )
                     .when(show_popover, |el| {
                         el.child(self.render_note_popover(
-                            line_idx,
-                            note_group,
-                            &note,
-                            is_pinned,
-                            metrics,
-                            cx,
+                            line_idx, note_group, &note, is_pinned, metrics, cx,
                         ))
                     });
 
@@ -1959,17 +1964,13 @@ impl CodeStepApp {
                             }),
                     )
                     .when(is_pinned, |row| {
-                        row.child(
-                            Button::new(close_id)
-                                .ghost()
-                                .xsmall()
-                                .label("×")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.pinned_note = None;
-                                    window.focus(&this.focus_handle, cx);
-                                    cx.notify();
-                                })),
-                        )
+                        row.child(Button::new(close_id).ghost().xsmall().label("×").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.pinned_note = None;
+                                window.focus(&this.focus_handle, cx);
+                                cx.notify();
+                            }),
+                        ))
                     }),
             )
             .child(body_col)
@@ -2057,14 +2058,7 @@ impl Render for CodeStepApp {
         let mut line_elements = Vec::new();
         if !is_readonly && let Some(session) = self.active_session() {
             for (line_idx, line) in session.lines.iter().enumerate() {
-                line_elements.push(self.render_line(
-                    session,
-                    line_idx,
-                    line,
-                    false,
-                    &metrics,
-                    cx,
-                ));
+                line_elements.push(self.render_line(session, line_idx, line, false, &metrics, cx));
             }
         }
 

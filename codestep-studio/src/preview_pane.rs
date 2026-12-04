@@ -1093,9 +1093,11 @@ impl StudioApp {
                                 if *hovered {
                                     this.preview_hovered_note =
                                         Some((line_idx, group_id, hover_note.clone()));
-                                } else if this.preview_hovered_note.as_ref().is_some_and(
-                                    |(li, gid, _)| *li == line_idx && *gid == group_id,
-                                ) {
+                                } else if this
+                                    .preview_hovered_note
+                                    .as_ref()
+                                    .is_some_and(|(li, gid, _)| *li == line_idx && *gid == group_id)
+                                {
                                     this.preview_hovered_note = None;
                                 }
                                 cx.notify();

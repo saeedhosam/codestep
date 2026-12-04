@@ -12,15 +12,15 @@ use codestep::diff::DiffLine;
 use codestep::editor_kit::{
     init_editor_kit, new_code_editor, new_multiline_input, new_single_line_input,
 };
-use codestep::syntax::{
-    AnchoredNote, SKIP_CLOSE, SKIP_OPEN, TokenNote, adjust_anchored_notes_for_edit,
-    embed_notes_into_source, extract_notes_for_editor, palette, strip_source_annotations,
-};
 use codestep::layout::{
     LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
     SINGLE_SIDEBAR_WIDTH, initial_window_bounds,
 };
 use codestep::sandbox::run_course_check_files;
+use codestep::syntax::{
+    AnchoredNote, SKIP_CLOSE, SKIP_OPEN, TokenNote, adjust_anchored_notes_for_edit,
+    embed_notes_into_source, extract_notes_for_editor, palette, strip_source_annotations,
+};
 use codestep::typing::TypingSession;
 use file_tree::{
     ResolvedFileTree, add_lesson_file, build_resolved_file_tree, delete_lesson_file,
@@ -663,8 +663,7 @@ impl StudioApp {
         let file_dialog_input = new_single_line_input("e.g. src/theme.rs", window, cx);
 
         let note_title_input = new_single_line_input("Title (optional)", window, cx);
-        let note_body_input =
-            new_multiline_input("Add an inline comment...", 2, 4, window, cx);
+        let note_body_input = new_multiline_input("Add an inline comment...", 2, 4, window, cx);
 
         let auth_email = new_single_line_input("admin@example.com", window, cx);
         let auth_password = cx.new(|cx| {
@@ -709,16 +708,18 @@ impl StudioApp {
             }));
         }
 
-        _subs.push(cx.subscribe(&c_cargo_toml, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.apply_inputs_to_model(cx);
-            }
-        }));
+        _subs.push(
+            cx.subscribe(&c_cargo_toml, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.apply_inputs_to_model(cx);
+                }
+            }),
+        );
 
         let active_file_notes: Rc<RefCell<Vec<AnchoredNote>>> = Rc::new(RefCell::new(Vec::new()));
         let hover_notes = active_file_notes.clone();
-        let (note_range_decorations, note_text_decorations, note_gutter_decorations) =
-            l_source.update(cx, |ed, cx| {
+        let (note_range_decorations, note_text_decorations, note_gutter_decorations) = l_source
+            .update(cx, |ed, cx| {
                 let ranges = ed.create_range_decorations_collection(Vec::new(), cx);
                 let texts = ed.create_decorations_collection(Vec::new(), cx);
                 let gutters = ed.create_gutter_decorations_collection(Vec::new(), cx);
@@ -728,28 +729,30 @@ impl StudioApp {
                 (ranges, texts, gutters)
             });
 
-        _subs.push(cx.subscribe(&l_source, |this, _, event: &InputEditsEvent, cx| {
-            if this.syncing_inputs || this.suppress_note_edit_tracking {
-                return;
-            }
-            {
-                let mut notes = this.active_file_notes.borrow_mut();
-                for (edit, after_rope) in event.edits() {
-                    let after_text = after_rope.to_string();
-                    adjust_anchored_notes_for_edit(
-                        &mut notes,
-                        edit.start_byte,
-                        edit.old_end_byte,
-                        edit.new_end_byte,
-                        &after_text,
-                    );
+        _subs.push(
+            cx.subscribe(&l_source, |this, _, event: &InputEditsEvent, cx| {
+                if this.syncing_inputs || this.suppress_note_edit_tracking {
+                    return;
                 }
-            }
-            this.note_editor = None;
-            this.note_editor_error = None;
-            this.sync_editor_note_decorations(cx);
-            this.apply_inputs_to_model(cx);
-        }));
+                {
+                    let mut notes = this.active_file_notes.borrow_mut();
+                    for (edit, after_rope) in event.edits() {
+                        let after_text = after_rope.to_string();
+                        adjust_anchored_notes_for_edit(
+                            &mut notes,
+                            edit.start_byte,
+                            edit.old_end_byte,
+                            edit.new_end_byte,
+                            &after_text,
+                        );
+                    }
+                }
+                this.note_editor = None;
+                this.note_editor_error = None;
+                this.sync_editor_note_decorations(cx);
+                this.apply_inputs_to_model(cx);
+            }),
+        );
 
         let admin_auth = try_restore_admin_auth();
         let workspace_root = resolve_workspace_root(None);
@@ -1366,7 +1369,8 @@ impl StudioApp {
         *self.active_file_notes.borrow_mut() = notes;
         let was_syncing = self.syncing_inputs;
         self.syncing_inputs = true;
-        self.l_source.update(cx, |e, cx| e.set_value(clean, window, cx));
+        self.l_source
+            .update(cx, |e, cx| e.set_value(clean, window, cx));
         self.syncing_inputs = was_syncing;
         self.sync_editor_note_decorations(cx);
     }
@@ -2402,11 +2406,12 @@ impl StudioApp {
         if !self.can_edit_source_shortcuts() {
             return;
         }
-        let (pos, full) = self
-            .l_source
-            .read_with(cx, |editor, _| (editor.cursor_position(), editor.value().to_string()));
+        let (pos, full) = self.l_source.read_with(cx, |editor, _| {
+            (editor.cursor_position(), editor.value().to_string())
+        });
         let mut notes = self.active_file_notes.borrow().clone();
-        let Some(updated) = toggle_static_in_source_with_notes(&full, pos.line as usize, &mut notes)
+        let Some(updated) =
+            toggle_static_in_source_with_notes(&full, pos.line as usize, &mut notes)
         else {
             return;
         };
@@ -2427,12 +2432,11 @@ impl StudioApp {
         if !self.can_edit_source_shortcuts() {
             return;
         }
-        let (full, range) = self
-            .l_source
-            .read_with(cx, |editor, _| (editor.value().to_string(), editor.selected_range()));
+        let (full, range) = self.l_source.read_with(cx, |editor, _| {
+            (editor.value().to_string(), editor.selected_range())
+        });
         let mut notes = self.active_file_notes.borrow().clone();
-        let Some((updated, new_sel)) =
-            toggle_skip_in_source_with_notes(&full, range, &mut notes)
+        let Some((updated, new_sel)) = toggle_skip_in_source_with_notes(&full, range, &mut notes)
         else {
             window.push_notification(
                 Notification::info(
@@ -3462,8 +3466,7 @@ impl StudioApp {
         self.note_editor = Some(draft);
         self.note_editor_error = None;
         self.sync_editor_note_decorations(cx);
-        self.note_body_input
-            .update(cx, |i, cx| i.focus(window, cx));
+        self.note_body_input.update(cx, |i, cx| i.focus(window, cx));
         cx.notify();
     }
 
@@ -3473,9 +3476,9 @@ impl StudioApp {
         {
             return;
         }
-        let (clean, range) = self
-            .l_source
-            .read_with(cx, |editor, _| (editor.value().to_string(), editor.selected_range()));
+        let (clean, range) = self.l_source.read_with(cx, |editor, _| {
+            (editor.value().to_string(), editor.selected_range())
+        });
         let notes = self.active_file_notes.borrow();
         match resolve_clean_note_target(&clean, &notes, range) {
             Ok((draft, note)) => {
@@ -3560,8 +3563,7 @@ impl StudioApp {
                     .iter()
                     .any(|n| draft.range.start < n.range.end && draft.range.end > n.range.start)
                 {
-                    self.note_editor_error =
-                        Some("Selection overlaps an existing note.".into());
+                    self.note_editor_error = Some("Selection overlaps an existing note.".into());
                     cx.notify();
                     return;
                 }
@@ -4436,13 +4438,14 @@ impl StudioApp {
                     )
                     .child(labeled_textarea("Lore / Context", &self.l_lore));
 
-                let tab_body: gpui::AnyElement = match self.lesson_tab {
-                    LessonTab::Edit => {
-                        let source_snapshot = self.l_source.read(cx).value().to_string();
-                        let file_notes = self.active_file_notes.borrow().clone();
-                        let has_notes = !file_notes.is_empty();
+                let tab_body: gpui::AnyElement =
+                    match self.lesson_tab {
+                        LessonTab::Edit => {
+                            let source_snapshot = self.l_source.read(cx).value().to_string();
+                            let file_notes = self.active_file_notes.borrow().clone();
+                            let has_notes = !file_notes.is_empty();
 
-                        div()
+                            div()
                             .flex_1()
                             .min_h_0()
                             .flex()
@@ -4634,14 +4637,14 @@ impl StudioApp {
                                 )
                             })
                             .into_any_element()
-                    }
-                    LessonTab::Diff => self
-                        .render_diff_tab(course_idx, chapter_idx, lesson_idx, cx)
-                        .into_any_element(),
-                    LessonTab::Preview => self
-                        .render_learner_preview_tab(course_idx, chapter_idx, lesson_idx, cx)
-                        .into_any_element(),
-                };
+                        }
+                        LessonTab::Diff => self
+                            .render_diff_tab(course_idx, chapter_idx, lesson_idx, cx)
+                            .into_any_element(),
+                        LessonTab::Preview => self
+                            .render_learner_preview_tab(course_idx, chapter_idx, lesson_idx, cx)
+                            .into_any_element(),
+                    };
 
                 div()
                     .id("st-lesson-pane")
@@ -5107,11 +5110,13 @@ impl Render for StudioApp {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(if self.saving || self.pr_creating || has_dirty {
-                                        palette::ACCENT_AMBER
-                                    } else {
-                                        palette::ACCENT_EMERALD
-                                    }))
+                                    .text_color(rgb(
+                                        if self.saving || self.pr_creating || has_dirty {
+                                            palette::ACCENT_AMBER
+                                        } else {
+                                            palette::ACCENT_EMERALD
+                                        },
+                                    ))
                                     .child(if self.saving || self.pr_creating {
                                         "Working..."
                                     } else if has_dirty {
@@ -5544,7 +5549,10 @@ mod tests {
     fn resolve_clean_note_target_handles_selection_existing_and_errors() {
         let raw = "/// @static use gpui::div;\nlet card = /*@note[Card | #c084fc]: Flex box*/div().flex()/*@endnote*/;";
         let (clean, notes) = extract_notes_for_editor(raw);
-        assert_eq!(clean, "/// @static use gpui::div;\nlet card = div().flex();");
+        assert_eq!(
+            clean,
+            "/// @static use gpui::div;\nlet card = div().flex();"
+        );
 
         // Collapsed cursor inside existing note opens that note for editing.
         let cursor_inside = clean.find("div().flex()").unwrap() + 4;
@@ -5589,8 +5597,7 @@ mod tests {
         let rgb_start = with_static.find("rgb(0x22d3ee)").unwrap();
         let rgb_end = rgb_start + "rgb(0x22d3ee)".len();
         let (with_skip, new_sel) =
-            toggle_skip_in_source_with_notes(&with_static, rgb_start..rgb_end, &mut notes)
-                .unwrap();
+            toggle_skip_in_source_with_notes(&with_static, rgb_start..rgb_end, &mut notes).unwrap();
         assert_eq!(&with_skip[new_sel.clone()], "rgb(0x22d3ee)");
         assert_eq!(&with_skip[notes[1].range.clone()], "rgb(0x22d3ee)");
 

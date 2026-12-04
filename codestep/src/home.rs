@@ -1,8 +1,8 @@
 use crate::CodeStepApp;
 use crate::courses::CourseSummary;
 use crate::curriculum::CourseBundle;
-use crate::syntax::palette;
 use crate::layout::LayoutMetrics;
+use crate::syntax::palette;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
 use gpui_component::alert::Alert;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -52,7 +52,12 @@ impl CodeStepApp {
         let catalog_cards: Vec<gpui::AnyElement> = self
             .remote_catalog
             .iter()
-            .filter(|summary| !self.installed_courses.iter().any(|c| c.slug == summary.slug))
+            .filter(|summary| {
+                !self
+                    .installed_courses
+                    .iter()
+                    .any(|c| c.slug == summary.slug)
+            })
             .map(|summary| self.render_catalog_course_card(summary, card_w, cx))
             .collect();
         let show_catalog_section =

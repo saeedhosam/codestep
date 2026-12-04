@@ -167,8 +167,15 @@ pub fn lookup_syntax_color(token: &str) -> Option<u32> {
         | "SystemNotification"
         | "ImageCache" => palette::ACCENT_SKY,
 
-        "Render" | "RenderOnce" | "Focusable" | "EventEmitter" | "Element"
-        | "EntityInputHandler" | "request_layout" | "window.request_layout" | "prepaint"
+        "Render"
+        | "RenderOnce"
+        | "Focusable"
+        | "EventEmitter"
+        | "Element"
+        | "EntityInputHandler"
+        | "request_layout"
+        | "window.request_layout"
+        | "prepaint"
         | "paint" => palette::ACCENT_PURPLE,
 
         "FocusHandle" | "anchored" | "list" | "InteractiveText" => palette::ACCENT_CYAN,
@@ -190,10 +197,9 @@ pub fn lookup_syntax_color(token: &str) -> Option<u32> {
         // -------------------------------------------------------------------
         "div" | "canvas" | "deferred" | "uniform_list" | "svg" | "img" => palette::ACCENT_CYAN,
         "rgb" | "rgba" | "hsla" => palette::ACCENT_AMBER,
-        "actions!"
-        | "#[derive(IntoElement)]"
-        | "#[derive(Clone)]"
-        | "#[derive(Debug)]" => palette::ACCENT_PURPLE,
+        "actions!" | "#[derive(IntoElement)]" | "#[derive(Clone)]" | "#[derive(Debug)]" => {
+            palette::ACCENT_PURPLE
+        }
         "#[gpui::test]" => palette::ACCENT_EMERALD,
 
         // -------------------------------------------------------------------
@@ -232,111 +238,30 @@ pub fn lookup_syntax_color(token: &str) -> Option<u32> {
         // -------------------------------------------------------------------
         // Fluent Element Builder Methods (.method)
         // -------------------------------------------------------------------
-        ".flex"
-        | ".flex_col"
-        | ".flex_row"
-        | ".flex_1"
-        | ".flex_shrink_0"
-        | ".items_center"
-        | ".justify_center"
-        | ".justify_between"
-        | ".gap_1"
-        | ".gap_2"
-        | ".gap_3"
-        | ".gap_4"
-        | ".size_full"
-        | ".w_full"
-        | ".h_full"
-        | ".w"
-        | ".h"
-        | ".p_2"
-        | ".p_3"
-        | ".p_4"
-        | ".p_6"
-        | ".px_2"
-        | ".px_3"
-        | ".px_4"
-        | ".py_1"
-        | ".py_2"
-        | ".focusable"
-        | ".tab_stop"
-        | "tab_stop"
-        | ".tab_index"
-        | "tab_index"
-        | ".absolute"
-        | ".relative"
-        | ".inset_0"
-        | ".overflow_hidden"
-        | "overflow_hidden"
-        | ".overflow_y_scroll"
-        | "overflow_y_scroll"
-        | ".overflow_x_scroll"
-        | "overflow_x_scroll"
-        | ".container_query"
-        | "container_query"
-        | ".grid"
-        | "grid"
-        | ".grid_cols"
-        | "grid_cols"
-        | ".col_span"
-        | "col_span" => palette::ACCENT_EMERALD,
+        ".flex" | ".flex_col" | ".flex_row" | ".flex_1" | ".flex_shrink_0" | ".items_center"
+        | ".justify_center" | ".justify_between" | ".gap_1" | ".gap_2" | ".gap_3" | ".gap_4"
+        | ".size_full" | ".w_full" | ".h_full" | ".w" | ".h" | ".p_2" | ".p_3" | ".p_4"
+        | ".p_6" | ".px_2" | ".px_3" | ".px_4" | ".py_1" | ".py_2" | ".focusable" | ".tab_stop"
+        | "tab_stop" | ".tab_index" | "tab_index" | ".absolute" | ".relative" | ".inset_0"
+        | ".overflow_hidden" | "overflow_hidden" | ".overflow_y_scroll" | "overflow_y_scroll"
+        | ".overflow_x_scroll" | "overflow_x_scroll" | ".container_query" | "container_query"
+        | ".grid" | "grid" | ".grid_cols" | "grid_cols" | ".col_span" | "col_span" => {
+            palette::ACCENT_EMERALD
+        }
 
-        ".bg"
-        | ".text_color"
-        | ".text_xs"
-        | ".text_sm"
-        | ".text_base"
-        | ".text_lg"
-        | ".text_xl"
-        | ".font_weight"
-        | ".border_1"
-        | ".border_2"
-        | ".border_b_1"
-        | ".border_r_1"
-        | ".border_color"
-        | ".rounded_sm"
-        | ".rounded_md"
-        | ".rounded_lg"
-        | ".rounded_full"
-        | ".shadow_sm"
-        | ".shadow_md"
-        | ".shadow_lg" => palette::ACCENT_AMBER,
+        ".bg" | ".text_color" | ".text_xs" | ".text_sm" | ".text_base" | ".text_lg"
+        | ".text_xl" | ".font_weight" | ".border_1" | ".border_2" | ".border_b_1"
+        | ".border_r_1" | ".border_color" | ".rounded_sm" | ".rounded_md" | ".rounded_lg"
+        | ".rounded_full" | ".shadow_sm" | ".shadow_md" | ".shadow_lg" => palette::ACCENT_AMBER,
 
-        ".cursor_pointer"
-        | ".hover"
-        | ".drag_over"
-        | "drag_over"
-        | ".track_focus"
-        | ".tooltip"
-        | "tooltip"
-        | ".hoverable_tooltip"
-        | "hoverable_tooltip"
-        | ".group"
-        | "group"
-        | ".group_hover"
-        | "group_hover" => palette::ACCENT_CYAN,
+        ".cursor_pointer" | ".hover" | ".drag_over" | "drag_over" | ".track_focus" | ".tooltip"
+        | "tooltip" | ".hoverable_tooltip" | "hoverable_tooltip" | ".group" | "group"
+        | ".group_hover" | "group_hover" => palette::ACCENT_CYAN,
 
-        ".on_mouse_down"
-        | ".on_click"
-        | ".on_hover"
-        | ".on_key_down"
-        | ".on_action"
-        | ".on_drag"
-        | "on_drag"
-        | ".on_drop"
-        | "on_drop"
-        | ".child"
-        | ".children"
-        | ".occlude"
-        | ".with_animation"
-        | ".on_aux_click"
-        | "on_aux_click"
-        | ".on_mouse_down_out"
-        | "on_mouse_down_out"
-        | ".on_scroll"
-        | "on_scroll"
-        | "on_scroll_wheel"
-        | ".with_spring"
+        ".on_mouse_down" | ".on_click" | ".on_hover" | ".on_key_down" | ".on_action"
+        | ".on_drag" | "on_drag" | ".on_drop" | "on_drop" | ".child" | ".children" | ".occlude"
+        | ".with_animation" | ".on_aux_click" | "on_aux_click" | ".on_mouse_down_out"
+        | "on_mouse_down_out" | ".on_scroll" | "on_scroll" | "on_scroll_wheel" | ".with_spring"
         | "with_spring" => palette::ACCENT_PINK,
 
         ".id" | ".when" | ".when_some" | ".into_any_element" => palette::ACCENT_INDIGO,
@@ -924,10 +849,7 @@ pub fn upsert_note_in_source(
 /// preserving the annotated target code.
 ///
 /// Returns `Some((updated_source, unwrapped_content_range))` if a matching note was found.
-pub fn remove_note_in_source(
-    source: &str,
-    range: Range<usize>,
-) -> Option<(String, Range<usize>)> {
+pub fn remove_note_in_source(source: &str, range: Range<usize>) -> Option<(String, Range<usize>)> {
     let start = range.start.min(range.end);
     let end = range.start.max(range.end);
     if end > source.len() {
@@ -946,9 +868,8 @@ pub fn remove_note_in_source(
     };
 
     let content = &source[span.content_start..span.content_end];
-    let mut out = String::with_capacity(
-        source.len() - (span.marker_end - span.marker_start) + content.len(),
-    );
+    let mut out =
+        String::with_capacity(source.len() - (span.marker_end - span.marker_start) + content.len());
     out.push_str(&source[..span.marker_start]);
     out.push_str(content);
     out.push_str(&source[span.marker_end..]);
@@ -1134,7 +1055,11 @@ pub fn adjust_anchored_notes_for_edit(
 
         let ns = item.range.start;
         let ne = item.range.end;
-        if ns >= ne || ne > new_text.len() || !new_text.is_char_boundary(ns) || !new_text.is_char_boundary(ne) {
+        if ns >= ne
+            || ne > new_text.len()
+            || !new_text.is_char_boundary(ns)
+            || !new_text.is_char_boundary(ne)
+        {
             return false;
         }
 
@@ -1180,12 +1105,9 @@ mod tests {
             reconstruct(&parsed[0..1])[0],
             "use gpui::{div, prelude::*, rgb};"
         );
-        assert!(
-            parsed[0]
-                .spans
-                .iter()
-                .any(|s| s.text == "use" && s.accent == Some(palette::ACCENT_PURPLE) && s.note.is_none())
-        );
+        assert!(parsed[0].spans.iter().any(|s| s.text == "use"
+            && s.accent == Some(palette::ACCENT_PURPLE)
+            && s.note.is_none()));
         assert!(
             parsed[0]
                 .spans
@@ -1211,7 +1133,11 @@ mod tests {
 
         let spans = &parsed[0].spans;
         assert_eq!(spans[0], plain_span("    ".to_string()));
-        assert!(spans.iter().all(|s| s.note.is_none() && s.note_group.is_none()));
+        assert!(
+            spans
+                .iter()
+                .all(|s| s.note.is_none() && s.note_group.is_none())
+        );
         assert!(
             spans
                 .iter()
@@ -1232,21 +1158,17 @@ mod tests {
                 .iter()
                 .any(|s| s.text == "rgb" && s.accent == Some(palette::ACCENT_AMBER))
         );
-        assert!(
-            spans
-                .iter()
-                .any(|s| s.text == "0x0b0e14" && !s.auto_skip && s.accent == Some(palette::ACCENT_AMBER))
-        );
+        assert!(spans.iter().any(|s| s.text == "0x0b0e14"
+            && !s.auto_skip
+            && s.accent == Some(palette::ACCENT_AMBER)));
         assert!(
             spans
                 .iter()
                 .any(|s| s.text == ".child" && s.accent == Some(palette::ACCENT_PINK))
         );
-        assert!(
-            spans
-                .iter()
-                .any(|s| s.text == "\"WildAtlas\"" && !s.auto_skip && s.accent == Some(palette::ACCENT_EMERALD))
-        );
+        assert!(spans.iter().any(|s| s.text == "\"WildAtlas\""
+            && !s.auto_skip
+            && s.accent == Some(palette::ACCENT_EMERALD)));
     }
 
     #[test]
@@ -1277,21 +1199,15 @@ mod tests {
                 .iter()
                 .any(|s| s.text == "rgb" && s.auto_skip && s.accent == Some(palette::ACCENT_AMBER))
         );
-        assert!(
-            line0
-                .iter()
-                .any(|s| s.text == "0x0b0e14" && s.auto_skip && s.accent == Some(palette::ACCENT_AMBER))
-        );
-        assert!(
-            line0
-                .iter()
-                .any(|s| s.text == "HELIO" && s.auto_skip && s.accent == Some(palette::ACCENT_EMERALD))
-        );
-        assert!(
-            line0
-                .iter()
-                .any(|s| s.text == "-OS\"" && !s.auto_skip && s.accent == Some(palette::ACCENT_EMERALD))
-        );
+        assert!(line0.iter().any(|s| s.text == "0x0b0e14"
+            && s.auto_skip
+            && s.accent == Some(palette::ACCENT_AMBER)));
+        assert!(line0.iter().any(|s| s.text == "HELIO"
+            && s.auto_skip
+            && s.accent == Some(palette::ACCENT_EMERALD)));
+        assert!(line0.iter().any(|s| s.text == "-OS\""
+            && !s.auto_skip
+            && s.accent == Some(palette::ACCENT_EMERALD)));
 
         assert!(
             parsed[1]
@@ -1350,7 +1266,8 @@ mod tests {
 
     #[test]
     fn studio_note_helpers_find_upsert_and_remove_round_trip() {
-        let base = "/// @static fn main() {\n    let color = /*@skip*/rgb(0x22d3ee)/*@endskip*/;\n}";
+        let base =
+            "/// @static fn main() {\n    let color = /*@skip*/rgb(0x22d3ee)/*@endskip*/;\n}";
         let start = base.find("/*@skip*/").unwrap();
         let end = base.find(';').unwrap();
 
@@ -1369,10 +1286,7 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].note, note1);
         assert_eq!(found[0].target_text, "rgb(0x22d3ee)");
-        assert_eq!(
-            content_range,
-            found[0].content_start..found[0].content_end
-        );
+        assert_eq!(content_range, found[0].content_start..found[0].content_end);
 
         // Update via collapsed cursor inside the note
         let note2 = TokenNote {
@@ -1620,13 +1534,7 @@ mod tests {
         // 2. Edit strictly inside "beta" -> "beta_val"
         let beta2 = after_ins.find("beta").unwrap();
         let after_inner = "let mut alpha = beta_val + gamma;";
-        adjust_anchored_notes_for_edit(
-            &mut notes,
-            beta2 + 4,
-            beta2 + 4,
-            beta2 + 4,
-            after_ins,
-        );
+        adjust_anchored_notes_for_edit(&mut notes, beta2 + 4, beta2 + 4, beta2 + 4, after_ins);
         // Right edge insertion at beta2+4 did NOT grow note_b:
         assert_eq!(&after_ins[notes[1].range.clone()], "beta");
         // Strictly inside (at beta2+2): grows note_b

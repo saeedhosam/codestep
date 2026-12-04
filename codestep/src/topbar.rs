@@ -1,7 +1,7 @@
 use crate::CodeStepApp;
-use crate::syntax::palette;
 use crate::layout::LayoutMetrics;
 use crate::shortcuts::render_shortcut;
+use crate::syntax::palette;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, deferred, div, prelude::*, px,
     rgb, rgba,

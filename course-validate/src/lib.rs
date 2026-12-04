@@ -1593,19 +1593,15 @@ fn main() {
     #[test]
     fn rejects_invalid_note_annotations() {
         // Missing */ on line
-        assert!(
-            validate_note_annotations("/*@note: unclosed\nfn main() {}/*@endnote*/").is_err()
-        );
+        assert!(validate_note_annotations("/*@note: unclosed\nfn main() {}/*@endnote*/").is_err());
         // Missing /*@endnote*/ on line
         assert!(validate_note_annotations("/*@note: hi*/fn main() {}").is_err());
         // Stray /*@endnote*/
         assert!(validate_note_annotations("fn main() {}/*@endnote*/").is_err());
         // Nested notes
         assert!(
-            validate_note_annotations(
-                "/*@note: a*//*@note: b*/foo/*@endnote*//*@endnote*/"
-            )
-            .is_err()
+            validate_note_annotations("/*@note: a*//*@note: b*/foo/*@endnote*//*@endnote*/")
+                .is_err()
         );
         // Empty note body
         assert!(validate_note_annotations("/*@note: */foo/*@endnote*/").is_err());
@@ -1614,9 +1610,7 @@ fn main() {
         // Empty annotated target (direct or via skip)
         assert!(validate_note_annotations("/*@note: hi*//*@endnote*/").is_err());
         assert!(validate_note_annotations("/*@note: hi*/   /*@endnote*/").is_err());
-        assert!(
-            validate_note_annotations("/*@note: hi*//*@endskip*//*@endnote*/").is_err()
-        );
+        assert!(validate_note_annotations("/*@note: hi*//*@endskip*//*@endnote*/").is_err());
         assert!(
             validate_note_annotations("/*@note: hi*//*@skip*//*@endskip*//*@endnote*/").is_err()
         );
@@ -1638,7 +1632,8 @@ fn main() {
         b.chapters[0].lessons[0].source = "fn main() { /*@note: unclosed*/ }".to_string();
         let errs = validate_bundle_all(&b);
         assert!(
-            errs.iter().any(|e| e.contains("s1e01") && e.contains("Line 1")),
+            errs.iter()
+                .any(|e| e.contains("s1e01") && e.contains("Line 1")),
             "got: {errs:?}"
         );
 

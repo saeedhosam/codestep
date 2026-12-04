@@ -588,24 +588,18 @@ impl StudioApp {
                             ),
                     )
                     .when(expanded, |col| {
-                        col.child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .gap_1()
-                                .child(settings_btn),
-                        )
-                        .children(chapter_rows)
-                        .child(
-                            Button::new(add_chapter_id)
-                                .secondary()
-                                .xsmall()
-                                .icon(IconName::Plus)
-                                .label("Add Chapter")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.add_chapter(c_idx, cx);
-                                })),
-                        )
+                        col.child(div().flex().flex_row().gap_1().child(settings_btn))
+                            .children(chapter_rows)
+                            .child(
+                                Button::new(add_chapter_id)
+                                    .secondary()
+                                    .xsmall()
+                                    .icon(IconName::Plus)
+                                    .label("Add Chapter")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.add_chapter(c_idx, cx);
+                                    })),
+                            )
                     }),
             );
         }
