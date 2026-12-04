@@ -41,47 +41,54 @@
 
 ## Install
 
-**Quick Install (Linux & macOS)**
+**Linux & macOS (Quick Install)**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
 ```
 
-**Windows (PowerShell or Scoop)**
+**Windows (PowerShell)**
 ```powershell
-# One-line installer
 irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
+```
 
-# Or via Scoop
+<details>
+<summary><strong>Other install methods (Homebrew, Scoop, Arch Linux, Debian/Ubuntu, Cargo)</strong></summary>
+
+**macOS & Linux (Homebrew)**
+```bash
+brew tap saeedhosam/tap && brew install codestep
+```
+
+**Windows (Scoop)**
+```powershell
 scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
 scoop install codestep
 ```
 
-**macOS & Linux (Homebrew)**
+**Arch Linux (`pacman`) — CodeStep**
 ```bash
-brew tap saeedhosam/tap
-brew install codestep
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-0.1.7-1-x86_64.pkg.tar.zst
 ```
 
-**Arch Linux (`pacman`)**
+**Arch Linux (`pacman`) — CodeStep Studio**
 ```bash
-# CodeStep
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-0.1.7-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-0.1.7-1-x86_64.pkg.tar.zst
-
-# CodeStep Studio
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
 > **AUR / `yay` not available yet:** `codestep-bin` and `codestep-studio-bin` have not been registered on the AUR yet, so installing via `yay` is not ready. Use the `pacman -U` commands above for now (local `PKGBUILD`s are in [`packaging/aur/`](packaging/aur/)).
 
-**Debian / Ubuntu (`.deb`)** — download `codestep-v0.1.7-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-v0.1.7-amd64.deb`.
+**Debian / Ubuntu (`.deb`)**
+```bash
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-v0.1.7-amd64.deb && sudo apt install ./codestep-v0.1.7-amd64.deb
+```
 
 **From Source (Cargo)**
 ```bash
 cargo install --git https://github.com/saeedhosam/codestep.git codestep
 ```
+
+</details>
 
 ## CodeStep Studio (Course Authoring)
 
@@ -90,15 +97,49 @@ cargo install --git https://github.com/saeedhosam/codestep.git codestep
 - **Contributor Mode (default):** Create or edit courses locally, run validation, export canonical JSON, and open a PR against `courses/*.json`.
 - **Admin Mode:** Sign in via in-app Supabase Auth (or set `CODESTEP_SUPABASE_SERVICE_KEY`) to publish courses directly to the remote catalog.
 
-Install `codestep-studio` as a separate package:
+**Linux & macOS (Quick Install)**
+```bash
+curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh -s -- --studio
+```
 
-- **Linux & macOS (one-liner):** `curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh -s -- --studio` (or `curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | CODESTEP_APP=studio sh`)
-- **Windows (PowerShell):** `$env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex` (or download `install.ps1` and run `.\install.ps1 -Studio`)
-- **Scoop:** `scoop install codestep-studio`
-- **Homebrew:** `brew install codestep-studio`
-- **Arch Linux (`pacman`):** `curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst` *(AUR / `yay` package `codestep-studio-bin` is not registered yet; local `PKGBUILD` is in [`packaging/aur/codestep-studio-bin/`](packaging/aur/codestep-studio-bin/).)*
-- **Debian / Ubuntu (`.deb`):** download `codestep-studio-v0.1.7-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-studio-v0.1.7-amd64.deb`
-- **From Source (Cargo):** `cargo install --git https://github.com/saeedhosam/codestep.git codestep-studio`
+**Windows (PowerShell)**
+```powershell
+$env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
+```
+
+<details>
+<summary><strong>Other install methods for CodeStep Studio (Homebrew, Scoop, Arch Linux, Debian/Ubuntu, Cargo)</strong></summary>
+
+**macOS & Linux (Homebrew)**
+```bash
+brew tap saeedhosam/tap && brew install codestep-studio
+```
+
+**Windows (Scoop)**
+```powershell
+scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
+scoop install codestep-studio
+```
+
+**Arch Linux (`pacman`)**
+```bash
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+```
+
+> [!NOTE]
+> **AUR / `yay` not available yet:** `codestep-studio-bin` has not been registered on the AUR yet, so installing via `yay` is not ready. Use the `pacman -U` command above for now (local `PKGBUILD` is in [`packaging/aur/codestep-studio-bin/`](packaging/aur/codestep-studio-bin/)).
+
+**Debian / Ubuntu (`.deb`)**
+```bash
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-v0.1.7-amd64.deb && sudo apt install ./codestep-studio-v0.1.7-amd64.deb
+```
+
+**From Source (Cargo)**
+```bash
+cargo install --git https://github.com/saeedhosam/codestep.git codestep-studio
+```
+
+</details>
 
 ## Contributing
 
