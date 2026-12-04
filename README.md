@@ -56,7 +56,8 @@ irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
 
 **macOS & Linux (Homebrew)**
 ```bash
-brew tap saeedhosam/tap && brew install codestep
+brew tap saeedhosam/tap
+brew install codestep
 ```
 
 **Windows (Scoop)**
@@ -67,12 +68,14 @@ scoop install codestep
 
 **Arch Linux (`pacman`) — CodeStep**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-0.1.7-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-0.1.7-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-0.1.7-1-x86_64.pkg.tar.zst
 ```
 
 **Arch Linux (`pacman`) — CodeStep Studio**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
@@ -80,7 +83,8 @@ curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codeste
 
 **Debian / Ubuntu (`.deb`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-v0.1.7-amd64.deb && sudo apt install ./codestep-v0.1.7-amd64.deb
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-v0.1.7-amd64.deb
+sudo apt install ./codestep-v0.1.7-amd64.deb
 ```
 
 **From Source (Cargo)**
@@ -112,7 +116,8 @@ $env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/cod
 
 **macOS & Linux (Homebrew)**
 ```bash
-brew tap saeedhosam/tap && brew install codestep-studio
+brew tap saeedhosam/tap
+brew install codestep-studio
 ```
 
 **Windows (Scoop)**
@@ -123,7 +128,8 @@ scoop install codestep-studio
 
 **Arch Linux (`pacman`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst && sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
@@ -131,7 +137,8 @@ curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codeste
 
 **Debian / Ubuntu (`.deb`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-v0.1.7-amd64.deb && sudo apt install ./codestep-studio-v0.1.7-amd64.deb
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-studio-v0.1.7-amd64.deb
+sudo apt install ./codestep-studio-v0.1.7-amd64.deb
 ```
 
 **From Source (Cargo)**
