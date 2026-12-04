@@ -64,10 +64,12 @@ brew install codestep
 
 **Arch Linux (`pacman` / AUR)**
 ```bash
-sudo pacman -U https://github.com/saeedhosam/codestep/releases/download/v0.1.0/codestep-0.1.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.7/codestep-0.1.7-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-0.1.7-1-x86_64.pkg.tar.zst
 ```
+*(Or install `codestep-bin` from the AUR / [`packaging/aur/`](packaging/aur/).)*
 
-**Debian / Ubuntu (`.deb`)** — download `codestep-v0.1.0-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-v0.1.0-amd64.deb`.
+**Debian / Ubuntu (`.deb`)** — download `codestep-v0.1.7-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-v0.1.7-amd64.deb`.
 
 **From Source (Cargo)**
 ```bash
@@ -87,8 +89,8 @@ Install `codestep-studio` as a separate package:
 - **Windows (PowerShell):** `$env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex` (or download `install.ps1` and run `.\install.ps1 -Studio`)
 - **Scoop:** `scoop install codestep-studio`
 - **Homebrew:** `brew install codestep-studio`
-- **Arch Linux / AUR:** `codestep-studio-bin` or `pacman -U` with `codestep-studio-*.pkg.tar.zst` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases)
-- **Debian / Ubuntu (`.deb`):** download `codestep-studio-*-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-studio-*.deb`
+- **Arch Linux / AUR:** `codestep-studio-bin` ([`packaging/aur/codestep-studio-bin/`](packaging/aur/codestep-studio-bin/)), or download `codestep-studio-0.1.7-1-x86_64.pkg.tar.zst` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo pacman -U ./codestep-studio-0.1.7-1-x86_64.pkg.tar.zst`
+- **Debian / Ubuntu (`.deb`):** download `codestep-studio-v0.1.7-amd64.deb` from [GitHub Releases](https://github.com/saeedhosam/codestep/releases) and run `sudo apt install ./codestep-studio-v0.1.7-amd64.deb`
 - **From Source (Cargo):** `cargo install --git https://github.com/saeedhosam/codestep.git codestep-studio`
 
 ## Contributing
