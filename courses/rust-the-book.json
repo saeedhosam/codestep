@@ -4,380 +4,326 @@
   "bundle": {
     "slug": "rust-the-book",
     "title": "The Rust Book — Hands-On",
-    "tagline": "Master ownership, traits, lifetimes, and concurrency by typing & running real Rust",
-    "description": "A 6-chapter, 25-lesson hands-on companion to The Rust Programming Language (Ch. 1–16). Every lesson compiles and runs with real `cargo run`.",
+    "tagline": "Follow The Rust Programming Language one chapter at a time, typing and running every program.",
+    "description": "A from-scratch, chapter-by-chapter companion to The Rust Programming Language. Chapters 1–5: Getting Started, Programming a Guessing Game, Common Programming Concepts, Understanding Ownership, and Using Structs to Structure Related Data. Every lesson compiles and runs with real `cargo run`.",
     "language": "Rust",
-    "difficulty": "Beginner → Intermediate",
+    "difficulty": "Beginner",
     "accent_color": 3462041,
-    "version": 1,
+    "version": 6,
     "runner_kind": "rust_cli",
     "runner_config": {
       "project_name": "rust-book-lab",
       "bin_name": "rust-book-lab",
-      "cargo_toml": "[package]\nname = \"rust-book-lab\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+      "cargo_toml": "[package]\nname = \"rust-book-lab\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nrand = \"0.10.1\"\n",
       "extra_files": {
-        "Cargo.toml": "[package]\nname = \"rust-book-lab\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"
-      }
+        "Cargo.toml": "[package]\nname = \"rust-book-lab\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nrand = \"0.10.1\"\n"
+      },
+      "stdin": "50\nfoo\n25\n75\n12\n88\n"
     },
     "chapters": [
       {
         "number": "01",
-        "title": "Foundations (Ch. 1–3)",
+        "title": "Getting Started",
         "lessons": [
           {
-            "id": "rb_s1e01",
+            "id": "rb_c1e01",
             "number": "01",
-            "title": "Hello, Cargo",
+            "title": "Hello, World!",
             "subtitle": "fn main(), println!, and your first runnable binary",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 1]\n\nEvery Rust executable starts in `fn main()`. Type this program and press `Ctrl+Enter` to compile and run it with real `cargo run`.",
-            "source": "/*@note[Entry Point | #38bdf8]: Every Rust binary starts executing here. No parameters, no return type needed for a basic CLI.*/fn main()/*@endnote*/ {\n    /*@note[Immutable Binding | #34d399]: Variables are immutable by default in Rust — once bound, course cannot be reassigned unless you opt in with mut.*/let/*@endnote*/ course = \"The Rust Book\";\n    /*@note[Format Macro]: The ! marks a macro rather than a function. Inline {course} captures the local variable directly into the format string.*/println!/*@endnote*/(\"Welcome to {course}!\");\n}"
+            "lore": "[Rust Book Ch. 1.2]\n\nRust starts every executable at `fn main()`. `println!` is a macro, not a function — the `!` gives it away. The book compiles this with `rustc main.rs` and runs `./main`. CodeStep's runner uses Cargo, which produces the same binary. (The book's 1.1 covers installing Rust with rustup; CodeStep starts after the toolchain is installed.)",
+            "source": "/*@note[Entry Point | #38bdf8]: Execution starts here. Every executable Rust program needs exactly one fn main.*/fn main()/*@endnote*/ {\n    /*@note[Print Macro | #34d399]: The ! marks println! as a macro, not a function. It formats the text and writes it to stdout with a newline.*/println!/*@endnote*/(/*@note[String Literal | #c084fc]: Text in double quotes is a &str literal. println! borrows it, formats it, and appends a newline.*/\"Hello, world!\"/*@endnote*/);\n}",
+            "files": {
+              "src/main.rs": "/*@note[Entry Point | #38bdf8]: Execution starts here. Every executable Rust program needs exactly one fn main.*/fn main()/*@endnote*/ {\n    /*@note[Print Macro | #34d399]: The ! marks println! as a macro, not a function. It formats the text and writes it to stdout with a newline.*/println!/*@endnote*/(/*@note[String Literal | #c084fc]: Text in double quotes is a &str literal. println! borrows it, formats it, and appends a newline.*/\"Hello, world!\"/*@endnote*/);\n}"
+            },
+            "blank_slate": true
           },
           {
-            "id": "rb_s1e02",
+            "id": "rb_c1e02",
             "number": "02",
-            "title": "Mutability & Shadowing",
-            "subtitle": "let, let mut, and shadowing with a new type",
+            "title": "Hello, Cargo!",
+            "subtitle": "Cargo projects, src/main.rs, and the build/run/check workflow",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 3.1]\n\nVariables are immutable by default. Use `let mut` to mutate in place, or re-declare with `let` to shadow a name — even changing its type.",
-            "source": "fn main() {\n    let /*@note[Opt-In Mutability | #fbbf24]: Marks count as mutable so += 2 can update it in place without creating a new binding.*/mut/*@endnote*/ count = 1;\n    count += 2;\n    let spaces = \"   \";\n    /*@note[Shadowing | #c084fc]: Re-declaring spaces with let creates a brand-new binding that shadows the old &str — letting you change its type from &str to usize.*/let spaces = spaces/*@endnote*//*@note[Byte Length | #38bdf8]: Returns the string's length in UTF-8 bytes as a usize. Three ASCII spaces evaluate to 3.*/.len()/*@endnote*/;\n    println!(\"count={count}, spaces={spaces}\");\n}"
-          },
-          {
-            "id": "rb_s1e03",
-            "number": "03",
-            "title": "Tuples & Arrays",
-            "subtitle": "Destructuring tuples and fixed-length stack arrays",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 3.2]\n\nTuples group mixed types; arrays hold a fixed number of elements of the same type directly on the stack.",
-            "source": "fn main() {\n    let point: /*@note[Tuple Type | #38bdf8]: Fixed-length compound type that groups mixed types together on the stack.*/(i32, f64, &str)/*@endnote*/ = (42, 3.14, \"origin\");\n    /*@note[Destructuring | #c084fc]: Pattern-matches the tuple to unpack its three fields into separate local bindings in one line.*/let (x, y, label) = point/*@endnote*/;\n    let primes = [2, 3, 5, 7, 11];\n    println!(\"{label}: ({x}, {y}), third prime = {}\", /*@note[Bounds-Checked Array | #fbbf24]: Arrays have a fixed compile-time length ([i32; 5]) and live on the stack. Indexing checks bounds at runtime so out-of-range access panics instead of reading garbage memory.*/primes[2]/*@endnote*/);\n}"
-          },
-          {
-            "id": "rb_s1e04",
-            "number": "04",
-            "title": "Functions & Expressions",
-            "subtitle": "Statements vs. tail expressions without a semicolon",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 3.3]\n\nRust is an expression-based language. Leaving off the final semicolon in a block or function returns that expression's value.",
-            "source": "fn square(n: i32) /*@note[Return Type | #38bdf8]: Rust requires explicit parameter and return types on function signatures so callers and the compiler agree at the boundary.*/-> i32/*@endnote*/ {\n    /*@note[Tail Expression | #34d399]: No trailing semicolon! In Rust, the final expression in a block evaluates to the block's return value.*/n * n/*@endnote*/\n}\n\nfn main() {\n    let boosted = {\n        let base = square(5);\n        /*@note[Block Value | #c084fc]: Curly braces form an expression too — base lives inside the block, and base + 1 becomes the value assigned to boosted.*/base + 1/*@endnote*/\n    };\n    println!(\"boosted = {boosted}\");\n}"
-          },
-          {
-            "id": "rb_s1e05",
-            "number": "05",
-            "title": "Control Flow",
-            "subtitle": "if as an expression, loop returning a value, and for..in",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 3.5]\n\nBoth `if` and `loop` are expressions in Rust, so you can assign their results directly to `let` bindings.",
-            "source": "fn main() {\n    let mut n = 0;\n    let doubled = /*@note[Value-Returning Loop | #c084fc]: An unconditional loop that can act as an expression and hand a value back to let doubled.*/loop/*@endnote*/ {\n        n += 1;\n        if n == 5 {\n            /*@note[Break With Value | #34d399]: Exits the loop immediately and yields n * 2 (10) as the result of the whole loop expression.*/break n * 2/*@endnote*/;\n        }\n    };\n    let status = /*@note[if as Expression]: Because if is an expression, both branches evaluate to &str and bind directly to status.*/if doubled >= 10/*@endnote*/ { \"ready\" } else { \"warming\" };\n    for step in /*@note[Inclusive Range | #38bdf8]: Produces 1, 2, and 3. Use 1..3 (without =) when you want an exclusive upper bound.*/1..=3/*@endnote*/ {\n        println!(\"step {step}: {status} ({doubled})\");\n    }\n}"
+            "lore": "[Rust Book Ch. 1.3]\n\n`cargo new` creates a `Cargo.toml` (Listing 1-2: package name, version, and `edition = \"2024\"`) plus a `src/main.rs` containing the same “Hello, world!” program. `cargo build` compiles into `target/debug/`, `cargo run` builds and runs, `cargo check` type-checks without linking, and `cargo build --release` optimizes. This lesson starts from a fresh project, exactly like `cargo new`.",
+            "source": "/*@note[Entry Point | #38bdf8]: Cargo treats src/main.rs as the root of the binary crate, and execution starts here.*/fn main()/*@endnote*/ {\n    /*@note[Hello, World! | #34d399]: This is the exact program from Listing 1-1. cargo new generates it for you.*/println!/*@endnote*/(/*@note[Same Output | #c084fc]: Whether you run it with rustc or cargo run, the string prints followed by a newline.*/\"Hello, world!\"/*@endnote*/);\n}\n",
+            "files": {
+              "src/main.rs": "/*@note[Entry Point | #38bdf8]: Cargo treats src/main.rs as the root of the binary crate, and execution starts here.*/fn main()/*@endnote*/ {\n    /*@note[Hello, World! | #34d399]: This is the exact program from Listing 1-1. cargo new generates it for you.*/println!/*@endnote*/(/*@note[Same Output | #c084fc]: Whether you run it with rustc or cargo run, the string prints followed by a newline.*/\"Hello, world!\"/*@endnote*/);\n}\n"
+            },
+            "blank_slate": true
           }
         ]
       },
       {
         "number": "02",
-        "title": "Ownership & Borrowing (Ch. 4)",
+        "title": "Programming a Guessing Game",
         "lessons": [
           {
-            "id": "rb_s2e01",
+            "id": "rb_s2g00",
             "number": "01",
-            "title": "Move Semantics",
-            "subtitle": "Heap String moves vs. explicit .clone()",
+            "title": "Setting Up a New Project",
+            "subtitle": "cargo new guessing_game and the generated Hello, world!",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 4.1]\n\nAssigning a heap-allocated `String` moves ownership instead of shallow-copying. Use `.clone()` when you genuinely need two independent copies.",
-            "source": "fn main() {\n    let s1 = /*@note[Heap-Allocated String | #38bdf8]: Unlike a &str literal, String owns a growable UTF-8 buffer on the heap, so Rust tracks a single owner to free it safely.*/String::from/*@endnote*/(\"ownership\");\n    let s2 = /*@note[Deep Heap Copy | #34d399]: Explicitly duplicates the heap buffer into s2, leaving s1 valid so both can exist independently.*/s1.clone()/*@endnote*/;\n    /*@note[Move, Not Shallow Copy | #fbbf24]: Ownership of s1 transfers to s3 without copying heap bytes. Trying to use s1 after this line is a compile-time error.*/let s3 = s1/*@endnote*/;\n    println!(\"cloned={s2}, moved={s3}\");\n}"
+            "lore": "[Rust Book Ch. 2 · Setting Up a New Project]\n\nChapter 2 starts with `cargo new guessing_game`, which creates a new binary crate whose `src/main.rs` is the same “Hello, world!” program. `cargo run` recompiles only when the source changed, then runs `target/debug/guessing_game`. Every later lesson edits this file.",
+            "source": "/*@note[Entry Point | #38bdf8]: Cargo treats src/main.rs as the root of the binary crate, and execution starts here.*/fn main()/*@endnote*/ {\n    /*@note[Hello, World! | #34d399]: This is the exact program from Listing 1-1. cargo new generates it for you.*/println!/*@endnote*/(/*@note[Same Output | #c084fc]: Whether you run it with rustc or cargo run, the string prints followed by a newline.*/\"Hello, world!\"/*@endnote*/);\n}\n",
+            "files": {
+              "src/main.rs": "/*@note[Entry Point | #38bdf8]: Cargo treats src/main.rs as the root of the binary crate, and execution starts here.*/fn main()/*@endnote*/ {\n    /*@note[Hello, World! | #34d399]: This is the exact program from Listing 1-1. cargo new generates it for you.*/println!/*@endnote*/(/*@note[Same Output | #c084fc]: Whether you run it with rustc or cargo run, the string prints followed by a newline.*/\"Hello, world!\"/*@endnote*/);\n}\n"
+            },
+            "blank_slate": true
           },
           {
-            "id": "rb_s2e02",
+            "id": "rb_s2g01",
             "number": "02",
-            "title": "Immutable References",
-            "subtitle": "Borrowing with &String without giving up ownership",
+            "title": "Processing a Guess",
+            "subtitle": "Listing 2-1: read a line from stdin and print it",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 4.2]\n\nPassing `&s` lends read-only access to a function so the caller keeps ownership and can keep using `s` afterward.",
-            "source": "fn measure(text: /*@note[String Slice Borrow | #38bdf8]: Accepting &str lets measure borrow both &String (via deref coercion) and string literals without taking ownership.*/&str/*@endnote*/) -> /*@note[Pointer-Sized Unsigned | #38bdf8]: Matches the target architecture's pointer width — standard for lengths and collection indices.*/usize/*@endnote*/ {\n    text.len()\n}\n\nfn main() {\n    let title = String::from(\"Fearless Rust\");\n    let len = measure(/*@note[Shared Borrow | #34d399]: Lends read-only access to title. You can have any number of shared & references at once, and title remains valid afterward.*/&title/*@endnote*/);\n    println!(\"'{title}' is {len} bytes\");\n}"
+            "lore": "[Rust Book Ch. 2 · Processing a Guess]\n\nThe first version of the game asks for a guess and prints it back. `std::io` is not in the prelude, so it is imported explicitly. `String::new()` creates a growable buffer, `read_line` appends the user's line, and `expect` handles the `Result` that `read_line` returns. CodeStep feeds the scripted answer `50`.",
+            "source": "/// @static use std::io;\n/// @static\nfn main() {\n    /*@note[Game Prompt | #f59e0b]: Plain println! output. The exclamation mark means it is a macro, not a function.*/println!/*@endnote*/(\"Guess the number!\");\n\n    println!(\"Please input your guess.\");\n\n    /*@note[Growable Buffer | #38bdf8]: String::new() creates an empty, heap-allocated, growable UTF-8 string.*/let mut guess = String::new();/*@endnote*/\n\n    io::stdin()\n        ./*@note[Read a Line | #34d399]: read_line appends everything up to and including the newline, and returns how many bytes it read.*/read_line/*@endnote*/(/*@note[Mutable Borrow | #c084fc]: The method needs to change guess, so we pass a mutable reference instead of the value.*/&mut guess/*@endnote*/)\n        ./*@note[Handle Failure | #f43f5e]: read_line returns a Result. expect unwraps Ok and panics with this message if the read fails.*/expect/*@endnote*/(\"Failed to read line\");\n\n    println!(\"You guessed: {guess}\");\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::io;\n/// @static\nfn main() {\n    /*@note[Game Prompt | #f59e0b]: Plain println! output. The exclamation mark means it is a macro, not a function.*/println!/*@endnote*/(\"Guess the number!\");\n\n    println!(\"Please input your guess.\");\n\n    /*@note[Growable Buffer | #38bdf8]: String::new() creates an empty, heap-allocated, growable UTF-8 string.*/let mut guess = String::new();/*@endnote*/\n\n    io::stdin()\n        ./*@note[Read a Line | #34d399]: read_line appends everything up to and including the newline, and returns how many bytes it read.*/read_line/*@endnote*/(/*@note[Mutable Borrow | #c084fc]: The method needs to change guess, so we pass a mutable reference instead of the value.*/&mut guess/*@endnote*/)\n        ./*@note[Handle Failure | #f43f5e]: read_line returns a Result. expect unwraps Ok and panics with this message if the read fails.*/expect/*@endnote*/(\"Failed to read line\");\n\n    println!(\"You guessed: {guess}\");\n}\n"
+            }
           },
           {
-            "id": "rb_s2e03",
+            "id": "rb_s2g02",
             "number": "03",
-            "title": "Mutable References",
-            "subtitle": "Exclusive &mut borrowing to modify data in place",
+            "title": "Generating a Secret Number",
+            "subtitle": "Listing 2-3: add rand and sample 1..=100",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 4.2]\n\nRust allows either many `&T` shared borrows OR one `&mut T` exclusive borrow at a time — preventing data races at compile time.",
-            "source": "fn shout(msg: /*@note[Exclusive Mutable Borrow | #fbbf24]: Grants write access to the caller's String. Rust enforces only one &mut reference at a time to prevent data races at compile time.*/&mut String/*@endnote*/) {\n    /*@note[In-Place Mutation | #34d399]: Appends onto the borrowed String's existing heap allocation without returning a new value.*/msg.push_str/*@endnote*/(\"!!!\");\n}\n\nfn main() {\n    let mut greeting = String::from(\"hello\");\n    shout(/*@note[Mutable Reborrow]: Explicitly signals at the call site that shout is allowed to mutate greeting.*/&mut greeting/*@endnote*/);\n    println!(\"{greeting}\");\n}"
+            "lore": "[Rust Book Ch. 2 · Generating a Secret Number]\n\n`rand` is a library crate, declared in `Cargo.toml` as `rand = \"0.10.1\"`. `use rand::prelude::*;` brings the `RngExt` trait into scope, `rand::rng()` returns the thread-local generator, and `random_range(1..=100)` samples the inclusive range. The debug line prints the secret; the book deletes it from the final game.",
+            "source": "/// @static use std::io;\n/// @static\n/// @static use rand::prelude::*;\n/// @static\nfn main() {\n    println!(\"Guess the number!\");\n\n    let /*@note[Secret Number | #f59e0b]: Each run picks a fresh secret in the inclusive range 1..=100.*/secret_number/*@endnote*/ = /*@note[Thread RNG | #34d399]: rand::rng() returns the thread-local generator, seeded by the operating system.*/rand::rng/*@endnote*/()./*@note[Inclusive Range | #c084fc]: 1..=100 includes both endpoints, so 100 is a legal secret.*/random_range/*@endnote*/(1..=100);\n\n    /*@note[Debug Print | #f43f5e]: The book keeps this line while developing and deletes it from the final game.*/println!(\"The secret number is: {secret_number}\");/*@endnote*/\n\n    println!(\"Please input your guess.\");\n\n    let mut guess = String::new();\n\n    io::stdin()\n        .read_line(&mut guess)\n        .expect(\"Failed to read line\");\n\n    println!(\"You guessed: {guess}\");\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::io;\n/// @static\n/// @static use rand::prelude::*;\n/// @static\nfn main() {\n    println!(\"Guess the number!\");\n\n    let /*@note[Secret Number | #f59e0b]: Each run picks a fresh secret in the inclusive range 1..=100.*/secret_number/*@endnote*/ = /*@note[Thread RNG | #34d399]: rand::rng() returns the thread-local generator, seeded by the operating system.*/rand::rng/*@endnote*/()./*@note[Inclusive Range | #c084fc]: 1..=100 includes both endpoints, so 100 is a legal secret.*/random_range/*@endnote*/(1..=100);\n\n    /*@note[Debug Print | #f43f5e]: The book keeps this line while developing and deletes it from the final game.*/println!(\"The secret number is: {secret_number}\");/*@endnote*/\n\n    println!(\"Please input your guess.\");\n\n    let mut guess = String::new();\n\n    io::stdin()\n        .read_line(&mut guess)\n        .expect(\"Failed to read line\");\n\n    println!(\"You guessed: {guess}\");\n}\n"
+            }
           },
           {
-            "id": "rb_s2e04",
+            "id": "rb_s2g03",
             "number": "04",
-            "title": "String Slices",
-            "subtitle": "Zero-copy &str views tied to the underlying String",
+            "title": "Comparing the Guess to the Secret Number",
+            "subtitle": "Listing 2-4 plus the parse line that makes it compile",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 4.3]\n\nA string slice `&str` borrows a contiguous window of a `String` without allocating, and the borrow checker ensures it never dangles.",
-            "source": "fn first_word(s: &str) /*@note[Lifetime-Tied Slice | #fbbf24]: Returns a zero-copy view (pointer + length) pointing directly into s's buffer — the compiler ensures it cannot outlive s.*/-> &str/*@endnote*/ {\n    for (i, byte) in s/*@note[Byte Iterator | #c084fc]: Walks raw UTF-8 bytes with their index. Safe here because we only split on ASCII space (b' '), which never appears inside a multi-byte character.*/.bytes().enumerate()/*@endnote*/ {\n        if byte == /*@note[Byte Literal | #38bdf8]: A u8 ASCII byte constant (32), matching the element type yielded by .bytes().*/b' '/*@endnote*/ {\n            return /*@note[Range Slice]: Borrows bytes 0..i of s without allocating a new String.*/&s[..i]/*@endnote*/;\n        }\n    }\n    s\n}\n\nfn main() {\n    let line = String::from(\"cargo check passes\");\n    let word = first_word(&line);\n    println!(\"first word: {word}\");\n}"
+            "lore": "[Rust Book Ch. 2 · Comparing the Guess to the Secret Number]\n\nListing 2-4 compares the guess with `cmp` and matches the returned `Ordering`, but on its own it does not compile: `guess` is a `String` and `secret_number` is a number. The book fixes that with `let guess: u32 = guess.trim().parse().expect(\"Please type a number!\")` — shadowing the string, trimming the newline `read_line` kept, parsing to `u32`, and handling a parse failure with `expect`.",
+            "source": "/// @static use std::cmp::Ordering;\n/// @static use std::io;\n/// @static\n/// @static use rand::prelude::*;\n/// @static\nfn main() {\n    println!(\"Guess the number!\");\n\n    let secret_number = rand::rng().random_range(1..=100);\n\n    println!(\"The secret number is: {secret_number}\");\n\n    println!(\"Please input your guess.\");\n\n    let mut guess = String::new();\n\n    io::stdin()\n        .read_line(&mut guess)\n        .expect(\"Failed to read line\");\n\n    /*@note[Shadowing | #f59e0b]: The new guess: u32 shadows the String. The type annotation tells parse what to produce.*/let guess: u32/*@endnote*/ = /*@note[Trim Newline | #34d399]: read_line keeps the trailing newline, and parse rejects it, so trim removes surrounding whitespace.*/guess.trim()/*@endnote*/./*@note[Parse Text | #c084fc]: parse converts text into a number and returns a Result instead of panicking on bad input.*/parse/*@endnote*/().expect(\"Please type a number!\");\n\n    println!(\"You guessed: {guess}\");\n\n    /*@note[Compare | #38bdf8]: cmp borrows the secret and returns an Ordering for the two values.*/match guess.cmp(&secret_number)/*@endnote*/ {\n        Ordering::Less => println!(\"Too small!\"),\n        Ordering::Greater => println!(\"Too big!\"),\n        Ordering::Equal => println!(\"You win!\"),\n    }\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::cmp::Ordering;\n/// @static use std::io;\n/// @static\n/// @static use rand::prelude::*;\n/// @static\nfn main() {\n    println!(\"Guess the number!\");\n\n    let secret_number = rand::rng().random_range(1..=100);\n\n    println!(\"The secret number is: {secret_number}\");\n\n    println!(\"Please input your guess.\");\n\n    let mut guess = String::new();\n\n    io::stdin()\n        .read_line(&mut guess)\n        .expect(\"Failed to read line\");\n\n    /*@note[Shadowing | #f59e0b]: The new guess: u32 shadows the String. The type annotation tells parse what to produce.*/let guess: u32/*@endnote*/ = /*@note[Trim Newline | #34d399]: read_line keeps the trailing newline, and parse rejects it, so trim removes surrounding whitespace.*/guess.trim()/*@endnote*/./*@note[Parse Text | #c084fc]: parse converts text into a number and returns a Result instead of panicking on bad input.*/parse/*@endnote*/().expect(\"Please type a number!\");\n\n    println!(\"You guessed: {guess}\");\n\n    /*@note[Compare | #38bdf8]: cmp borrows the secret and returns an Ordering for the two values.*/match guess.cmp(&secret_number)/*@endnote*/ {\n        Ordering::Less => println!(\"Too small!\"),\n        Ordering::Greater => println!(\"Too big!\"),\n        Ordering::Equal => println!(\"You win!\"),\n    }\n}\n"
+            }
+          },
+          {
+            "id": "rb_s2g04",
+            "number": "05",
+            "title": "Allowing Multiple Guesses with Looping",
+            "subtitle": "Listings 2-5 and 2-6: loop, break, continue, and the EOF guard",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "[Rust Book Ch. 2 · Allowing Multiple Guesses with Looping]\n\nThe book moves the prompt, read, parse, and comparison inside `loop`, adds `break` on a correct guess, and changes `expect` to `Err(_) => continue` so a non-number asks again (Listing 2-5). Listing 2-6 then removes the debug print, leaving the complete game shown here. CodeStep's runner is non-interactive, so a `bytes_read == 0` guard breaks when the scripted input runs out.",
+            "source": "/// @static use std::cmp::Ordering;\n/// @static use std::io;\n/// @static\n/// @static use rand::prelude::*;\n/// @static\nfn main() {\n    println!(\"Guess the number!\");\n\n    let secret_number = rand::rng().random_range(1..=100);\n\n    /*@note[Game Loop | #38bdf8]: loop repeats until a break: a correct guess or the end of the input stream.*/loop/*@endnote*/ {\n        println!(\"Please input your guess.\");\n\n        let mut guess = String::new();\n\n        /*@note[Count Bytes | #f59e0b]: read_line returns the number of bytes it added, which detects end of input.*/let bytes_read/*@endnote*/ = io::stdin()\n            .read_line(&mut guess)\n            .expect(\"Failed to read line\");\n\n        if /*@note[EOF Guard | #f43f5e]: CodeStep feeds a fixed script. When it runs out, read_line returns 0 and we break instead of spinning forever.*/bytes_read == 0/*@endnote*/ {\n            break;\n        }\n\n        let guess: u32 = match guess.trim()./*@note[Recover From Bad Input | #34d399]: parse returns a Result, so a bad guess loops again instead of panicking.*/parse/*@endnote*/() {\n            Ok(num) => num,\n            /*@note[Skip Bad Input | #c084fc]: continue abandons this iteration and asks for a new guess.*/Err(_) => continue,/*@endnote*/\n        };\n\n        println!(\"You guessed: {guess}\");\n\n        match guess.cmp(&secret_number) {\n            Ordering::Less => println!(\"Too small!\"),\n            Ordering::Greater => println!(\"Too big!\"),\n            /*@note[Win And Exit | #f59e0b]: A correct guess prints the win message and breaks out of the loop.*/Ordering::Equal/*@endnote*/ => {\n                println!(\"You win!\");\n                break;\n            }\n        }\n    }\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::cmp::Ordering;\n/// @static use std::io;\n/// @static\n/// @static use rand::prelude::*;\n/// @static\nfn main() {\n    println!(\"Guess the number!\");\n\n    let secret_number = rand::rng().random_range(1..=100);\n\n    /*@note[Game Loop | #38bdf8]: loop repeats until a break: a correct guess or the end of the input stream.*/loop/*@endnote*/ {\n        println!(\"Please input your guess.\");\n\n        let mut guess = String::new();\n\n        /*@note[Count Bytes | #f59e0b]: read_line returns the number of bytes it added, which detects end of input.*/let bytes_read/*@endnote*/ = io::stdin()\n            .read_line(&mut guess)\n            .expect(\"Failed to read line\");\n\n        if /*@note[EOF Guard | #f43f5e]: CodeStep feeds a fixed script. When it runs out, read_line returns 0 and we break instead of spinning forever.*/bytes_read == 0/*@endnote*/ {\n            break;\n        }\n\n        let guess: u32 = match guess.trim()./*@note[Recover From Bad Input | #34d399]: parse returns a Result, so a bad guess loops again instead of panicking.*/parse/*@endnote*/() {\n            Ok(num) => num,\n            /*@note[Skip Bad Input | #c084fc]: continue abandons this iteration and asks for a new guess.*/Err(_) => continue,/*@endnote*/\n        };\n\n        println!(\"You guessed: {guess}\");\n\n        match guess.cmp(&secret_number) {\n            Ordering::Less => println!(\"Too small!\"),\n            Ordering::Greater => println!(\"Too big!\"),\n            /*@note[Win And Exit | #f59e0b]: A correct guess prints the win message and breaks out of the loop.*/Ordering::Equal/*@endnote*/ => {\n                println!(\"You win!\");\n                break;\n            }\n        }\n    }\n}\n"
+            }
           }
         ]
       },
       {
         "number": "03",
-        "title": "Structs, Enums & Match (Ch. 5–6)",
+        "title": "Common Programming Concepts",
         "lessons": [
           {
-            "id": "rb_s3e01",
+            "id": "rb_c3e01",
             "number": "01",
-            "title": "Structs & Methods",
-            "subtitle": "struct, impl blocks, &self, and associated constructors",
+            "title": "Variables and Mutability",
+            "subtitle": "let, mut, const, and shadowing",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 5]\n\nAttach constructors (`Self::new`) and methods (`&self`) to a struct inside an `impl` block.",
-            "source": "/*@note[Custom Product Type | #38bdf8]: Groups named fields together. Every field must be initialized when constructing an instance.*/struct Rectangle/*@endnote*/ {\n    width: u32,\n    height: u32,\n}\n\n/*@note[Implementation Block | #c084fc]: Attaches associated functions and methods to Rectangle's namespace.*/impl Rectangle/*@endnote*/ {\n    fn square(size: u32) /*@note[Associated Constructor | #34d399]: Inside impl Rectangle, Self is an alias for Rectangle. Without &self as the first parameter, square is called with Rectangle::square(8).*/-> Self/*@endnote*/ {\n        Self { width: size, height: size }\n    }\n\n    fn area(/*@note[Method Receiver]: Shorthand for self: &Self — borrows the struct immutably so sq.area() can read fields without consuming sq.*/&self/*@endnote*/) -> u32 {\n        self.width * self.height\n    }\n}\n\nfn main() {\n    let sq = Rectangle::square(8);\n    println!(\"area = {}\", sq.area());\n}"
+            "lore": "[Rust Book Ch. 3.1]\n\nBindings are immutable by default; `mut` opts into reassignment. Constants use `const`, require a type, and are computed at compile time. Shadowing with a second `let` creates a new binding, even with a different type. The book also shows the compile error you get from assigning to an immutable binding and from changing a `mut` variable's type.",
+            "source": "/*@note[Constants | #38bdf8]: const values are immutable, always need a type annotation, and are evaluated at compile time.*/const THREE_HOURS_IN_SECONDS: u32 = 60 * 60 * 3;/*@endnote*/\n\nfn main() {\n    /*@note[Mutable Binding | #f59e0b]: This x is mutable, so reassigning it is allowed.*/let mut x = 5;/*@endnote*/\n    println!(\"The value of x is: {x}\");\n    x = 6;\n    println!(\"The value of x is: {x}\");\n\n    println!(\"Three hours is {THREE_HOURS_IN_SECONDS} seconds.\");\n\n    let x = 5;\n\n    /*@note[Shadowing | #34d399]: A second let creates a new binding that shadows the old x instead of mutating it.*/let x = x + 1;/*@endnote*/\n\n    {\n        let x = x * 2;\n        println!(\"The value of x in the inner scope is: {x}\");\n    }\n\n    println!(\"The value of x is: {x}\");\n\n    let spaces = \"   \";\n\n    /*@note[Type Change | #c084fc]: Shadowing can change the type: spaces becomes a usize here.*/let spaces = spaces.len();/*@endnote*/\n    println!(\"There are {spaces} spaces.\");\n}\n",
+            "files": {
+              "src/main.rs": "/*@note[Constants | #38bdf8]: const values are immutable, always need a type annotation, and are evaluated at compile time.*/const THREE_HOURS_IN_SECONDS: u32 = 60 * 60 * 3;/*@endnote*/\n\nfn main() {\n    /*@note[Mutable Binding | #f59e0b]: This x is mutable, so reassigning it is allowed.*/let mut x = 5;/*@endnote*/\n    println!(\"The value of x is: {x}\");\n    x = 6;\n    println!(\"The value of x is: {x}\");\n\n    println!(\"Three hours is {THREE_HOURS_IN_SECONDS} seconds.\");\n\n    let x = 5;\n\n    /*@note[Shadowing | #34d399]: A second let creates a new binding that shadows the old x instead of mutating it.*/let x = x + 1;/*@endnote*/\n\n    {\n        let x = x * 2;\n        println!(\"The value of x in the inner scope is: {x}\");\n    }\n\n    println!(\"The value of x is: {x}\");\n\n    let spaces = \"   \";\n\n    /*@note[Type Change | #c084fc]: Shadowing can change the type: spaces becomes a usize here.*/let spaces = spaces.len();/*@endnote*/\n    println!(\"There are {spaces} spaces.\");\n}\n"
+            },
+            "blank_slate": true
           },
           {
-            "id": "rb_s3e02",
+            "id": "rb_c3e02",
             "number": "02",
-            "title": "Data-Carrying Enums",
-            "subtitle": "Variants with tuples, structs, and methods on enum",
+            "title": "Data Types",
+            "subtitle": "Scalars, tuples, and arrays",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 6.1]\n\nUnlike C enums, Rust enum variants can carry arbitrary typed payloads and implement their own methods.",
-            "source": "/*@note[Algebraic Sum Type | #38bdf8]: Each variant can hold a completely different shape: unit (Ping), struct-like fields (Move), or a tuple payload (Say).*/enum Command/*@endnote*/ {\n    Ping,\n    Move { x: i32, y: i32 },\n    Say(String),\n}\n\nimpl Command {\n    fn describe(&self) -> String {\n        /*@note[Exhaustive Match | #c084fc]: The compiler verifies every variant of Command is handled — add a new variant later and Rust points to every match you need to update.*/match self/*@endnote*/ {\n            Self::Ping => String::from(\"ping\"),\n            /*@note[Variant Destructuring]: Binds the inner x and y fields directly in the match arm so the right-hand side can format them.*/Self::Move { x, y }/*@endnote*/ => /*@note[Heap String Macro | #34d399]: Works like println!, but returns an owned String instead of writing to stdout.*/format!/*@endnote*/(\"move({x}, {y})\"),\n            Self::Say(msg) => format!(\"say: {msg}\"),\n        }\n    }\n}\n\nfn main() {\n    let cmds = [\n        Command::Ping,\n        Command::Move { x: 3, y: -2 },\n        Command::Say(String::from(\"all clear\")),\n    ];\n    for cmd in &cmds {\n        println!(\"{}\", cmd.describe());\n    }\n}"
+            "lore": "[Rust Book Ch. 3.2]\n\nEvery value has a type, and Rust often infers it. Integers, floats, booleans, and chars are scalars; tuples and arrays are compound. Tuples can mix types and are destructured or indexed with `.0`; arrays have a fixed length and are indexed with `[]`. The book also covers integer overflow and out-of-bounds array access; both are described there but not executed here (the latter panics).",
+            "source": "fn main() {\n    /*@note[Type Annotation | #f59e0b]: parse returns a generic Result, so the u32 annotation tells Rust which number type to produce.*/let guess: u32 = \"42\".parse().expect(\"Not a number!\");/*@endnote*/\n    println!(\"The value of guess is: {guess}\");\n\n    let x = 2.0; // f64\n    /*@note[Floating Point | #c084fc]: Unsuffixed decimals default to f64; this annotation forces f32.*/let y: f32 = 3.0;/*@endnote*/ // f32\n    println!(\"x = {x}, y = {y}\");\n\n    let sum = 5 + 10;\n    let difference = 95.5 - 4.3;\n    let product = 4 * 30;\n    let quotient = 56.7 / 32.2;\n    let truncated = -5 / 3; // Results in -1\n    let remainder = 43 % 5;\n    println!(\"{sum} {difference} {product} {quotient} {truncated} {remainder}\");\n\n    let t = true;\n    let f: bool = false; // with explicit type annotation\n    let c = 'z';\n    let z: char = 'ℤ'; // with explicit type annotation\n    let heart_eyed_cat = '😻';\n    println!(\"{t} {f} {c} {z} {heart_eyed_cat}\");\n\n    /*@note[Tuple | #38bdf8]: A tuple groups values of different types; its length is fixed once declared.*/let tup: (i32, f64, u8) = (500, 6.4, 1);/*@endnote*/\n\n    let (x, y, z) = tup;\n    println!(\"{x} {y} {z}\");\n\n    let five_hundred = tup.0;\n    let six_point_four = tup.1;\n    let one = tup.2;\n    println!(\"{five_hundred} {six_point_four} {one}\");\n\n    /*@note[Array | #34d399]: Arrays hold a fixed number of elements of one type; this one has five i32 values.*/let a = [1, 2, 3, 4, 5];/*@endnote*/\n\n    let first = a[0];\n    let second = a[1];\n    println!(\"The first two values are {first} and {second}\");\n}\n",
+            "files": {
+              "src/main.rs": "fn main() {\n    /*@note[Type Annotation | #f59e0b]: parse returns a generic Result, so the u32 annotation tells Rust which number type to produce.*/let guess: u32 = \"42\".parse().expect(\"Not a number!\");/*@endnote*/\n    println!(\"The value of guess is: {guess}\");\n\n    let x = 2.0; // f64\n    /*@note[Floating Point | #c084fc]: Unsuffixed decimals default to f64; this annotation forces f32.*/let y: f32 = 3.0;/*@endnote*/ // f32\n    println!(\"x = {x}, y = {y}\");\n\n    let sum = 5 + 10;\n    let difference = 95.5 - 4.3;\n    let product = 4 * 30;\n    let quotient = 56.7 / 32.2;\n    let truncated = -5 / 3; // Results in -1\n    let remainder = 43 % 5;\n    println!(\"{sum} {difference} {product} {quotient} {truncated} {remainder}\");\n\n    let t = true;\n    let f: bool = false; // with explicit type annotation\n    let c = 'z';\n    let z: char = 'ℤ'; // with explicit type annotation\n    let heart_eyed_cat = '😻';\n    println!(\"{t} {f} {c} {z} {heart_eyed_cat}\");\n\n    /*@note[Tuple | #38bdf8]: A tuple groups values of different types; its length is fixed once declared.*/let tup: (i32, f64, u8) = (500, 6.4, 1);/*@endnote*/\n\n    let (x, y, z) = tup;\n    println!(\"{x} {y} {z}\");\n\n    let five_hundred = tup.0;\n    let six_point_four = tup.1;\n    let one = tup.2;\n    println!(\"{five_hundred} {six_point_four} {one}\");\n\n    /*@note[Array | #34d399]: Arrays hold a fixed number of elements of one type; this one has five i32 values.*/let a = [1, 2, 3, 4, 5];/*@endnote*/\n\n    let first = a[0];\n    let second = a[1];\n    println!(\"The first two values are {first} and {second}\");\n}\n"
+            }
           },
           {
-            "id": "rb_s3e03",
+            "id": "rb_c3e03",
             "number": "03",
-            "title": "Option<T> & match",
-            "subtitle": "Safe nullable values with exhaustive match arms",
+            "title": "Functions",
+            "subtitle": "Parameters, statements, expressions, and return values",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 6.2]\n\nRust has no `null`. Instead, `Option<T>` forces you to explicitly handle both `Some(value)` and `None`.",
-            "source": "fn plus_one(x: /*@note[No Null in Rust | #38bdf8]: Encodes presence or absence directly in the type system — you cannot accidentally dereference a missing value.*/Option<i32>/*@endnote*/) -> Option<i32> {\n    match x {\n        /*@note[Absent Variant | #fbbf24]: Propagates absence explicitly; forgetting this arm would fail to compile.*/None => None/*@endnote*/,\n        /*@note[Unwrap & Rewrap | #34d399]: Pattern-matches the inner i32 into n, increments it, and wraps the result back into Option<i32>.*/Some(n) => Some(n + 1)/*@endnote*/,\n    }\n}\n\nfn main() {\n    let five = Some(5);\n    let six = plus_one(five);\n    let none = plus_one(None);\n    println!(\"six=/*@note[Debug Formatter]: The :? modifier uses the Debug trait, printing Some(6) instead of requiring Display.*/{six:?}/*@endnote*/, none={none:?}\");\n}"
+            "lore": "[Rust Book Ch. 3.3]\n\nFunctions are declared with `fn`; parameters need explicit types. Statements perform actions and return `()`, while expressions produce a value. A block is an expression whose value is its final expression, and a function returns its final expression when there is no semicolon. The book shows that adding a semicolon to `x + 1` changes the return value to `()` and fails to compile.",
+            "source": "fn main() {\n    println!(\"Hello, world!\");\n\n    /*@note[Function Call | #f59e0b]: Rust resolves another_function at compile time even though it is declared below main.*/another_function();/*@endnote*/\n\n    /*@note[Arguments | #38bdf8]: Each argument must match the declared parameter types: an i32 and a char here.*/print_labeled_measurement(5, 'h');/*@endnote*/\n\n    let y = {\n        let x = 3;\n        /*@note[Block Expression | #34d399]: A block's value is its final expression, x + 1, because there is no semicolon.*/x + 1/*@endnote*/\n    };\n\n    println!(\"The value of y is: {y}\");\n\n    let x = five();\n\n    println!(\"The value of x is: {x}\");\n\n    let x = plus_one(5);\n\n    println!(\"The value of x is: {x}\");\n}\n\nfn another_function() {\n    println!(\"Another function.\");\n}\n\n/*@note[Parameters | #c084fc]: Every parameter needs an explicit type in the function signature.*/fn print_labeled_measurement(value: i32, unit_label: char) {/*@endnote*/\n    println!(\"The measurement is: {value}{unit_label}\");\n}\n\n/*@note[Return Values | #38bdf8]: The arrow declares the return type; the final expression 5 is returned without the return keyword.*/fn five() -> i32 {/*@endnote*/\n    5\n}\n\nfn plus_one(x: i32) -> i32 {\n    x + 1\n}\n",
+            "files": {
+              "src/main.rs": "fn main() {\n    println!(\"Hello, world!\");\n\n    /*@note[Function Call | #f59e0b]: Rust resolves another_function at compile time even though it is declared below main.*/another_function();/*@endnote*/\n\n    /*@note[Arguments | #38bdf8]: Each argument must match the declared parameter types: an i32 and a char here.*/print_labeled_measurement(5, 'h');/*@endnote*/\n\n    let y = {\n        let x = 3;\n        /*@note[Block Expression | #34d399]: A block's value is its final expression, x + 1, because there is no semicolon.*/x + 1/*@endnote*/\n    };\n\n    println!(\"The value of y is: {y}\");\n\n    let x = five();\n\n    println!(\"The value of x is: {x}\");\n\n    let x = plus_one(5);\n\n    println!(\"The value of x is: {x}\");\n}\n\nfn another_function() {\n    println!(\"Another function.\");\n}\n\n/*@note[Parameters | #c084fc]: Every parameter needs an explicit type in the function signature.*/fn print_labeled_measurement(value: i32, unit_label: char) {/*@endnote*/\n    println!(\"The measurement is: {value}{unit_label}\");\n}\n\n/*@note[Return Values | #38bdf8]: The arrow declares the return type; the final expression 5 is returned without the return keyword.*/fn five() -> i32 {/*@endnote*/\n    5\n}\n\nfn plus_one(x: i32) -> i32 {\n    x + 1\n}\n"
+            }
           },
           {
-            "id": "rb_s3e04",
+            "id": "rb_c3e04",
             "number": "04",
-            "title": "if let & let...else",
-            "subtitle": "Concise control flow when you only care about one pattern",
+            "title": "Comments",
+            "subtitle": "// comments above and after code",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 6.3]\n\nUse `if let` for a single pattern branch, or `let ... else` to unwrap early and bail out when a pattern doesn't match.",
-            "source": "fn label_port(port: Option<u16>) -> String {\n    /*@note[Guard Pattern (let...else) | #c084fc]: Binds p directly in the outer scope on match; the else branch must diverge (here via return) so p is guaranteed valid afterward.*/let Some(p) = port else/*@endnote*/ {\n        /*@note[Early Diverging Exit | #fbbf24]: Satisfies let...else's requirement that the fallback path never falls through.*/return/*@endnote*/ String::from(\"no port configured\");\n    };\n    format!(\"listening on :{p}\")\n}\n\nfn main() {\n    let custom = Some(8080);\n    /*@note[Single-Arm Match | #34d399]: Concise syntax when you only care about one variant and want to ignore None.*/if let Some(p) = custom/*@endnote*/ {\n        println!(\"custom port = {p}\");\n    }\n    println!(\"{}\", label_port(custom));\n    println!(\"{}\", label_port(None));\n}"
+            "lore": "[Rust Book Ch. 3.4]\n\nComments begin with `//` and run to the end of the line; the compiler ignores them. They can sit above a line or after it. Documentation comments (`///`) are a separate feature used by rustdoc and are covered later in the book.",
+            "source": "// hello, world\n/*@note[Comment Above | #38bdf8]: The line above main is the book's first comment example.*/fn main()/*@endnote*/ {\n    // I'm feeling lucky today\n    /*@note[End Of Line | #f59e0b]: A // comment can follow code on the same line.*/let lucky_number = 7;/*@endnote*/ // I'm feeling lucky today\n\n    println!(\"{lucky_number}\");\n\n    // so we're doing something complicated here, long enough that we need\n    // multiple lines of comments to do it! whew! hopefully, this comment will\n    // explain what's going on.\n    println!(\"Hello, world!\");\n\n    another_function();\n\n    print_labeled_measurement(5, 'h');\n\n    let y = {\n        let x = 3;\n        x + 1\n    };\n\n    println!(\"The value of y is: {y}\");\n\n    let x = five();\n\n    println!(\"The value of x is: {x}\");\n\n    let x = plus_one(5);\n\n    println!(\"The value of x is: {x}\");\n}\n\n/*@note[Doc Comments | #34d399]: /// is different: it documents the item below and is used by rustdoc. This section only covers //.*/fn another_function() {/*@endnote*/\n    println!(\"Another function.\");\n}\n\nfn print_labeled_measurement(value: i32, unit_label: char) {\n    println!(\"The measurement is: {value}{unit_label}\");\n}\n\nfn five() -> i32 {\n    5\n}\n\nfn plus_one(x: i32) -> i32 {\n    x + 1\n}\n",
+            "files": {
+              "src/main.rs": "// hello, world\n/*@note[Comment Above | #38bdf8]: The line above main is the book's first comment example.*/fn main()/*@endnote*/ {\n    // I'm feeling lucky today\n    /*@note[End Of Line | #f59e0b]: A // comment can follow code on the same line.*/let lucky_number = 7;/*@endnote*/ // I'm feeling lucky today\n\n    println!(\"{lucky_number}\");\n\n    // so we're doing something complicated here, long enough that we need\n    // multiple lines of comments to do it! whew! hopefully, this comment will\n    // explain what's going on.\n    println!(\"Hello, world!\");\n\n    another_function();\n\n    print_labeled_measurement(5, 'h');\n\n    let y = {\n        let x = 3;\n        x + 1\n    };\n\n    println!(\"The value of y is: {y}\");\n\n    let x = five();\n\n    println!(\"The value of x is: {x}\");\n\n    let x = plus_one(5);\n\n    println!(\"The value of x is: {x}\");\n}\n\n/*@note[Doc Comments | #34d399]: /// is different: it documents the item below and is used by rustdoc. This section only covers //.*/fn another_function() {/*@endnote*/\n    println!(\"Another function.\");\n}\n\nfn print_labeled_measurement(value: i32, unit_label: char) {\n    println!(\"The measurement is: {value}{unit_label}\");\n}\n\nfn five() -> i32 {\n    5\n}\n\nfn plus_one(x: i32) -> i32 {\n    x + 1\n}\n"
+            }
+          },
+          {
+            "id": "rb_c3e05",
+            "number": "05",
+            "title": "Control Flow",
+            "subtitle": "if expressions, loop, while, and for",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "[Rust Book Ch. 3.5]\n\n`if` conditions must be `bool`, and because `if` is an expression both arms must produce the same type. `loop` repeats until `break`, and can return a value through `break`. `while` repeats while a condition holds, and `for` iterates over a collection or range without managing an index. The book also covers loop labels for breaking out of nested loops.",
+            "source": "fn main() {\n    let number = 3;\n\n    /*@note[Boolean Condition | #38bdf8]: Rust requires an actual bool here; unlike C, a number is not truthy.*/if number < 5/*@endnote*/ {\n        println!(\"condition was true\");\n    } else {\n        println!(\"condition was false\");\n    }\n\n    let number = 6;\n\n    if number % 4 == 0 {\n        println!(\"number is divisible by 4\");\n    } else if number % 3 == 0 {\n        println!(\"number is divisible by 3\");\n    } else if number % 2 == 0 {\n        println!(\"number is divisible by 2\");\n    } else {\n        println!(\"number is not divisible by 4, 3, or 2\");\n    }\n\n    let condition = true;\n\n    /*@note[If As Expression | #f59e0b]: if can produce a value, but both arms must return the same type.*/let number = if condition { 5 } else { 6 };/*@endnote*/\n\n    println!(\"The value of number is: {number}\");\n\n    let mut counter = 0;\n\n    /*@note[Loop With Value | #34d399]: loop can return a value through break, here counter * 2.*/let result = loop {/*@endnote*/\n        counter += 1;\n\n        if counter == 10 {\n            break counter * 2;\n        }\n    };\n\n    println!(\"The result is {result}\");\n\n    let mut number = 3;\n\n    /*@note[While Loop | #c084fc]: while repeats while its condition stays true.*/while number != 0/*@endnote*/ {\n        println!(\"{number}!\");\n\n        number -= 1;\n    }\n\n    println!(\"LIFTOFF!!!\");\n\n    let a = [10, 20, 30, 40, 50];\n\n    /*@note[For Loop | #38bdf8]: for visits each element safely without managing an index.*/for element in a/*@endnote*/ {\n        println!(\"the value is: {element}\");\n    }\n\n    /*@note[Range | #f43f5e]: A reversed exclusive range counts 3, 2, 1.*/for number in (1..4).rev()/*@endnote*/ {\n        println!(\"{number}!\");\n    }\n    println!(\"LIFTOFF!!!\");\n}\n",
+            "files": {
+              "src/main.rs": "fn main() {\n    let number = 3;\n\n    /*@note[Boolean Condition | #38bdf8]: Rust requires an actual bool here; unlike C, a number is not truthy.*/if number < 5/*@endnote*/ {\n        println!(\"condition was true\");\n    } else {\n        println!(\"condition was false\");\n    }\n\n    let number = 6;\n\n    if number % 4 == 0 {\n        println!(\"number is divisible by 4\");\n    } else if number % 3 == 0 {\n        println!(\"number is divisible by 3\");\n    } else if number % 2 == 0 {\n        println!(\"number is divisible by 2\");\n    } else {\n        println!(\"number is not divisible by 4, 3, or 2\");\n    }\n\n    let condition = true;\n\n    /*@note[If As Expression | #f59e0b]: if can produce a value, but both arms must return the same type.*/let number = if condition { 5 } else { 6 };/*@endnote*/\n\n    println!(\"The value of number is: {number}\");\n\n    let mut counter = 0;\n\n    /*@note[Loop With Value | #34d399]: loop can return a value through break, here counter * 2.*/let result = loop {/*@endnote*/\n        counter += 1;\n\n        if counter == 10 {\n            break counter * 2;\n        }\n    };\n\n    println!(\"The result is {result}\");\n\n    let mut number = 3;\n\n    /*@note[While Loop | #c084fc]: while repeats while its condition stays true.*/while number != 0/*@endnote*/ {\n        println!(\"{number}!\");\n\n        number -= 1;\n    }\n\n    println!(\"LIFTOFF!!!\");\n\n    let a = [10, 20, 30, 40, 50];\n\n    /*@note[For Loop | #38bdf8]: for visits each element safely without managing an index.*/for element in a/*@endnote*/ {\n        println!(\"the value is: {element}\");\n    }\n\n    /*@note[Range | #f43f5e]: A reversed exclusive range counts 3, 2, 1.*/for number in (1..4).rev()/*@endnote*/ {\n        println!(\"{number}!\");\n    }\n    println!(\"LIFTOFF!!!\");\n}\n"
+            }
           }
         ]
       },
       {
         "number": "04",
-        "title": "Collections & Errors (Ch. 8–9)",
+        "title": "Understanding Ownership",
         "lessons": [
           {
-            "id": "rb_s4e01",
+            "id": "rb_c4e01",
             "number": "01",
-            "title": "Vectors (Vec<T>)",
-            "subtitle": "Growing heap lists, safe .get(), and mutable iteration",
+            "title": "What Is Ownership?",
+            "subtitle": "Moves, clones, Copy, and ownership across functions",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 8.1]\n\n`Vec<T>` stores a resizable list on the heap. Prefer `.get(idx)` over `[idx]` when an index might be out of bounds.",
-            "source": "fn main() {\n    let mut scores = /*@note[Growable Heap Vector]: Macro shorthand for creating a Vec<i32> initialized on the heap.*/vec![10, 20, 30]/*@endnote*/;\n    scores.push(40);\n    for score in /*@note[Mutable Slice Iteration | #fbbf24]: Yields &mut i32 references to each element so the loop can update scores in place without moving the vector.*/&mut scores/*@endnote*/ {\n        /*@note[Dereference Assignment | #c084fc]: score is a &mut i32 reference, so * follows it to mutate the actual integer stored in the vector.*/*score += 5/*@endnote*/;\n    }\n    println!(\"scores={scores:?}, 10th={:?}\", /*@note[Safe Bounds Lookup | #34d399]: Returns Option<&i32> instead of panicking like scores[10], yielding None when index 10 is out of bounds.*/scores.get(10)/*@endnote*/);\n}"
+            "lore": "[Rust Book Ch. 4.1]\n\nEach value has a single owner, and the value is dropped when that owner goes out of scope. Assigning a `String` moves ownership, so the original binding cannot be used; `clone` deep-copies instead. Types like `i32` implement `Copy`, so assignment copies them. Passing a value to a function moves it, and returning a value moves ownership back.",
+            "source": "fn main() {\n    {\n        let s = \"hello\";\n        println!(\"{s}\");\n    }\n\n    /*@note[String On The Heap | #38bdf8]: String::from allocates a growable buffer on the heap; the binding owns it.*/let mut s = String::from(\"hello\");/*@endnote*/\n\n    s.push_str(\", world!\");\n\n    println!(\"{s}\");\n\n    let s1 = String::from(\"hello\");\n\n    /*@note[Clone | #34d399]: clone deep-copies the heap data, so s1 stays valid.*/let s2 = s1.clone();/*@endnote*/\n\n    println!(\"s1 = {s1}, s2 = {s2}\");\n\n    let x = 5;\n\n    /*@note[Copy | #c084fc]: i32 implements Copy, so this assignment copies the value and x remains usable.*/let y = x;/*@endnote*/\n\n    println!(\"x = {x}, y = {y}\");\n\n    let s = String::from(\"hello\");\n\n    /*@note[Move Into Function | #f59e0b]: Passing a String moves ownership into the function; the caller can no longer use s.*/takes_ownership(s);/*@endnote*/\n\n    let x = 5;\n\n    makes_copy(x);\n\n    let s1 = gives_ownership();\n\n    let s2 = String::from(\"hello\");\n\n    /*@note[Returning Ownership | #38bdf8]: The function returns the String, moving ownership back to the caller.*/let s3 = takes_and_gives_back(s2);/*@endnote*/\n\n    println!(\"{s1} {s3}\");\n\n    let s1 = String::from(\"hello\");\n\n    /*@note[Return A Tuple | #f43f5e]: The book returns the String and its length together so ownership comes back.*/let (s2, len) = calculate_length(s1);/*@endnote*/\n\n    println!(\"The length of '{s2}' is {len}.\");\n}\n\nfn takes_ownership(some_string: String) {\n    println!(\"{some_string}\");\n}\n\nfn makes_copy(some_integer: i32) {\n    println!(\"{some_integer}\");\n}\n\nfn gives_ownership() -> String {\n    let some_string = String::from(\"yours\");\n\n    some_string\n}\n\nfn takes_and_gives_back(a_string: String) -> String {\n    a_string\n}\n\nfn calculate_length(s: String) -> (String, usize) {\n    let length = s.len();\n\n    (s, length)\n}\n",
+            "files": {
+              "src/main.rs": "fn main() {\n    {\n        let s = \"hello\";\n        println!(\"{s}\");\n    }\n\n    /*@note[String On The Heap | #38bdf8]: String::from allocates a growable buffer on the heap; the binding owns it.*/let mut s = String::from(\"hello\");/*@endnote*/\n\n    s.push_str(\", world!\");\n\n    println!(\"{s}\");\n\n    let s1 = String::from(\"hello\");\n\n    /*@note[Clone | #34d399]: clone deep-copies the heap data, so s1 stays valid.*/let s2 = s1.clone();/*@endnote*/\n\n    println!(\"s1 = {s1}, s2 = {s2}\");\n\n    let x = 5;\n\n    /*@note[Copy | #c084fc]: i32 implements Copy, so this assignment copies the value and x remains usable.*/let y = x;/*@endnote*/\n\n    println!(\"x = {x}, y = {y}\");\n\n    let s = String::from(\"hello\");\n\n    /*@note[Move Into Function | #f59e0b]: Passing a String moves ownership into the function; the caller can no longer use s.*/takes_ownership(s);/*@endnote*/\n\n    let x = 5;\n\n    makes_copy(x);\n\n    let s1 = gives_ownership();\n\n    let s2 = String::from(\"hello\");\n\n    /*@note[Returning Ownership | #38bdf8]: The function returns the String, moving ownership back to the caller.*/let s3 = takes_and_gives_back(s2);/*@endnote*/\n\n    println!(\"{s1} {s3}\");\n\n    let s1 = String::from(\"hello\");\n\n    /*@note[Return A Tuple | #f43f5e]: The book returns the String and its length together so ownership comes back.*/let (s2, len) = calculate_length(s1);/*@endnote*/\n\n    println!(\"The length of '{s2}' is {len}.\");\n}\n\nfn takes_ownership(some_string: String) {\n    println!(\"{some_string}\");\n}\n\nfn makes_copy(some_integer: i32) {\n    println!(\"{some_integer}\");\n}\n\nfn gives_ownership() -> String {\n    let some_string = String::from(\"yours\");\n\n    some_string\n}\n\nfn takes_and_gives_back(a_string: String) -> String {\n    a_string\n}\n\nfn calculate_length(s: String) -> (String, usize) {\n    let length = s.len();\n\n    (s, length)\n}\n"
+            },
+            "blank_slate": true
           },
           {
-            "id": "rb_s4e02",
+            "id": "rb_c4e02",
             "number": "02",
-            "title": "HashMap Word Counter",
-            "subtitle": "Using .entry().or_insert() to count frequencies cleanly",
+            "title": "References and Borrowing",
+            "subtitle": "&T, &mut T, and the rules of references",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 8.3]\n\n`HashMap::entry` gives you a mutable reference to an existing value or inserts a default in a single lookup.",
-            "source": "/// @static use std::collections::HashMap;\n/// @static\nfn main() {\n    let text = \"rust is fast and rust is safe\";\n    let mut counts = /*@note[Generic Key-Value Map | #38bdf8]: Rust infers HashMap<&str, i32> automatically from the insert and arithmetic below.*/HashMap::new()/*@endnote*/;\n    for word in text/*@note[Lazy Token Iterator | #c084fc]: Yields &str slices straight from text on demand without allocating a temporary Vec.*/.split_whitespace()/*@endnote*/ {\n        let count = /*@note[Entry Upsert API | #34d399]: Looks up word once, inserts 0 if missing, and returns a &mut i32 pointing directly to the stored value.*/counts.entry(word).or_insert(0)/*@endnote*/;\n        *count += 1;\n    }\n    println!(\"rust={}, safe={}\", /*@note[Panicking Index Lookup | #fbbf24]: Convenient when you know the key exists, though it panics if missing — prefer .get() for untrusted keys.*/counts[\"rust\"]/*@endnote*/, counts[\"safe\"]);\n}"
+            "lore": "[Rust Book Ch. 4.2]\n\nA reference lets a function use a value without taking ownership. At any time you can have either any number of immutable references or exactly one mutable reference, never both. Non-lexical lifetimes end a borrow at its last use, so a mutable borrow can start after the immutable ones are done. The book also shows the dangling-reference error that the compiler prevents.",
+            "source": "fn main() {\n    let s1 = String::from(\"hello\");\n\n    /*@note[Borrow | #38bdf8]: &s1 passes a reference, so s1 keeps ownership while the function reads it.*/let len = calculate_length(&s1);/*@endnote*/\n\n    println!(\"The length of '{s1}' is {len}.\");\n\n    let mut s = String::from(\"hello\");\n\n    /*@note[Mutable Borrow | #f59e0b]: A mutable reference lets the function change the caller's String.*/change(&mut s);/*@endnote*/\n\n    println!(\"{s}\");\n\n    let mut s = String::from(\"hello\");\n\n    {\n        /*@note[One Mutable At A Time | #34d399]: Only one mutable reference may be active at once; this one ends with the block.*/let r1 = &mut s;/*@endnote*/\n\n        println!(\"{r1}\");\n    }\n\n    let r2 = &mut s;\n\n    println!(\"{r2}\");\n\n    let mut s = String::from(\"hello\");\n\n    let r1 = &s;\n    let r2 = &s;\n\n    println!(\"{r1} and {r2}\");\n\n    /*@note[Non-Lexical Lifetimes | #c084fc]: r1 and r2 are no longer used, so a mutable borrow can start here.*/let r3 = &mut s;/*@endnote*/\n\n    println!(\"{r3}\");\n}\n\n/*@note[Reference Type | #f43f5e]: &String means the function borrows a String instead of taking ownership.*/fn calculate_length(s: &String) -> usize {/*@endnote*/\n    s.len()\n}\n\nfn change(some_string: &mut String) {\n    some_string.push_str(\", world\");\n}\n",
+            "files": {
+              "src/main.rs": "fn main() {\n    let s1 = String::from(\"hello\");\n\n    /*@note[Borrow | #38bdf8]: &s1 passes a reference, so s1 keeps ownership while the function reads it.*/let len = calculate_length(&s1);/*@endnote*/\n\n    println!(\"The length of '{s1}' is {len}.\");\n\n    let mut s = String::from(\"hello\");\n\n    /*@note[Mutable Borrow | #f59e0b]: A mutable reference lets the function change the caller's String.*/change(&mut s);/*@endnote*/\n\n    println!(\"{s}\");\n\n    let mut s = String::from(\"hello\");\n\n    {\n        /*@note[One Mutable At A Time | #34d399]: Only one mutable reference may be active at once; this one ends with the block.*/let r1 = &mut s;/*@endnote*/\n\n        println!(\"{r1}\");\n    }\n\n    let r2 = &mut s;\n\n    println!(\"{r2}\");\n\n    let mut s = String::from(\"hello\");\n\n    let r1 = &s;\n    let r2 = &s;\n\n    println!(\"{r1} and {r2}\");\n\n    /*@note[Non-Lexical Lifetimes | #c084fc]: r1 and r2 are no longer used, so a mutable borrow can start here.*/let r3 = &mut s;/*@endnote*/\n\n    println!(\"{r3}\");\n}\n\n/*@note[Reference Type | #f43f5e]: &String means the function borrows a String instead of taking ownership.*/fn calculate_length(s: &String) -> usize {/*@endnote*/\n    s.len()\n}\n\nfn change(some_string: &mut String) {\n    some_string.push_str(\", world\");\n}\n"
+            }
           },
           {
-            "id": "rb_s4e03",
+            "id": "rb_c4e03",
             "number": "03",
-            "title": "Recoverable Result<T, E>",
-            "subtitle": "Returning and matching Ok / Err without exceptions",
+            "title": "The Slice Type",
+            "subtitle": "String slices, &str parameters, and array slices",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 9.2]\n\nFunctions that can fail return `Result<T, E>`. Matching on `Ok` and `Err` makes failure paths explicit and compiler-checked.",
-            "source": "fn divide(a: f64, b: f64) -> /*@note[Recoverable Error Type | #38bdf8]: Functions that can fail return Result<Success, Error> instead of throwing hidden exceptions.*/Result<f64, String>/*@endnote*/ {\n    if b == 0.0 {\n        /*@note[Error Variant | #f472b6]: Signals failure cleanly to the caller so they decide whether to recover, log, or abort.*/Err(String::from(\"cannot divide by zero\"))/*@endnote*/\n    } else {\n        /*@note[Success Variant | #34d399]: Wraps the valid quotient in Result::Ok.*/Ok(a / b)/*@endnote*/\n    }\n}\n\nfn main() {\n    match divide(10.0, 2.0) {\n        Ok(v) => println!(\"10 / 2 = {v}\"),\n        Err(e) => println!(\"error: {e}\"),\n    }\n    println!(\"fallback = {}\", divide(1.0, 0.0)/*@note[Fallback Combinator]: Extracts the Ok value or substitutes -1.0 on Err without crashing.*/.unwrap_or(-1.0)/*@endnote*/);\n}"
-          },
-          {
-            "id": "rb_s4e04",
-            "number": "04",
-            "title": "Propagating Errors with ?",
-            "subtitle": "Chaining fallible calls cleanly using the ? operator",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 9.2]\n\nThe `?` operator unwraps `Ok(v)` or returns `Err(e)` early from the enclosing function — eliminating nested `match` boilerplate.",
-            "source": "fn parse_pair(a: &str, b: &str) -> Result<i32, /*@note[Typed Error Return | #38bdf8]: parse_pair promises its error type matches what str::parse produces, allowing ? to forward failures directly.*/std::num::ParseIntError/*@endnote*/> {\n    let left: i32 = /*@note[Error Propagation (?) | #fbbf24]: If Err(e), returns Err(e) from parse_pair immediately; if Ok(n), unwraps n into left. Can only be used inside functions returning Result or Option.*/a.parse()?/*@endnote*/;\n    let right: i32 = b.parse()?;\n    /*@note[Wrap Final Result | #34d399]: If both parses succeeded, wraps the sum back into Ok.*/Ok(left + right)/*@endnote*/\n}\n\nfn main() {\n    println!(\"valid = {:?}\", parse_pair(\"19\", \"23\"));\n    println!(\"invalid = {:?}\", parse_pair(\"19\", \"oops\"));\n}"
+            "lore": "[Rust Book Ch. 4.3]\n\nA slice borrows a contiguous sequence instead of the whole value. String slices use range syntax like `&s[0..5]`, and `..` alone means the whole string. Taking `&str` lets `first_word` accept both `String` slices and string literals. Slices also work on arrays. The book shows why returning a byte index can go stale after the `String` changes.",
+            "source": "fn main() {\n    let s = String::from(\"hello world\");\n\n    /*@note[String Slice | #38bdf8]: A range over a String produces a &str that borrows those bytes.*/let hello = &s[0..5];/*@endnote*/\n\n    let world = &s[6..11];\n\n    println!(\"{hello} {world}\");\n\n    let my_string = String::from(\"hello world\");\n\n    let _word = first_word(&my_string[0..6]);\n\n    /*@note[Whole Slice | #34d399]: .. with no bounds means the entire string.*/let _word = first_word(&my_string[..]);/*@endnote*/\n\n    let _word = first_word(&my_string);\n\n    let my_string_literal = \"hello world\";\n\n    let _word = first_word(&my_string_literal[0..6]);\n    let _word = first_word(&my_string_literal[..]);\n    let word = first_word(my_string_literal);\n\n    println!(\"The first word is: {word}\");\n\n    let a = [1, 2, 3, 4, 5];\n\n    /*@note[Array Slice | #c084fc]: Slices also work on arrays; this one borrows elements 1 and 2.*/let slice = &a[1..3];/*@endnote*/\n\n    assert_eq!(slice, &[2, 3]);\n\n    println!(\"{slice:?}\");\n}\n\n/*@note[Slices As Parameters | #f59e0b]: Taking &str lets the function accept String slices and literals alike.*/fn first_word(s: &str) -> &str {/*@endnote*/\n    /*@note[Bytes | #f43f5e]: as_bytes gives a byte view so the space character can be found.*/let bytes = s.as_bytes();/*@endnote*/\n\n    for (i, &item) in bytes.iter().enumerate() {\n        if item == b' ' {\n            return &s[0..i];\n        }\n    }\n\n    &s[..]\n}\n",
+            "files": {
+              "src/main.rs": "fn main() {\n    let s = String::from(\"hello world\");\n\n    /*@note[String Slice | #38bdf8]: A range over a String produces a &str that borrows those bytes.*/let hello = &s[0..5];/*@endnote*/\n\n    let world = &s[6..11];\n\n    println!(\"{hello} {world}\");\n\n    let my_string = String::from(\"hello world\");\n\n    let _word = first_word(&my_string[0..6]);\n\n    /*@note[Whole Slice | #34d399]: .. with no bounds means the entire string.*/let _word = first_word(&my_string[..]);/*@endnote*/\n\n    let _word = first_word(&my_string);\n\n    let my_string_literal = \"hello world\";\n\n    let _word = first_word(&my_string_literal[0..6]);\n    let _word = first_word(&my_string_literal[..]);\n    let word = first_word(my_string_literal);\n\n    println!(\"The first word is: {word}\");\n\n    let a = [1, 2, 3, 4, 5];\n\n    /*@note[Array Slice | #c084fc]: Slices also work on arrays; this one borrows elements 1 and 2.*/let slice = &a[1..3];/*@endnote*/\n\n    assert_eq!(slice, &[2, 3]);\n\n    println!(\"{slice:?}\");\n}\n\n/*@note[Slices As Parameters | #f59e0b]: Taking &str lets the function accept String slices and literals alike.*/fn first_word(s: &str) -> &str {/*@endnote*/\n    /*@note[Bytes | #f43f5e]: as_bytes gives a byte view so the space character can be found.*/let bytes = s.as_bytes();/*@endnote*/\n\n    for (i, &item) in bytes.iter().enumerate() {\n        if item == b' ' {\n            return &s[0..i];\n        }\n    }\n\n    &s[..]\n}\n"
+            }
           }
         ]
       },
       {
         "number": "05",
-        "title": "Generics, Traits & Lifetimes (Ch. 10)",
+        "title": "Using Structs to Structure Related Data",
         "lessons": [
           {
-            "id": "rb_s5e01",
+            "id": "rb_c5e01",
             "number": "01",
-            "title": "Generic Functions",
-            "subtitle": "Zero-cost monomorphized generics with PartialOrd",
+            "title": "Defining and Instantiating Structs",
+            "subtitle": "Fields, field init shorthand, update syntax, tuple and unit structs",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 10.1]\n\nGeneric type parameters let one function work over any type satisfying a trait bound, with zero runtime overhead.",
-            "source": "fn largest/*@note[Bounded Type Parameter | #c084fc]: T can be any type that supports > comparisons. The compiler monomorphizes separate machine code for i32 and char with zero runtime overhead.*/<T: PartialOrd>/*@endnote*/(items: /*@note[Generic Slice | #38bdf8]: Accepts borrowed arrays, Vecs, or sub-slices of any length uniformly.*/&[T]/*@endnote*/) -> &T {\n    let mut best = &items[0];\n    for item in items {\n        /*@note[Trait-Enabled Operator]: Only compiles because T is bounded by PartialOrd — removing the bound triggers a clear compiler error right here.*/if item > best/*@endnote*/ {\n            best = item;\n        }\n    }\n    best\n}\n\nfn main() {\n    let nums = [34, 50, 25, 100, 65];\n    let chars = ['y', 'm', 'a', 'q'];\n    println!(\"largest num={}, char={}\", largest(&nums), largest(&chars));\n}"
+            "lore": "[Rust Book Ch. 5.1]\n\nA struct names related fields, each with its own type. Instances are created with `field: value`, and mutable instances can update fields. Field init shorthand reuses parameter names, and struct update syntax `..other` fills the remaining fields. Tuple structs have unnamed fields, and unit-like structs have none. The book also explains that a struct cannot hold a plain `&str` without lifetimes.",
+            "source": "/*@note[Struct Definition | #38bdf8]: A struct names a set of related fields, each with its own type.*/struct User {/*@endnote*/\n    active: bool,\n    username: String,\n    email: String,\n    sign_in_count: u64,\n}\n\nfn main() {\n    let mut user1 = User {\n        active: true,\n        username: String::from(\"someusername123\"),\n        email: String::from(\"someone@example.com\"),\n        sign_in_count: 1,\n    };\n\n    user1.email = String::from(\"anotheremail@example.com\");\n\n    println!(\"{}\", user1.email);\n\n    let user2 = build_user(\n        String::from(\"another@example.com\"),\n        String::from(\"anotherusername567\"),\n    );\n\n    println!(\"{}\", user2.username);\n\n    let user3 = User {\n        email: String::from(\"third@example.com\"),\n        /*@note[Struct Update Syntax | #34d399]: ..user2 fills the remaining fields from user2, moving them.*/..user2/*@endnote*/\n    };\n\n    println!(\"{} {} {}\", user3.active, user3.email, user3.sign_in_count);\n\n    /*@note[Tuple Struct | #f59e0b]: Tuple structs have unnamed fields accessed by index.*/struct Color(i32, i32, i32);/*@endnote*/\n    struct Point(i32, i32, i32);\n\n    let black = Color(0, 0, 0);\n    let origin = Point(0, 0, 0);\n\n    println!(\"{} {} {}\", black.0, black.1, black.2);\n    println!(\"{} {} {}\", origin.0, origin.1, origin.2);\n\n    /*@note[Unit-Like Struct | #c084fc]: A unit-like struct has no fields at all.*/struct AlwaysEqual;/*@endnote*/\n\n    let subject = AlwaysEqual;\n\n    let _ = subject;\n}\n\nfn build_user(email: String, username: String) -> User {\n    User {\n        active: true,\n        /*@note[Field Init Shorthand | #38bdf8]: username names both the parameter and the field, so the value can be omitted.*/username,/*@endnote*/\n        email,\n        sign_in_count: 1,\n    }\n}\n",
+            "files": {
+              "src/main.rs": "/*@note[Struct Definition | #38bdf8]: A struct names a set of related fields, each with its own type.*/struct User {/*@endnote*/\n    active: bool,\n    username: String,\n    email: String,\n    sign_in_count: u64,\n}\n\nfn main() {\n    let mut user1 = User {\n        active: true,\n        username: String::from(\"someusername123\"),\n        email: String::from(\"someone@example.com\"),\n        sign_in_count: 1,\n    };\n\n    user1.email = String::from(\"anotheremail@example.com\");\n\n    println!(\"{}\", user1.email);\n\n    let user2 = build_user(\n        String::from(\"another@example.com\"),\n        String::from(\"anotherusername567\"),\n    );\n\n    println!(\"{}\", user2.username);\n\n    let user3 = User {\n        email: String::from(\"third@example.com\"),\n        /*@note[Struct Update Syntax | #34d399]: ..user2 fills the remaining fields from user2, moving them.*/..user2/*@endnote*/\n    };\n\n    println!(\"{} {} {}\", user3.active, user3.email, user3.sign_in_count);\n\n    /*@note[Tuple Struct | #f59e0b]: Tuple structs have unnamed fields accessed by index.*/struct Color(i32, i32, i32);/*@endnote*/\n    struct Point(i32, i32, i32);\n\n    let black = Color(0, 0, 0);\n    let origin = Point(0, 0, 0);\n\n    println!(\"{} {} {}\", black.0, black.1, black.2);\n    println!(\"{} {} {}\", origin.0, origin.1, origin.2);\n\n    /*@note[Unit-Like Struct | #c084fc]: A unit-like struct has no fields at all.*/struct AlwaysEqual;/*@endnote*/\n\n    let subject = AlwaysEqual;\n\n    let _ = subject;\n}\n\nfn build_user(email: String, username: String) -> User {\n    User {\n        active: true,\n        /*@note[Field Init Shorthand | #38bdf8]: username names both the parameter and the field, so the value can be omitted.*/username,/*@endnote*/\n        email,\n        sign_in_count: 1,\n    }\n}\n"
+            },
+            "blank_slate": true
           },
           {
-            "id": "rb_s5e02",
+            "id": "rb_c5e02",
             "number": "02",
-            "title": "Defining & Implementing Traits",
-            "subtitle": "Shared behavior with trait and default methods",
+            "title": "An Example Program Using Structs",
+            "subtitle": "Rectangles, derived Debug, and the dbg! macro",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 10.2]\n\nTraits define shared behavior across types. Any type implementing `Summary` can be passed to functions accepting `&impl Summary`.",
-            "source": "/*@note[Shared Behavior Interface | #c084fc]: Declares a contract of methods that any struct or enum can implement.*/trait Summary/*@endnote*/ {\n    fn headline(&self) -> String;\n}\n\nstruct Article {\n    title: String,\n    author: String,\n}\n\n/*@note[Trait Implementation | #34d399]: Provides Article's concrete version of headline(&self).*/impl Summary for Article/*@endnote*/ {\n    fn headline(&self) -> String {\n        format!(\"{} — by {}\", self.title, self.author)\n    }\n}\n\nfn notify(item: /*@note[impl Trait Parameter | #38bdf8]: Shorthand generic parameter accepting a reference to any type implementing Summary — zero dynamic dispatch cost.*/&impl Summary/*@endnote*/) {\n    println!(\"Breaking: {}\", /*@note[Static Dispatch]: Resolved at compile time for &Article, just like a regular method call.*/item.headline()/*@endnote*/);\n}\n\nfn main() {\n    let a = Article {\n        title: String::from(\"CodeStep Ships Rust Book\"),\n        author: String::from(\"Saeed\"),\n    };\n    notify(&a);\n}"
+            "lore": "[Rust Book Ch. 5.2]\n\nThe book evolves the rectangle example from separate variables to a tuple to a `Rectangle` struct; this lesson starts from the struct version. `#[derive(Debug)]` enables debug formatting, `{:?}` prints the struct on one line, and `dbg!` prints an expression with its file and line while returning its value. The `area` function borrows the struct so `main` keeps ownership.",
+            "source": "/*@note[Derive Debug | #38bdf8]: Deriving Debug lets the struct be printed with {:?}.*/#[derive(Debug)]/*@endnote*/\nstruct Rectangle {\n    width: u32,\n    height: u32,\n}\n\nfn main() {\n    let scale = 2;\n\n    let rect1 = Rectangle {\n        /*@note[dbg Macro | #34d399]: dbg! prints the expression and its value to stderr, then returns the value.*/width: dbg!(30 * scale),/*@endnote*/\n        height: 50,\n    };\n\n    /*@note[Debug The Whole Struct | #f59e0b]: dbg! on a reference shows the struct's fields and file/line.*/dbg!(&rect1);/*@endnote*/\n\n    /*@note[Debug Formatting | #c084fc]: {:?} uses the derived Debug implementation.*/println!(\"rect1 is {rect1:?}\");/*@endnote*/\n\n    println!(\n        \"The area of the rectangle is {} square pixels.\",\n        area(&rect1)\n    );\n}\n\n/*@note[Borrow A Struct | #f43f5e]: area borrows the Rectangle so main keeps ownership of rect1.*/fn area(rectangle: &Rectangle) -> u32 {/*@endnote*/\n    rectangle.width * rectangle.height\n}\n",
+            "files": {
+              "src/main.rs": "/*@note[Derive Debug | #38bdf8]: Deriving Debug lets the struct be printed with {:?}.*/#[derive(Debug)]/*@endnote*/\nstruct Rectangle {\n    width: u32,\n    height: u32,\n}\n\nfn main() {\n    let scale = 2;\n\n    let rect1 = Rectangle {\n        /*@note[dbg Macro | #34d399]: dbg! prints the expression and its value to stderr, then returns the value.*/width: dbg!(30 * scale),/*@endnote*/\n        height: 50,\n    };\n\n    /*@note[Debug The Whole Struct | #f59e0b]: dbg! on a reference shows the struct's fields and file/line.*/dbg!(&rect1);/*@endnote*/\n\n    /*@note[Debug Formatting | #c084fc]: {:?} uses the derived Debug implementation.*/println!(\"rect1 is {rect1:?}\");/*@endnote*/\n\n    println!(\n        \"The area of the rectangle is {} square pixels.\",\n        area(&rect1)\n    );\n}\n\n/*@note[Borrow A Struct | #f43f5e]: area borrows the Rectangle so main keeps ownership of rect1.*/fn area(rectangle: &Rectangle) -> u32 {/*@endnote*/\n    rectangle.width * rectangle.height\n}\n"
+            }
           },
           {
-            "id": "rb_s5e03",
+            "id": "rb_c5e03",
             "number": "03",
-            "title": "Trait Bounds & where Clauses",
-            "subtitle": "Combining multiple traits cleanly with where",
+            "title": "Methods",
+            "subtitle": "impl blocks, &self, can_hold, and associated functions",
             "active_file": "src/main.rs",
             "project_files": [
-              "Cargo.toml",
               "src/main.rs"
             ],
-            "lore": "[Rust Book Ch. 10.2]\n\nWhen a generic function needs multiple trait bounds like `Display + PartialOrd`, a `where` clause keeps the signature crisp.",
-            "source": "/// @static use std::fmt::Display;\n/// @static\nfn announce_max<T>(a: T, b: T)\n/*@note[Readable Bounds Clause | #c084fc]: Moves multi-trait constraints below the signature so the function name and parameters stay uncluttered.*/where/*@endnote*/\n    T: /*@note[Combined Trait Bound | #38bdf8]: Requires T to be both printable with {} (Display) and comparable with >= (PartialOrd).*/Display + PartialOrd/*@endnote*/,\n{\n    let winner = if a >= b { a } else { b };\n    println!(\"max value: {winner}\");\n}\n\nfn main() {\n    announce_max(12, 42);\n    /*@note[Polymorphic Call | #34d399]: &str implements both Display and PartialOrd too, so the same generic function handles strings and numbers alike.*/announce_max(\"alpha\", \"omega\")/*@endnote*/;\n}"
-          },
-          {
-            "id": "rb_s5e04",
-            "number": "04",
-            "title": "Lifetime Annotations",
-            "subtitle": "Relating input and output borrow scopes with 'a",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 10.3]\n\nLifetime parameter `'a` tells the borrow checker that the returned `&str` lives at least as long as the shorter of `x` and `y`.",
-            "source": "fn longest/*@note[Lifetime Parameter | #fbbf24]: Names an abstract borrow scope so the compiler can verify returned references never outlive their inputs.*/<'a>/*@endnote*/(/*@note[Input Constraint | #38bdf8]: Ties both inputs to at least lifetime 'a — meaning 'a becomes the shorter of the two callers' borrows.*/x: &'a str, y: &'a str/*@endnote*/) /*@note[Output Guarantee | #34d399]: Promises the returned slice stays valid as long as 'a, which is why left.as_str() and \"lifetimes\" both work.*/-> &'a str/*@endnote*/ {\n    if x.len() >= y.len() { x } else { y }\n}\n\nfn main() {\n    let left = String::from(\"borrowing\");\n    let right = \"lifetimes\";\n    let result = longest(left.as_str(), right);\n    println!(\"longest: {result}\");\n}"
-          }
-        ]
-      },
-      {
-        "number": "06",
-        "title": "Functional & Concurrent Rust (Ch. 13, 15, 16)",
-        "lessons": [
-          {
-            "id": "rb_s6e01",
-            "number": "01",
-            "title": "Closures",
-            "subtitle": "Anonymous functions capturing variables from scope",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 13.1]\n\nClosures infer argument/return types and capture environment variables by reference, mutable reference, or value (`move`).",
-            "source": "fn main() {\n    let factor = 3;\n    let scale = /*@note[Immutable Capture | #c084fc]: Anonymous function that borrows factor from the enclosing scope automatically (Fn trait).*/|n: i32| n * factor/*@endnote*/;\n    let mut total = 0;\n    let /*@note[Mutable Closure Binding | #fbbf24]: Because add mutates captured total, calling it requires mutating the closure itself (FnMut trait), so add must be marked mut.*/mut add/*@endnote*/ = |n: i32| /*@note[Captured &mut Borrow]: Holds an exclusive borrow of total until add is last used — once println! reads total, add's borrow ends cleanly.*/total += n/*@endnote*/;\n    add(scale(4));\n    add(scale(5));\n    println!(\"total = {total}\");\n}"
-          },
-          {
-            "id": "rb_s6e02",
-            "number": "02",
-            "title": "Iterator Pipelines",
-            "subtitle": "Lazy .iter(), .filter(), .map(), and .sum()",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 13.2]\n\nRust iterators are lazy and compile down to the same tight machine code as hand-written loops.",
-            "source": "fn main() {\n    let readings = [4, 15, 8, 23, 42, 16];\n    let sum_even_squares: i32 = readings\n        /*@note[Lazy Iterator | #c084fc]: Produces &i32 items on demand without copying the array or doing any work until a consumer pulls.*/.iter()/*@endnote*/\n        /*@note[Predicate Adapter | #38bdf8]: Keeps only even readings. Two &s peel away the reference from .iter() and the reference added by .filter().*/.filter(|&&n| n % 2 == 0)/*@endnote*/\n        /*@note[Transform Adapter]: Squares each surviving reading lazily into a new iterator.*/.map(|&n| n * n)/*@endnote*/\n        /*@note[Consuming Adapter | #34d399]: Drives the entire pipeline in a single zero-allocation pass and folds the results into i32.*/.sum()/*@endnote*/;\n    println!(\"sum of even squares = {sum_even_squares}\");\n}"
-          },
-          {
-            "id": "rb_s6e03",
-            "number": "03",
-            "title": "Smart Pointers: Box & Rc",
-            "subtitle": "Heap allocation with Box<T> and shared ownership with Rc<T>",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 15]\n\n`Box<T>` puts a value on the heap with a single owner; `Rc::clone` increments a reference count so multiple owners can share immutable data.",
-            "source": "/// @static use std::rc::Rc;\n/// @static\nfn main() {\n    let boxed = /*@note[Single-Owner Heap Box | #38bdf8]: Allocates 42 on the heap with a single owner and zero reference-counting overhead — freed deterministically at scope exit.*/Box::new(42)/*@endnote*/;\n    let shared = /*@note[Reference-Counted Pointer | #c084fc]: Allows multiple read-only owners on a single thread by tracking an active owner count.*/Rc::new/*@endnote*/(String::from(\"shared-config\"));\n    let reader_a = /*@note[Cheap Count Increment | #34d399]: Does NOT deep-copy the String — it only increments the reference count from 1 to 2, then 3.*/Rc::clone(&shared)/*@endnote*/;\n    let reader_b = Rc::clone(&shared);\n    println!(\"box={boxed}, refs={}, val={reader_a}/{reader_b}\", /*@note[Active Owner Count]: Inspects the live reference count (3 here: shared, reader_a, and reader_b).*/Rc::strong_count(&shared)/*@endnote*/);\n}"
-          },
-          {
-            "id": "rb_s6e04",
-            "number": "04",
-            "title": "Threads & Channels",
-            "subtitle": "Fearless concurrency with thread::spawn and mpsc::channel",
-            "active_file": "src/main.rs",
-            "project_files": [
-              "Cargo.toml",
-              "src/main.rs"
-            ],
-            "lore": "[Rust Book Ch. 16]\n\nSpawn an OS thread with `move` ownership transfer and send results safely back to the main thread through an `mpsc` channel.",
-            "source": "/// @static use std::sync::mpsc;\n/// @static use std::thread;\n/// @static\nfn main() {\n    let (tx, rx) = /*@note[Multi-Producer Channel | #38bdf8]: Creates a paired sender (tx) and receiver (rx) for safe message passing between threads.*/mpsc::channel()/*@endnote*/;\n    let handle = /*@note[Ownership Across Threads | #fbbf24]: Combined with move ||, transfers tx into the spawned thread so the worker owns it completely — preventing dangling borrows if main moves on.*/thread::spawn/*@endnote*/(move || {\n        let sum: i32 = (1..=10).sum();\n        /*@note[Send Value | #34d399]: Transfers ownership of sum across the channel to the receiving thread.*/tx.send(sum)/*@endnote*/.unwrap();\n    });\n    let received = rx.recv().unwrap();\n    /*@note[Wait for Thread | #c084fc]: Blocks the main thread until the worker finishes and propagates any panic as an Err.*/handle.join()/*@endnote*/.unwrap();\n    println!(\"worker sum = {received}\");\n}"
+            "lore": "[Rust Book Ch. 5.3]\n\nMethods live in an `impl` block and take `&self` to borrow the instance. `can_hold` takes a second `&Rectangle`, so it can compare two values. Associated functions such as `square` have no `self` and are called with `Rectangle::square(3)`. The book also shows Listing 5-16, which splits these methods across multiple `impl` blocks.",
+            "source": "#[derive(Debug)]\nstruct Rectangle {\n    width: u32,\n    height: u32,\n}\n\n/*@note[Impl Block | #38bdf8]: Methods are defined in an impl block for the type.*/impl Rectangle {/*@endnote*/\n    /*@note[Method Receiver | #f59e0b]: &self borrows the Rectangle that the method is called on.*/fn area(&self) -> u32 {/*@endnote*/\n        self.width * self.height\n    }\n\n    /*@note[More Parameters | #34d399]: can_hold takes another Rectangle by reference alongside self.*/fn can_hold(&self, other: &Rectangle) -> bool {/*@endnote*/\n        self.width > other.width && self.height > other.height\n    }\n\n    /*@note[Associated Function | #c084fc]: square has no self, so it is called as Rectangle::square(3) and returns Self.*/fn square(size: u32) -> Self {/*@endnote*/\n        Self {\n            width: size,\n            height: size,\n        }\n    }\n}\n\nfn main() {\n    let rect1 = Rectangle {\n        width: 30,\n        height: 50,\n    };\n    let rect2 = Rectangle {\n        width: 10,\n        height: 40,\n    };\n    let rect3 = Rectangle {\n        width: 60,\n        height: 45,\n    };\n\n    println!(\n        \"The area of the rectangle is {} square pixels.\",\n        /*@note[Method Call | #f43f5e]: Method-call syntax passes rect1 as &self automatically.*/rect1.area()/*@endnote*/\n    );\n\n    println!(\"Can rect1 hold rect2? {}\", rect1.can_hold(&rect2));\n    println!(\"Can rect1 hold rect3? {}\", rect1.can_hold(&rect3));\n\n    let sq = Rectangle::square(3);\n\n    println!(\"{sq:?}\");\n}\n",
+            "files": {
+              "src/main.rs": "#[derive(Debug)]\nstruct Rectangle {\n    width: u32,\n    height: u32,\n}\n\n/*@note[Impl Block | #38bdf8]: Methods are defined in an impl block for the type.*/impl Rectangle {/*@endnote*/\n    /*@note[Method Receiver | #f59e0b]: &self borrows the Rectangle that the method is called on.*/fn area(&self) -> u32 {/*@endnote*/\n        self.width * self.height\n    }\n\n    /*@note[More Parameters | #34d399]: can_hold takes another Rectangle by reference alongside self.*/fn can_hold(&self, other: &Rectangle) -> bool {/*@endnote*/\n        self.width > other.width && self.height > other.height\n    }\n\n    /*@note[Associated Function | #c084fc]: square has no self, so it is called as Rectangle::square(3) and returns Self.*/fn square(size: u32) -> Self {/*@endnote*/\n        Self {\n            width: size,\n            height: size,\n        }\n    }\n}\n\nfn main() {\n    let rect1 = Rectangle {\n        width: 30,\n        height: 50,\n    };\n    let rect2 = Rectangle {\n        width: 10,\n        height: 40,\n    };\n    let rect3 = Rectangle {\n        width: 60,\n        height: 45,\n    };\n\n    println!(\n        \"The area of the rectangle is {} square pixels.\",\n        /*@note[Method Call | #f43f5e]: Method-call syntax passes rect1 as &self automatically.*/rect1.area()/*@endnote*/\n    );\n\n    println!(\"Can rect1 hold rect2? {}\", rect1.can_hold(&rect2));\n    println!(\"Can rect1 hold rect3? {}\", rect1.can_hold(&rect3));\n\n    let sq = Rectangle::square(3);\n\n    println!(\"{sq:?}\");\n}\n"
+            }
           }
         ]
       }

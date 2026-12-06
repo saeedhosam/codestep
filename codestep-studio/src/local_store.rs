@@ -501,9 +501,8 @@ mod tests {
         assert_eq!(resolved, fallback_dir);
         let seeded = load_local_courses(&fallback_dir).unwrap();
         assert!(
-            seeded.len() >= 2,
-            "expected fallback to seed bundled courses, got {}",
-            seeded.len()
+            !seeded.is_empty(),
+            "expected fallback to seed bundled courses"
         );
 
         // Also test config.json save/load round-trip.

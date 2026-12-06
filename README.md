@@ -31,8 +31,7 @@
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 6 chapters · 25 lessons (Ch. 1–16: ownership, traits, lifetimes, concurrency) | `cargo run` |
-| **GPUI & HELIO-OS** | 7 chapters · 41 lessons (windows, entities, Taffy flexbox, overlays, custom elements) | `cargo check` + live preview |
+| **The Rust Book — Hands-On** | 5 chapters · 18 lessons (Ch. 1–5: getting started · guessing game · common concepts · ownership · structs) | `cargo run` |
 
 ## Prerequisites
 
@@ -100,6 +99,23 @@ cargo install --git https://github.com/saeedhosam/codestep.git codestep
 
 - **Contributor Mode (default):** Create or edit courses locally, run validation, export canonical JSON, and open a PR against `courses/*.json`.
 - **Admin Mode:** Sign in via in-app Supabase Auth (or set `CODESTEP_SUPABASE_SERVICE_KEY`) to publish courses directly to the remote catalog.
+
+### Publishing & Syncing from the CLI
+
+With `CODESTEP_SUPABASE_URL` and `CODESTEP_SUPABASE_SERVICE_KEY` set in the environment or a `.env.local` at the repo root (`chmod 600`):
+
+```bash
+# Inspect the remote -> local delta without writing anything
+cargo run -p codestep-studio -- --publish --dry-run courses/rust-the-book.json
+
+# Push one explicit course file (--force only to intentionally drop remote-only lessons)
+cargo run -p codestep-studio -- --publish courses/rust-the-book.json
+
+# Remote wins: overwrite courses/*.json from the published catalog
+cargo run -p codestep-studio -- --pull
+```
+
+`--publish` writes restorable snapshots of the previous local and remote copies to `<data-dir>/backups/` before anything is replaced. `--pull` mirrors the remote catalog into `courses/*.json`, backs up every file it overwrites, and never deletes a local course file. Sync is explicit: `--publish` is the only path that changes Supabase, and `--pull` is the only path that changes local files from the remote.
 
 **Linux & macOS (Quick Install)**
 ```bash

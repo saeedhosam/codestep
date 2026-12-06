@@ -49,6 +49,12 @@ pub struct RunnerConfig {
     pub cargo_toml: Option<String>,
     #[serde(default)]
     pub extra_files: HashMap<String, String>,
+    /// Scripted standard input delivered to the compiled program (once per run, then closed).
+    ///
+    /// CodeStep's runner is non-interactive, so lessons that read from `std::io::stdin()` need a
+    /// deterministic input stream. Loop lessons must treat `read_line` returning `0` bytes as EOF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdin: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -817,6 +823,67 @@ pub fn strip_static_prefix(source: &str) -> String {
         .join("\n")
 }
 
+/// Counts the lines that `current` adds relative to `previous`.
+///
+/// Mirrors the learner's line diff closely enough to detect the failure mode this guard exists
+/// for: a lesson whose active file only deletes lines from its predecessor has zero editable
+/// lines, so `target_chars` stays 0 and the lesson can never be completed.
+fn added_line_count(previous: &str, current: &str) -> usize {
+    let a: Vec<&str> = previous.lines().collect();
+    let b: Vec<&str> = current.lines().collect();
+    if b.is_empty() {
+        return 0;
+    }
+    let mut dp = vec![0usize; b.len() + 1];
+    for i in 1..=a.len() {
+        let mut diagonal = 0;
+        for j in 1..=b.len() {
+            let up = dp[j];
+            if a[i - 1] == b[j - 1] {
+                dp[j] = diagonal + 1;
+            } else {
+                dp[j] = dp[j].max(dp[j - 1]);
+            }
+            diagonal = up;
+        }
+    }
+    b.len() - dp[b.len()]
+}
+
+/// Rejects lessons that inherit an identical active file or only delete lines from it.
+fn validate_typing_targets(bundle: &CourseBundle) -> Vec<String> {
+    let mut errors = Vec::new();
+
+    for (c_idx, chapter) in bundle.chapters.iter().enumerate() {
+        for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
+            let current_files = lesson.resolved_files();
+            let Some(current) = current_files.get(&lesson.active_file) else {
+                continue;
+            };
+            let previous_files = previous_lesson_files(&bundle.chapters, c_idx, l_idx);
+            let Some(previous) = previous_files.get(&lesson.active_file) else {
+                continue;
+            };
+
+            let previous = strip_static_prefix(previous);
+            let current = strip_static_prefix(current);
+            if previous == current {
+                errors.push(format!(
+                    "Course '{}' C{}L{} ({}): active_file '{}' is identical to the previous lesson, so there is nothing to type.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id, lesson.active_file
+                ));
+            } else if added_line_count(&previous, &current) == 0 {
+                errors.push(format!(
+                    "Course '{}' C{}L{} ({}): active_file '{}' only deletes lines from the previous lesson, so there is nothing to type.",
+                    bundle.slug, chapter.number, lesson.number, lesson.id, lesson.active_file
+                ));
+            }
+        }
+    }
+
+    errors
+}
+
 /// Validates a `CourseBundle` and returns all validation errors found.
 /// An empty `Vec` indicates a valid bundle.
 pub fn validate_bundle_all(bundle: &CourseBundle) -> Vec<String> {
@@ -961,6 +1028,8 @@ pub fn validate_bundle_all(bundle: &CourseBundle) -> Vec<String> {
             }
         }
     }
+
+    errors.extend(validate_typing_targets(bundle));
 
     errors
 }
@@ -1132,10 +1201,52 @@ mod tests {
                 ChapterData {
                     number: "02".to_string(),
                     title: "Chapter 2".to_string(),
-                    lessons: vec![sample_lesson("s2e01", "01", "World", "fn main() {}")],
+                    lessons: vec![sample_lesson(
+                        "s2e01",
+                        "01",
+                        "World",
+                        "fn main() {\n    println!(\"hi\");\n}",
+                    )],
                 },
             ],
         }
+    }
+
+    #[test]
+    fn rejects_deletion_only_lesson_with_no_typing_target() {
+        let mut b = sample_bundle();
+        b.chapters[0].lessons[0].source = "fn main() {\n    println!(\"hi\");\n}".to_string();
+        b.chapters[1].lessons[0].source = "fn main() {\n}".to_string();
+        let errors = validate_bundle_all(&b);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("only deletes lines from the previous lesson")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_identical_inherited_active_file() {
+        let mut b = sample_bundle();
+        let source = b.chapters[0].lessons[0].source.clone();
+        b.chapters[1].lessons[0].source = source;
+        let errors = validate_bundle_all(&b);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("identical to the previous lesson")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn blank_slate_may_repeat_the_same_source() {
+        let mut b = sample_bundle();
+        let source = b.chapters[0].lessons[0].source.clone();
+        b.chapters[1].lessons[0].blank_slate = true;
+        b.chapters[1].lessons[0].source = source;
+        assert!(validate_bundle_all(&b).is_empty());
     }
 
     #[test]

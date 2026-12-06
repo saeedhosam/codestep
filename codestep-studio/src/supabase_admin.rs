@@ -87,6 +87,7 @@ impl AdminCourse {
                     bin_name: Some(slug),
                     cargo_toml: Some(cargo_toml),
                     extra_files,
+                    stdin: None,
                 },
                 chapters: vec![ChapterData {
                     number: "01".to_string(),
@@ -168,7 +169,7 @@ impl AdminAuth {
         matches!(self, Self::ServiceKey { .. })
     }
 
-    fn base_url(&self) -> &str {
+    pub fn base_url(&self) -> &str {
         match self {
             Self::SupabaseUser { base_url, .. } | Self::ServiceKey { base_url, .. } => base_url,
         }
@@ -269,15 +270,24 @@ pub fn parse_dotenv(raw: &str) -> HashMap<String, String> {
     map
 }
 
+/// Returns the `.env.local` that `load_env_local` would read, if one exists.
+pub fn env_local_path() -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok()?;
+    cwd.ancestors()
+        .take(6)
+        .map(|ancestor| ancestor.join(".env.local"))
+        .find(|candidate| candidate.is_file())
+}
+
 fn load_env_local() -> HashMap<String, String> {
-    if let Ok(cwd) = std::env::current_dir() {
-        for ancestor in cwd.ancestors().take(6) {
-            let candidate = ancestor.join(".env.local");
-            if let Ok(raw) = std::fs::read_to_string(&candidate) {
-                return parse_dotenv(&raw);
-            }
-        }
-    } else if let Ok(raw) = std::fs::read_to_string(".env.local") {
+    if let Some(path) = env_local_path()
+        && let Ok(raw) = std::fs::read_to_string(path)
+    {
+        return parse_dotenv(&raw);
+    }
+    if std::env::current_dir().is_err()
+        && let Ok(raw) = std::fs::read_to_string(".env.local")
+    {
         return parse_dotenv(&raw);
     }
     HashMap::new()

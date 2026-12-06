@@ -1,6 +1,6 @@
 # CodeStep Content Standard
 
-This document defines the authoring standard for all canonical courses in `courses/*.json` (including **HELIO-OS** in `courses/gpui-helio-os.json` and **The Rust Book** in `courses/rust-the-book.json`).
+This document defines the authoring standard for all canonical courses in `courses/*.json` (currently **The Rust Book** in `courses/rust-the-book.json`; the HELIO-OS guidance below remains available for GPUI courses).
 
 ## 1. Lesson Source Format
 
@@ -104,6 +104,21 @@ Explicit authoring markers layer cleanly on top of automatic diffs:
 
 - **Allowed**: Normalized relative paths such as `src/main.rs`, `src/lib.rs`, `src/**/*.rs`, and supporting data files (e.g. `data/telemetry.txt`). Paths must not contain `..`, leading `/`, backslashes, case-insensitive duplicates (e.g. `src/Theme.rs` vs. `src/theme.rs`), or file-vs-directory prefix collisions (e.g. `src/ui` vs. `src/ui/mod.rs`).
 - **Blocked (reserved)**: `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/**`, and `target/**` are rejected by `course-validate` and the runner sandbox. To configure dependencies or crate metadata, edit `Cargo.toml` in **Course Settings** (`runner_config`).
+
+### Scripted Standard Input (`runner_config.stdin`)
+
+CodeStep's GUI runner is non-interactive: it pipes stdout/stderr but does not attach a live keyboard. Courses whose lessons read from `std::io::stdin()` must declare a course-wide scripted input stream:
+
+```json
+"runner_config": {
+  "stdin": "50\nfoo\n25\n75\n12\n88\n"
+}
+```
+
+- The exact string is written to the child process's stdin and then closed, once per run. Every lesson in the course receives the same stream.
+- End every line with `\n`. When the stream runs out, `read_line` returns `Ok(0)` (EOF), so loop lessons must check the byte count and `break` on `0` instead of looping forever.
+- Keep the script short and deterministic. Include one non-number line when you want to exercise an `Err(_) => continue` recovery path.
+- The stream is ignored by lessons that never read stdin.
 
 ### Example: Multi-File, Progressive Diff & Blank Slate
 

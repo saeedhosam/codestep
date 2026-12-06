@@ -3,7 +3,7 @@ use crate::storage::sandbox_root_dir;
 use course_validate::{sync_sandbox_files, validate_lesson_file_set};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -223,8 +223,14 @@ fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
     cancel: &AtomicBool,
+    stdin: Option<&str>,
 ) -> Result<(RunTermination, String, String), SandboxError> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -243,6 +249,17 @@ fn run_command_with_timeout(
             SandboxError::SpawnFailed(format!("failed to spawn cargo: {e}"))
         }
     })?;
+
+    // Feed scripted input from a helper thread so a large payload can never deadlock the poll loop
+    // (the child might not read stdin until after `cargo` finishes compiling).
+    if let Some(input) = stdin
+        && let Some(mut pipe) = child.stdin.take()
+    {
+        let input = input.to_string();
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(input.as_bytes());
+        });
+    }
 
     let mut stdout_pipe = child.stdout.take();
     let mut stderr_pipe = child.stderr.take();
@@ -439,7 +456,7 @@ pub fn run_course_check_files(
         cmd.arg(target_flag);
     }
 
-    match run_command_with_timeout(cmd, timeout, &cancel) {
+    match run_command_with_timeout(cmd, timeout, &cancel, runner_config.stdin.as_deref()) {
         Ok((termination, stdout, stderr)) => {
             let mut log = format!("$ {cmd_label}\n{stdout}{stderr}");
             match termination {
@@ -686,15 +703,31 @@ error[E0425]: cannot find value `x` in this scope
             c
         };
         let (term, _stdout, _stderr) =
-            run_command_with_timeout(cmd, Duration::from_secs(5), &cancel).unwrap();
+            run_command_with_timeout(cmd, Duration::from_secs(5), &cancel, None).unwrap();
         assert_eq!(term, RunTermination::Cancelled);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn run_command_receives_scripted_stdin() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "read line; echo \"got:$line\""]);
+        let (term, stdout, stderr) =
+            run_command_with_timeout(cmd, Duration::from_secs(5), &cancel, Some("hello\n"))
+                .unwrap();
+        assert!(matches!(term, RunTermination::Exited { ok: true, .. }));
+        assert!(
+            stdout.contains("got:hello"),
+            "stdout: {stdout}\nstderr: {stderr}"
+        );
     }
 
     #[test]
     fn missing_binary_maps_to_cargo_not_found() {
         let cancel = Arc::new(AtomicBool::new(false));
         let cmd = Command::new("definitely-nonexistent-cargo-binary-xyz");
-        let err = run_command_with_timeout(cmd, Duration::from_secs(1), &cancel).unwrap_err();
+        let err = run_command_with_timeout(cmd, Duration::from_secs(1), &cancel, None).unwrap_err();
         assert_eq!(err, SandboxError::CargoNotFound);
         assert!(err.to_string().contains("https://rustup.rs"));
     }

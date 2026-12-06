@@ -4,6 +4,7 @@ mod file_tree;
 mod local_store;
 mod pr_helper;
 mod preview_pane;
+mod publish_cli;
 mod supabase_admin;
 mod tree;
 
@@ -5696,6 +5697,14 @@ fn resolve_clean_note_target(
 }
 
 fn main() {
+    if let Some(result) = publish_cli::handle_args() {
+        if let Err(err) = result {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     application()
         .with_assets(gpui_kit_assets::Assets)
         .run(|cx: &mut App| {

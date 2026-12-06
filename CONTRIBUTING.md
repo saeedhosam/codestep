@@ -54,4 +54,18 @@ Validate any course edits from the CLI (zero GPUI dependencies required):
 cargo run -p course-validate -- --check-cli courses/*.json
 ```
 
+### Publishing & Syncing (CLI)
+
+With `CODESTEP_SUPABASE_URL` and `CODESTEP_SUPABASE_SERVICE_KEY` in the environment or a root `.env.local` (`chmod 600`):
+
+```bash
+cargo run -p codestep-studio -- --publish --dry-run courses/my-course.json  # preview delta
+cargo run -p codestep-studio -- --publish courses/my-course.json            # push (local wins)
+cargo run -p codestep-studio -- --pull                                      # pull (remote wins)
+```
+
+- `--publish` refuses to delete lessons that exist only on the remote; add `--force` when the removal is intentional. It snapshots both the local file and the remote course under `<data-dir>/backups/` first.
+- `--pull` is the sync model for this repo: Supabase is authoritative, so `courses/*.json` is overwritten by slug. Every overwritten file is backed up and nothing is deleted.
+- `--pull` resolves the repo root from the git toplevel; pass `--workspace <dir>` to override. `--all` no longer exists by design — always name the exact file you intend to publish.
+
 Open a **Course Request** issue if you'd like to propose a new hands-on course!

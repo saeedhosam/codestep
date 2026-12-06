@@ -11,7 +11,6 @@ use std::time::Duration;
 pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co";
 pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnPDw_109Hk1iJ";
 
-const BUNDLED_GPUI_JSON: &str = include_str!("../../courses/gpui-helio-os.json");
 const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.json");
 
 #[derive(Deserialize)]
@@ -23,12 +22,10 @@ struct BundledCourseFile {
 /// can start immediately on first launch with zero network access.
 pub fn bundled_courses() -> Vec<CourseBundle> {
     let mut out = Vec::new();
-    for raw in [BUNDLED_GPUI_JSON, BUNDLED_RUST_BOOK_JSON] {
-        if let Ok(file) = serde_json::from_str::<BundledCourseFile>(raw)
-            && !file.bundle.chapters.is_empty()
-        {
-            out.push(file.bundle);
-        }
+    if let Ok(file) = serde_json::from_str::<BundledCourseFile>(BUNDLED_RUST_BOOK_JSON)
+        && !file.bundle.chapters.is_empty()
+    {
+        out.push(file.bundle);
     }
     out.sort_by(|a, b| a.title.cmp(&b.title));
     out
@@ -458,13 +455,8 @@ mod tests {
     #[test]
     fn bundled_courses_load_offline_with_lessons() {
         let courses = bundled_courses();
-        assert!(
-            courses.len() >= 2,
-            "expected at least 2 bundled courses, got {}",
-            courses.len()
-        );
+        assert!(!courses.is_empty(), "expected at least 1 bundled course");
         let slugs: Vec<&str> = courses.iter().map(|c| c.slug.as_str()).collect();
-        assert!(slugs.contains(&"gpui-helio-os"));
         assert!(slugs.contains(&"rust-the-book"));
         for c in &courses {
             assert!(!c.chapters.is_empty());
