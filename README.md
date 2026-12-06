@@ -31,7 +31,7 @@
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 5 chapters · 18 lessons (Ch. 1–5: getting started · guessing game · common concepts · ownership · structs) | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 87 lessons (the complete book, from Hello, World! to the multithreaded web server) | `cargo run` |
 
 ## Prerequisites
 
