@@ -31,7 +31,8 @@ use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel,
 use gpui_platform::application;
 use layout::{
     EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
-    PROJECT_AUTOCOLLAPSE_WIDTH, SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
+    PROJECT_AUTOCOLLAPSE_WIDTH, SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics,
+    initial_window_bounds,
 };
 use preview::PreviewView;
 use std::collections::{BTreeMap, HashMap, HashSet};
