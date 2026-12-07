@@ -108,6 +108,7 @@ pub(crate) struct CodeStepApp {
     lesson_matched_cache: HashMap<String, usize>,
     pub(crate) terminal_status: SharedString,
     pub(crate) terminal_output: SharedString,
+    pub(crate) terminal_cursor: Option<sandbox::terminal::TerminalCursor>,
     pub(crate) terminal_scroll: ScrollHandle,
     pub(crate) terminal_focus: FocusHandle,
     pub(crate) live_terminal: Option<sandbox::terminal::LessonTerminal>,
@@ -291,6 +292,7 @@ impl CodeStepApp {
             lesson_matched_cache: HashMap::new(),
             terminal_status: "IDLE".into(),
             terminal_output: "Run the lesson to see its output.".into(),
+            terminal_cursor: None,
             terminal_scroll: ScrollHandle::new(),
             terminal_focus: cx.focus_handle(),
             live_terminal: None,
@@ -326,6 +328,7 @@ impl CodeStepApp {
         }
         self.run_task = None;
         self.live_terminal = None;
+        self.terminal_cursor = None;
         self.run_generation = self.run_generation.wrapping_add(1);
         self.terminal_running = false;
     }
@@ -1064,6 +1067,7 @@ impl CodeStepApp {
         if let Some(terminal) = live_terminal.clone() {
             window.focus(&self.terminal_focus, cx);
             let prefix = format!("$ {cmd_label}\n{preview_note}");
+            let prefix_rows = prefix.lines().count();
             cx.spawn(async move |this, cx| {
                 let mut revision = 0;
                 loop {
@@ -1075,10 +1079,14 @@ impl CodeStepApp {
                         if view.run_generation != my_gen || !view.terminal_running {
                             return false;
                         }
-                        if let Some((new_revision, ref text)) = snapshot {
-                            revision = new_revision;
+                        if let Some(snapshot) = snapshot {
+                            revision = snapshot.revision;
                             view.pending_terminal_scroll |= view.terminal_at_bottom();
-                            view.terminal_output = format!("{prefix}{text}").into();
+                            view.terminal_cursor = snapshot.cursor.map(|mut cursor| {
+                                cursor.row += prefix_rows;
+                                cursor
+                            });
+                            view.terminal_output = format!("{prefix}{}", snapshot.output).into();
                             cx.notify();
                         }
                         true
@@ -1120,6 +1128,7 @@ impl CodeStepApp {
                 view.run_task = None;
                 view.run_cancel = None;
                 view.live_terminal = None;
+                view.terminal_cursor = None;
                 view.pending_terminal_scroll |= view.terminal_at_bottom();
                 view.terminal_running = false;
                 let still_same_lesson = view.screen == AppScreen::Workspace
@@ -2602,7 +2611,8 @@ impl Render for CodeStepApp {
                     .size(px(metrics.terminal_h.min(terminal_max_h)))
                     .size_range(px(120.0)..px(terminal_max_h))
                     .when(self.terminal_open, |p| {
-                        p.pt(half_gutter).child(self.render_terminal_drawer(cx))
+                        p.pt(half_gutter)
+                            .child(self.render_terminal_drawer(window, cx))
                     }),
             );
 
