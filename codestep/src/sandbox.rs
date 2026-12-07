@@ -367,7 +367,7 @@ pub fn run_course_interactive(
     cancel: Arc<AtomicBool>,
     terminal: &terminal::LessonTerminal,
 ) -> SandboxCheckResult {
-    run_course_inner(
+    let result = run_course_inner(
         course_slug,
         RunnerKind::RustCli,
         runner_config,
@@ -375,7 +375,9 @@ pub fn run_course_interactive(
         true,
         lesson_title,
         (cancel, Some(terminal)),
-    )
+    );
+    terminal.finish_view();
+    result
 }
 
 fn run_course_inner(

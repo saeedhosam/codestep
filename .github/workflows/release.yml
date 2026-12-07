@@ -98,6 +98,7 @@ jobs:
           mkdir -p "$STAGE"
           cp target/release/codestep "$STAGE/codestep"
           cp packaging/linux/codestep.desktop "$STAGE/codestep.desktop"
+          cp vendor/gpui-terminal/LICENSE-MIT "$STAGE/LICENSE-gpui-terminal.txt"
           cp README.md "$STAGE/README.md"
           tar -czf "${STAGE}.tar.gz" "$STAGE"
           sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
@@ -108,6 +109,7 @@ jobs:
           cp target/release/codestep "${DEB_DIR}/usr/bin/codestep"
           chmod 755 "${DEB_DIR}/usr/bin/codestep"
           cp packaging/linux/codestep.desktop "${DEB_DIR}/usr/share/applications/codestep.desktop"
+          install -D -m 644 vendor/gpui-terminal/LICENSE-MIT "${DEB_DIR}/usr/share/doc/codestep/LICENSE-gpui-terminal.txt"
           cat > "${DEB_DIR}/DEBIAN/control" <<EOF
           Package: codestep
           Version: ${VERSION}
@@ -128,6 +130,7 @@ jobs:
           cp target/release/codestep "${PKG_DIR}/usr/bin/codestep"
           chmod 755 "${PKG_DIR}/usr/bin/codestep"
           cp packaging/linux/codestep.desktop "${PKG_DIR}/usr/share/applications/codestep.desktop"
+          install -D -m 644 vendor/gpui-terminal/LICENSE-MIT "${PKG_DIR}/usr/share/licenses/codestep/LICENSE-gpui-terminal.txt"
           INSTALLED_SIZE="$(du -sb "${PKG_DIR}" | awk '{print $1}')"
           cat > "${PKG_DIR}/.PKGINFO" <<EOF
           pkgname = codestep
@@ -224,6 +227,8 @@ jobs:
           # --- codestep ---
           STAGE="codestep-${TAG}-aarch64-macos"
           mkdir -p "$STAGE/CodeStep.app/Contents/MacOS"
+          mkdir -p "$STAGE/CodeStep.app/Contents/Resources"
+          cp vendor/gpui-terminal/LICENSE-MIT "$STAGE/CodeStep.app/Contents/Resources/LICENSE-gpui-terminal.txt"
           cp target/release/codestep "$STAGE/codestep"
           cp target/release/codestep "$STAGE/CodeStep.app/Contents/MacOS/codestep"
           chmod 755 "$STAGE/codestep" "$STAGE/CodeStep.app/Contents/MacOS/codestep"
@@ -299,6 +304,7 @@ jobs:
           $stage = "codestep-$tag-x86_64-windows"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target/release/codestep.exe" "$stage/codestep.exe"
+          Copy-Item "vendor/gpui-terminal/LICENSE-MIT" "$stage/LICENSE-gpui-terminal.txt"
           Copy-Item "README.md" "$stage/README.md"
           Compress-Archive -Path "$stage/*" -DestinationPath "$stage.zip" -Force
           $hash = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()

@@ -17,6 +17,7 @@ hot-reload = ["gpui/hot-reload"]
 [dependencies]
 course-validate = { path = "../course-validate" }
 gpui.workspace = true
+gpui-terminal = { path = "../vendor/gpui-terminal" }
 gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
