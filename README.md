@@ -33,6 +33,8 @@
 | :--- | :--- | :--- |
 | **The Rust Book — Hands-On** | 21 chapters · 87 lessons (the complete book, from Hello, World! to the multithreaded web server) | `cargo run` |
 
+**Try it without the ghost text:** In the last lesson of Programming a Guessing Game, choose **Try the guessing-game challenge**. Start with a blank Rust editor and check your program against three inputs. The checker looks at your program’s output, not the way you write it.
+
 > **Book text attribution:** The lesson prose is reproduced from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
 ## Prerequisites

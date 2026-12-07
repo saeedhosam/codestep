@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+pub mod guessing_game;
+
 const CARGO_COLD_BUILD_TIMEOUT: Duration = Duration::from_secs(180);
 const CARGO_RUN_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -219,6 +221,22 @@ fn kill_child_process_tree(child: &mut std::process::Child) {
     let _ = child.kill();
 }
 
+// Drain the child pipes even after the display limit, so a runaway print loop
+// can't exhaust memory or deadlock the process while the timeout is enforced.
+fn capture_output(mut pipe: impl Read) -> String {
+    const LIMIT: u64 = 256 * 1024;
+    let mut buf = Vec::new();
+    let _ = (&mut pipe).take(LIMIT + 1).read_to_end(&mut buf);
+    let truncated = buf.len() as u64 > LIMIT;
+    buf.truncate(LIMIT as usize);
+    let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+    let mut output = String::from_utf8_lossy(&buf).into_owned();
+    if truncated {
+        output.push_str("\n[output truncated]\n");
+    }
+    output
+}
+
 fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
@@ -242,11 +260,12 @@ fn run_command_with_timeout(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    let program = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd.spawn().map_err(|e| {
-        if e.kind() == ErrorKind::NotFound {
+        if e.kind() == ErrorKind::NotFound && program == "cargo" {
             SandboxError::CargoNotFound
         } else {
-            SandboxError::SpawnFailed(format!("failed to spawn cargo: {e}"))
+            SandboxError::SpawnFailed(format!("Could not start {program}: {e}"))
         }
     })?;
 
@@ -261,23 +280,12 @@ fn run_command_with_timeout(
         });
     }
 
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
-
-    let stdout_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut pipe) = stdout_pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    let stderr_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(ref mut pipe) = stderr_pipe {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_thread =
+        std::thread::spawn(move || stdout_pipe.map(capture_output).unwrap_or_default());
+    let stderr_thread =
+        std::thread::spawn(move || stderr_pipe.map(capture_output).unwrap_or_default());
 
     let start = Instant::now();
     let termination = loop {
@@ -307,7 +315,7 @@ fn run_command_with_timeout(
                 let _ = stdout_thread.join();
                 let _ = stderr_thread.join();
                 return Err(SandboxError::PollFailed(format!(
-                    "failed polling cargo process: {e}"
+                    "failed polling {program}: {e}"
                 )));
             }
         }
@@ -762,6 +770,15 @@ error[E0425]: cannot find value `x` in this scope
     }
 
     #[test]
+    fn command_output_is_bounded_and_drained() {
+        let mut input = std::io::Cursor::new(vec![b'x'; 300 * 1024]);
+        let output = capture_output(&mut input);
+        assert!(output.ends_with("[output truncated]\n"));
+        assert!(output.len() < 270 * 1024);
+        assert_eq!(input.position(), 300 * 1024);
+    }
+
+    #[test]
     #[cfg(unix)]
     fn run_command_receives_scripted_stdin() {
         let cancel = Arc::new(AtomicBool::new(false));
@@ -778,11 +795,14 @@ error[E0425]: cannot find value `x` in this scope
     }
 
     #[test]
-    fn missing_binary_maps_to_cargo_not_found() {
+    fn missing_binary_identifies_the_command() {
         let cancel = Arc::new(AtomicBool::new(false));
         let cmd = Command::new("definitely-nonexistent-cargo-binary-xyz");
         let err = run_command_with_timeout(cmd, Duration::from_secs(1), &cancel, None).unwrap_err();
-        assert_eq!(err, SandboxError::CargoNotFound);
-        assert!(err.to_string().contains("https://rustup.rs"));
+        assert!(matches!(err, SandboxError::SpawnFailed(_)));
+        assert!(
+            err.to_string()
+                .contains("definitely-nonexistent-cargo-binary-xyz")
+        );
     }
 }

@@ -3,6 +3,7 @@
 pub(crate) use codestep::{
     courses, curriculum, diff, layout, lore, sandbox, storage, syntax, typing,
 };
+mod challenge;
 mod home;
 mod preview;
 mod shortcuts;
@@ -89,6 +90,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
+    challenge: challenge::ChallengeView,
     code_font_px: f32,
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
@@ -265,6 +267,7 @@ impl CodeStepApp {
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
             readonly_editor: None,
+            challenge: challenge::ChallengeView::default(),
             code_font_px,
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
@@ -2057,6 +2060,9 @@ impl Render for CodeStepApp {
         if self.screen == AppScreen::Home || self.active_course.is_none() {
             return self.render_home(&metrics, cx).into_any_element();
         }
+        if self.challenge_is_open() {
+            return self.render_challenge(cx).into_any_element();
+        }
 
         // Smart auto-collapse when opening or resizing across narrow breakpoints,
         // without overriding manual user toggles within the same width band.
@@ -2216,6 +2222,18 @@ impl Render for CodeStepApp {
                             }),
                     ),
             )
+            .when(self.can_open_challenge(), |card| {
+                card.child(
+                    div().pb_2().child(
+                        Button::new("try-guessing-game-challenge")
+                            .small()
+                            .label("Try the guessing-game challenge")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_challenge(window, cx);
+                            })),
+                    ),
+                )
+            })
             .child(if is_readonly && let Some(ed) = &self.readonly_editor {
                 div()
                     .flex_1()
