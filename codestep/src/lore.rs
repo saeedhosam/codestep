@@ -117,12 +117,47 @@ pub fn render_lore_markdown(
     lore: &str,
     compact: bool,
 ) -> impl IntoElement {
+    render_lore_with_style(
+        id_prefix,
+        lore,
+        compact,
+        LoreStyle {
+            text: palette::TEXT_TYPED,
+            muted: palette::TEXT_MUTED,
+            dim: palette::TEXT_DIM,
+            code: palette::ACCENT_CYAN,
+            quote: palette::ACCENT_PURPLE,
+            warm: palette::ACCENT_AMBER,
+            mono: "JetBrainsMono Nerd Font",
+            radius: 4.0,
+        },
+    )
+}
+
+/// Appearance overrides for a reader without changing the authored Markdown.
+pub struct LoreStyle {
+    pub text: u32,
+    pub muted: u32,
+    pub dim: u32,
+    pub code: u32,
+    pub quote: u32,
+    pub warm: u32,
+    pub mono: &'static str,
+    pub radius: f32,
+}
+
+pub fn render_lore_with_style(
+    id_prefix: &'static str,
+    lore: &str,
+    compact: bool,
+    theme: LoreStyle,
+) -> impl IntoElement {
     let segments = split_lore_segments(lore);
     if segments.is_empty() {
         return div()
             .when(compact, |d| d.text_xs())
             .when(!compact, |d| d.text_sm())
-            .text_color(rgb(palette::TEXT_DIM))
+            .text_color(rgb(theme.dim))
             .child("No lore or context written yet.")
             .into_any_element();
     }
@@ -135,29 +170,29 @@ pub fn render_lore_markdown(
         .when(!compact, |d| d.gap_2p5())
         .children(segments.into_iter().enumerate().map(|(idx, seg)| {
             let color = match seg.tone {
-                LoreTone::StageBeat => palette::TEXT_DIM,
-                LoreTone::Vex => palette::ACCENT_CYAN,
-                LoreTone::Sera => palette::ACCENT_AMBER,
-                LoreTone::Default => palette::TEXT_TYPED,
+                LoreTone::StageBeat => theme.dim,
+                LoreTone::Vex => theme.code,
+                LoreTone::Sera => theme.warm,
+                LoreTone::Default => theme.text,
             };
             let inline_code_fg = if seg.tone == LoreTone::Vex {
-                palette::TEXT_TYPED
+                theme.text
             } else {
-                palette::ACCENT_CYAN
+                theme.code
             };
 
             let inline_code = StyleRefinement::default()
-                .font_family("JetBrainsMono Nerd Font")
-                .bg(rgba(0x22d3ee1c))
+                .font_family(theme.mono)
+                .bg(rgba((theme.code << 8) | 0x1c))
                 .border_1()
-                .border_color(rgba(0x22d3ee30))
+                .border_color(rgba((theme.code << 8) | 0x30))
                 .text_color(rgb(inline_code_fg))
-                .rounded(px(4.0))
+                .rounded(px(theme.radius))
                 .px(px(4.0));
 
             let blockquote = StyleRefinement::default()
-                .border_color(rgb(palette::ACCENT_PURPLE))
-                .text_color(rgb(palette::TEXT_MUTED));
+                .border_color(rgb(theme.quote))
+                .text_color(rgb(theme.muted));
 
             TextView::markdown((id_prefix, idx), seg.markdown)
                 .w_full()

@@ -2750,6 +2750,7 @@ fn main() {
         .with_assets(gpui_kit_assets::Assets)
         .run(|cx: &mut App| {
             codestep::editor_kit::init_editor_kit(cx);
+            chrome::apply_learner_theme(cx);
             shortcuts::register(cx);
             let bounds = initial_window_bounds(cx);
             cx.open_window(

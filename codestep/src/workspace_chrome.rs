@@ -1,12 +1,13 @@
-//! Evondev Dracula High Contrast adapted to the guided lesson workspace.
+//! Evondev Dracula High Contrast adapted to the CodeStep learner app.
 //! Palette reference (UI colors and TextMate scopes):
 //! https://github.com/evondev/evondev-dracula/blob/388ada2140ec3ea78995308f0d1f4c3ea504ff67/themes/Dracula-high-contrast.json
 
 use crate::syntax::{TokenSpan, palette};
 
 use gpui::{App, Axis, div, prelude::*, px, rgb, rgba};
-use gpui_component::resizable::ResizablePanelGroup;
-use std::rc::Rc;
+use gpui_component::{Theme, resizable::ResizablePanelGroup};
+use std::{rc::Rc, sync::Arc};
+pub const PROMPT_TITLE: &str = "> codestep";
 pub const CANVAS: u32 = 0x191a21;
 pub const EDITOR: u32 = 0x191a2e;
 pub const PANEL: u32 = EDITOR;
@@ -79,6 +80,152 @@ pub fn workspace_font(cx: &App) -> &'static str {
     }
 }
 
+/// Apply the same palette to component controls across the learner app.
+pub fn apply_learner_theme(cx: &mut App) {
+    let font = workspace_font(cx);
+    Theme::update(cx, |theme| configure_learner_theme(theme, font));
+}
+
+fn configure_learner_theme(theme: &mut Theme, font: &str) {
+    let color = |value| rgb(value).into();
+    let tint = |value: u32, alpha: u32| rgba((value << 8) | alpha).into();
+    theme.font_family = font.to_owned().into();
+    theme.mono_font_family = font.to_owned().into();
+    theme.radius = px(0.0);
+    theme.radius_lg = px(0.0);
+    theme.window_radius = px(0.0);
+
+    let c = &mut theme.colors;
+    c.background = color(CANVAS);
+    c.foreground = color(TEXT);
+    c.border = color(LINE);
+    c.input = color(LINE);
+    c.ring = color(ACCENT);
+    c.caret = color(ACCENT);
+    c.link = color(INFO);
+    c.selection = tint(ACCENT, 0x38);
+
+    c.popover = color(PANEL);
+    c.popover_foreground = color(TEXT);
+    c.sidebar = color(PANEL);
+    c.sidebar_foreground = color(TEXT);
+    c.sidebar_border = color(LINE);
+    c.sidebar_accent = tint(ACCENT, 0x24);
+    c.sidebar_accent_foreground = color(ACCENT);
+    c.sidebar_primary = color(ACCENT);
+    c.sidebar_primary_foreground = color(CANVAS);
+    c.group_box = color(PANEL);
+    c.group_box_foreground = color(TEXT);
+    c.accordion = color(PANEL);
+    c.muted = color(HOVER);
+    c.muted_foreground = color(MUTED);
+    c.accent = tint(ACCENT, 0x24);
+    c.accent_foreground = color(ACCENT);
+
+    c.primary = color(ACCENT);
+    c.primary_foreground = color(CANVAS);
+    c.primary_hover = color(0xcdaaff);
+    c.primary_active = color(ACCENT);
+    c.secondary = color(HOVER);
+    c.secondary_foreground = color(TEXT);
+    c.secondary_hover = color(LINE);
+    c.secondary_active = color(LINE);
+
+    c.success = color(SUCCESS);
+    c.success_foreground = color(CANVAS);
+    c.success_hover = color(SUCCESS);
+    c.success_active = color(SUCCESS);
+    c.warning = color(WARNING);
+    c.warning_foreground = color(CANVAS);
+    c.warning_hover = color(WARNING);
+    c.warning_active = color(WARNING);
+    c.danger = color(ERROR);
+    c.danger_foreground = color(CANVAS);
+    c.danger_hover = color(ERROR);
+    c.danger_active = color(ERROR);
+    c.info = color(INFO);
+    c.info_foreground = color(CANVAS);
+    c.info_hover = color(INFO);
+    c.info_active = color(INFO);
+
+    c.button = color(HOVER);
+    c.button_foreground = color(TEXT);
+    c.button_hover = color(LINE);
+    c.button_active = color(LINE);
+    c.button_secondary = c.button;
+    c.button_secondary_foreground = c.button_foreground;
+    c.button_secondary_hover = c.button_hover;
+    c.button_secondary_active = c.button_active;
+
+    macro_rules! tinted_button {
+        ($base:ident, $fg:ident, $hover:ident, $active:ident, $tone:expr) => {
+            c.$base = tint($tone, 0x20);
+            c.$fg = color($tone);
+            c.$hover = tint($tone, 0x30);
+            c.$active = tint($tone, 0x40);
+        };
+    }
+    tinted_button!(
+        button_primary,
+        button_primary_foreground,
+        button_primary_hover,
+        button_primary_active,
+        ACCENT
+    );
+    tinted_button!(
+        button_success,
+        button_success_foreground,
+        button_success_hover,
+        button_success_active,
+        SUCCESS
+    );
+    tinted_button!(
+        button_warning,
+        button_warning_foreground,
+        button_warning_hover,
+        button_warning_active,
+        WARNING
+    );
+    tinted_button!(
+        button_info,
+        button_info_foreground,
+        button_info_hover,
+        button_info_active,
+        INFO
+    );
+    tinted_button!(
+        button_danger,
+        button_danger_foreground,
+        button_danger_hover,
+        button_danger_active,
+        ERROR
+    );
+
+    c.list = color(PANEL);
+    c.list_even = c.list;
+    c.list_head = color(HOVER);
+    c.list_hover = color(HOVER);
+    c.list_active = tint(ACCENT, 0x24);
+    c.list_active_border = color(ACCENT);
+    c.progress_bar = color(ACCENT);
+    c.switch = color(LINE);
+    c.switch_thumb = color(TEXT);
+    c.drag_border = color(ACCENT);
+    c.drop_target = tint(ACCENT, 0x28);
+    c.scrollbar = tint(CANVAS, 0);
+    c.scrollbar_thumb = tint(MUTED, 0x65);
+    c.scrollbar_thumb_hover = tint(MUTED, 0xa0);
+
+    let highlight = Arc::make_mut(&mut theme.highlight_theme);
+    highlight.name = "CodeStep · Dracula".to_owned();
+    highlight.style.editor_background = Some(color(EDITOR));
+    highlight.style.editor_foreground = Some(color(TEXT));
+    highlight.style.editor_line_number = Some(color(MUTED));
+    highlight.style.editor_active_line_number = Some(color(ACCENT));
+    highlight.style.editor_active_line = Some(rgba(ACTIVE_LINE).into());
+    highlight.style.editor_gutter_background = Some(color(EDITOR));
+}
+
 /// Leave the gutter empty at rest. Draw a small square-ended grip on hover
 /// or drag, without replacing the resizable panel's hit area or resize cursor.
 pub fn with_gutter_grip(group: ResizablePanelGroup) -> ResizablePanelGroup {
@@ -117,6 +264,22 @@ pub fn with_gutter_grip(group: ResizablePanelGroup) -> ResizablePanelGroup {
 mod tests {
     use super::*;
     use crate::syntax::tokenize_rust_line;
+
+    #[test]
+    fn learner_widgets_share_workspace_colors_and_square_corners() {
+        let mut theme = Theme::default();
+        configure_learner_theme(&mut theme, MONO);
+        assert_eq!(theme.colors.background, rgb(CANVAS).into());
+        assert_eq!(theme.colors.button_primary_foreground, rgb(ACCENT).into());
+        assert_eq!(
+            theme.highlight_theme.style.editor_background,
+            Some(rgb(EDITOR).into())
+        );
+        assert_eq!(theme.font_family.as_ref(), MONO);
+        assert_eq!(theme.mono_font_family.as_ref(), MONO);
+        assert_eq!(theme.radius, px(0.0));
+        assert_eq!(theme.radius_lg, px(0.0));
+    }
 
     #[test]
     fn maps_guided_rust_syntax_to_evondev_colors() {

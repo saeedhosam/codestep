@@ -1,4 +1,4 @@
-use crate::{CodeStepApp, sandbox::guessing_game, syntax::palette};
+use crate::{CodeStepApp, chrome, sandbox::guessing_game};
 use gpui::{
     Context, Entity, Focusable as _, FontWeight, IntoElement, Window, div, prelude::*, px, rgb,
 };
@@ -90,14 +90,18 @@ impl CodeStepApp {
             .gap_3()
             .flex()
             .flex_col()
-            .bg(rgb(palette::BG_WINDOW))
-            .text_color(rgb(palette::TEXT_TYPED))
+            .bg(rgb(chrome::CANVAS))
+            .text_color(rgb(chrome::TEXT))
+            .font_family(self.code_font_family)
             .child(
                 div()
                     .flex()
                     .justify_between()
                     .items_center()
                     .gap_2()
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(rgb(chrome::LINE))
                     .child(
                         div()
                             .text_xl()
@@ -142,7 +146,7 @@ impl CodeStepApp {
             })
             .when_some(self.challenge.editor.as_ref(), |el, editor| {
                 el.child(
-                    div().flex_1().min_h_0().w_full().child(
+                    div().flex_1().min_h_0().w_full().border_1().border_color(rgb(chrome::LINE)).child(
                         Editor::new(editor)
                             .readonly(checking)
                             .h_full(),
@@ -168,15 +172,17 @@ impl CodeStepApp {
                         .id("challenge-results")
                         .h(px(110.0))
                         .flex_shrink_0()
-                        .bg(rgb(palette::BG_CARD))
+                        .bg(rgb(chrome::PANEL))
+                        .border_1()
+                        .border_color(rgb(chrome::LINE))
                         .p_2()
                         .overflow_y_scrollbar()
                         .text_sm()
-                        .font_family("JetBrainsMono Nerd Font")
+                        .font_family(self.code_font_family)
                         .text_color(rgb(if result.passed {
-                            palette::ACCENT_EMERALD
+                            chrome::SUCCESS
                         } else {
-                            palette::TEXT_TYPED
+                            chrome::TEXT
                         }))
                         .child(format!("Last check\n{}", result.message)),
                 )
