@@ -567,6 +567,7 @@ mod tests {
         course.bundle.chapters[0].lessons[0]
             .files
             .insert("src/main.rs".to_string(), lesson_src);
+        course.bundle.chapters[0].lessons[0].project_files = vec!["src/main.rs".to_string()];
         assert!(validate_course(&course).is_ok());
 
         // Duplicate lesson id should be caught by course-validate.

@@ -1026,6 +1026,36 @@ pub fn validate_bundle_all(bundle: &CourseBundle) -> Vec<String> {
                     bundle.slug, chapter.number, lesson.number, lesson.id
                 ));
             }
+
+            if !lesson.files.is_empty() {
+                if let Some(active_source) = lesson.files.get(&lesson.active_file)
+                    && *active_source != lesson.source
+                {
+                    errors.push(format!(
+                        "Course '{}' C{}L{} ({}): source must match files[active_file].",
+                        bundle.slug, chapter.number, lesson.number, lesson.id
+                    ));
+                }
+                let mut file_keys: Vec<&String> = lesson.files.keys().collect();
+                let mut project_keys: Vec<&String> = lesson.project_files.iter().collect();
+                file_keys.sort();
+                project_keys.sort();
+                if file_keys != project_keys {
+                    errors.push(format!(
+                        "Course '{}' C{}L{} ({}): project_files must match files keys.",
+                        bundle.slug, chapter.number, lesson.number, lesson.id
+                    ));
+                }
+            }
+
+            for artifact in ["<Listing", "<!--", "<img", "<figure", "<figcaption"] {
+                if lesson.lore.contains(artifact) {
+                    errors.push(format!(
+                        "Course '{}' C{}L{} ({}): lore contains reserved HTML artifact '{}'.",
+                        bundle.slug, chapter.number, lesson.number, lesson.id, artifact
+                    ));
+                }
+            }
         }
     }
 
@@ -1247,6 +1277,36 @@ mod tests {
         b.chapters[1].lessons[0].blank_slate = true;
         b.chapters[1].lessons[0].source = source;
         assert!(validate_bundle_all(&b).is_empty());
+    }
+
+    #[test]
+    fn rejects_mdbook_artifacts_in_lore() {
+        let mut b = sample_bundle();
+        b.chapters[0].lessons[0].lore =
+            "<Listing number=\"1-1\" caption=\"Example\"></Listing>".to_string();
+        let errors = validate_bundle_all(&b);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("reserved HTML artifact '<Listing'")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_source_files_mismatch() {
+        let mut b = sample_bundle();
+        let lesson = &mut b.chapters[0].lessons[0];
+        lesson.files = BTreeMap::from([("src/main.rs".to_string(), "fn main() {}".to_string())]);
+        lesson.project_files = vec!["src/main.rs".to_string()];
+        lesson.source = "fn main() { }".to_string();
+        let errors = validate_bundle_all(&b);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("source must match files[active_file]")),
+            "{errors:?}"
+        );
     }
 
     #[test]
@@ -1578,7 +1638,6 @@ fn main() {
     fn validates_multi_file_lesson_bundle() {
         let mut b = sample_bundle();
         let lesson = &mut b.chapters[0].lessons[0];
-        lesson.source.clear();
         lesson.active_file = "src/main.rs".to_string();
         lesson.files.insert(
             "src/main.rs".to_string(),
@@ -1587,6 +1646,8 @@ fn main() {
         lesson
             .files
             .insert("src/util.rs".to_string(), "pub fn hi() {}".to_string());
+        lesson.source = lesson.files["src/main.rs"].clone();
+        lesson.project_files = vec!["src/main.rs".to_string(), "src/util.rs".to_string()];
         assert!(validate_bundle(&b).is_ok());
 
         // Missing active_file in files

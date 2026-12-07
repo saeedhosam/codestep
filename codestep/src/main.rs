@@ -901,6 +901,14 @@ impl CodeStepApp {
         cx.notify();
     }
 
+    fn files_contain_main(files: &BTreeMap<String, String>) -> bool {
+        files.values().any(|source| source.contains("fn main()"))
+    }
+
+    fn preview_empty_lesson(typed_chars: usize) -> bool {
+        typed_chars == 0
+    }
+
     fn assemble_lesson_files(&self) -> BTreeMap<String, String> {
         let mut files = BTreeMap::new();
         for (path, raw_src) in self.current_lesson().resolved_files() {
@@ -935,8 +943,32 @@ impl CodeStepApp {
         let lesson_id = lesson.id.clone();
         let lesson_title = lesson.title.clone();
         let lesson_subtitle = lesson.subtitle.clone();
-        let files_to_compile = self.assemble_lesson_files();
-        let is_bin = files_to_compile.values().any(|s| s.contains("fn main()"));
+
+        // Run the authored program when the learner has not typed anything yet. Running the
+        // empty typing buffers would compile an empty crate (`cargo check --lib`) and greet a
+        // first-time learner with "no library targets found".
+        let authored_files: BTreeMap<String, String> = lesson
+            .resolved_files()
+            .into_iter()
+            .map(|(path, source)| (path, strip_source_annotations(&source)))
+            .collect();
+        let typed_chars = self
+            .file_sessions
+            .get(&lesson.active_file)
+            .map(|session| session.stats().typed_chars)
+            .unwrap_or(0);
+        let previewing = Self::preview_empty_lesson(typed_chars);
+        let is_bin = Self::files_contain_main(&authored_files);
+        let files_to_compile = if previewing {
+            authored_files
+        } else {
+            self.assemble_lesson_files()
+        };
+        let preview_note = if previewing {
+            "note: lesson preview — running the authored program until you type a line.\n"
+        } else {
+            ""
+        };
 
         self.cancel_active_run();
         self.terminal_open = true;
@@ -1017,9 +1049,14 @@ impl CodeStepApp {
                 view.sync_active_compiler_errors();
 
                 let (_, _, errors, _, done) = view.stats();
-                if result.ok && done && errors == 0 {
+                let output = if preview_note.is_empty() {
+                    result.output
+                } else {
+                    format!("{preview_note}{}", result.output)
+                };
+                if result.ok && done && errors == 0 && !previewing {
                     view.terminal_status = "EXIT 0".into();
-                    view.terminal_output = result.output.into();
+                    view.terminal_output = output.into();
                     if runner_kind == RunnerKind::RustGpui
                         && course_slug_check == DEFAULT_GPUI_COURSE_SLUG
                     {
@@ -1036,15 +1073,18 @@ impl CodeStepApp {
                         view.preview_open = true;
                     }
                 } else if result.ok {
-                    view.terminal_status = "EXIT 0".into();
+                    view.terminal_status = if previewing {
+                        "PREVIEW OK".into()
+                    } else {
+                        "EXIT 0".into()
+                    };
                     view.terminal_output = format!(
-                        "{}note: check passed — finish the remaining lesson lines to complete this lesson.\n",
-                        result.output
+                        "{output}note: check passed — finish the remaining lesson lines to complete this lesson.\n"
                     )
                     .into();
                 } else {
                     view.terminal_status = "FAILED".into();
-                    view.terminal_output = result.output.into();
+                    view.terminal_output = output.into();
                 }
                 view.pending_terminal_scroll = true;
                 cx.notify();
@@ -2545,4 +2585,28 @@ fn main() {
             .unwrap();
             cx.activate(true);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CodeStepApp;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn detects_binary_targets_across_multi_file_lessons() {
+        let binary = BTreeMap::from([
+            ("src/main.rs".to_string(), "fn main() {}".to_string()),
+            ("src/lib.rs".to_string(), "pub fn hi() {}".to_string()),
+        ]);
+        assert!(CodeStepApp::files_contain_main(&binary));
+
+        let library = BTreeMap::from([("src/lib.rs".to_string(), "pub fn hi() {}".to_string())]);
+        assert!(!CodeStepApp::files_contain_main(&library));
+    }
+
+    #[test]
+    fn previews_only_when_nothing_is_typed() {
+        assert!(CodeStepApp::preview_empty_lesson(0));
+        assert!(!CodeStepApp::preview_empty_lesson(1));
+    }
 }

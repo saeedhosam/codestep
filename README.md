@@ -21,7 +21,7 @@
 
 - **Hands-on, not passive reading:** Type real, idiomatic code with curated inline token comments—spotted by a glowing dot indicator and opened on hover or click-to-pin.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
-- **Offline-first out of the box:** Core courses are bundled directly inside the `codestep` binary so you can start Lesson 1 offline in seconds, with optional remote catalog updates.
+- **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
 
 | Course Catalog & Progress | Ghost-Type Editor & Terminal |
 | :---: | :---: |
@@ -32,6 +32,8 @@
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
 | **The Rust Book — Hands-On** | 21 chapters · 87 lessons (the complete book, from Hello, World! to the multithreaded web server) | `cargo run` |
+
+> **Book text attribution:** The lesson prose is reproduced from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
 ## Prerequisites
 

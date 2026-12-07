@@ -439,10 +439,21 @@ impl CodeStepApp {
                     )
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::ACCENT_PURPLE))
-                            .child("BRIDGE COMMS"),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(palette::ACCENT_PURPLE))
+                                    .child("BOOK NOTES"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .child("Source: The Rust Book"),
+                            ),
                     ),
             )
             .child(crate::lore::render_lore_markdown(

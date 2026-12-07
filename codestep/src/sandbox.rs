@@ -321,6 +321,13 @@ fn run_command_with_timeout(
 
 /// Runs the course's configured compiler/runner on a multi-file lesson workspace in an isolated
 /// user-data sandbox directory, pruning all stale non-reserved files/directories before compiling.
+fn is_offline_dependency_error(stderr: &str) -> bool {
+    stderr.contains("--offline")
+        || stderr.contains("no matching package named")
+        || stderr.contains("failed to download")
+        || stderr.contains("attempting to make an HTTP request")
+}
+
 pub fn run_course_check_files(
     course_slug: &str,
     runner_kind: RunnerKind,
@@ -441,22 +448,56 @@ pub fn run_course_check_files(
         CARGO_COLD_BUILD_TIMEOUT
     };
 
-    let mut cmd = Command::new("cargo");
-    cmd.arg(subcmd)
-        .arg("--manifest-path")
-        .arg(&manifest)
-        .arg("--target-dir")
-        .arg(&target_dir);
+    let build_cmd = |offline: bool| {
+        let mut cmd = Command::new("cargo");
+        cmd.arg(subcmd)
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .arg("--target-dir")
+            .arg(&target_dir);
+        if offline {
+            cmd.arg("--offline");
+        }
+        if is_bin {
+            cmd.arg(target_flag).arg(bin_name);
+        } else {
+            cmd.arg(target_flag);
+        }
+        cmd
+    };
+
+    // A restored Cargo.lock does not prove the registry cache is warm. If the offline attempt
+    // fails because a dependency is missing (or times out while building it), retry once with
+    // network access and the cold-build timeout instead of stranding the learner.
+    let mut used_offline = has_lock;
+    let mut run_timeout = timeout;
+    let mut result = run_command_with_timeout(
+        build_cmd(used_offline),
+        run_timeout,
+        &cancel,
+        runner_config.stdin.as_deref(),
+    );
     if has_lock {
-        cmd.arg("--offline");
-    }
-    if is_bin {
-        cmd.arg(target_flag).arg(bin_name);
-    } else {
-        cmd.arg(target_flag);
+        let retry = match &result {
+            Ok((RunTermination::TimedOut, _, _)) => true,
+            Ok((RunTermination::Exited { ok: false, .. }, _, stderr)) => {
+                is_offline_dependency_error(stderr)
+            }
+            _ => false,
+        };
+        if retry {
+            used_offline = false;
+            run_timeout = CARGO_COLD_BUILD_TIMEOUT;
+            result = run_command_with_timeout(
+                build_cmd(false),
+                run_timeout,
+                &cancel,
+                runner_config.stdin.as_deref(),
+            );
+        }
     }
 
-    match run_command_with_timeout(cmd, timeout, &cancel, runner_config.stdin.as_deref()) {
+    match result {
         Ok((termination, stdout, stderr)) => {
             let mut log = format!("$ {cmd_label}\n{stdout}{stderr}");
             match termination {
@@ -468,14 +509,14 @@ pub fn run_course_check_files(
                     error_map: BTreeMap::new(),
                 },
                 RunTermination::TimedOut => {
-                    let hint = if has_lock {
+                    let hint = if used_offline {
                         "possible infinite loop or slow build"
                     } else {
-                        "first-time dependency download/build exceeded timeout; check your internet connection and re-run"
+                        "dependency download/build exceeded timeout; check your internet connection and re-run"
                     };
                     log.push_str(&format!(
                         "error: command timed out after {}s ({hint})\n",
-                        timeout.as_secs()
+                        run_timeout.as_secs()
                     ));
                     SandboxCheckResult {
                         ok: false,
@@ -556,6 +597,19 @@ pub fn run_course_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_offline_dependency_failures() {
+        assert!(is_offline_dependency_error(
+            "error: no matching package named `futures` found"
+        ));
+        assert!(is_offline_dependency_error(
+            "attempting to make an HTTP request, but --offline was specified"
+        ));
+        assert!(!is_offline_dependency_error(
+            "error[E0308]: mismatched types"
+        ));
+    }
 
     #[test]
     fn parse_rustc_error_lines_filters_target_and_deduplicates() {
