@@ -2,19 +2,64 @@ use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
 use crate::workspace_chrome as chrome;
 use gpui::{
-    Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
+    Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, Window, div,
+    prelude::*, px, rgb,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
-use gpui_component::{Icon, IconName, Sizable as _};
+use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 
 impl CodeStepApp {
-    pub(crate) fn scroll_terminal_to_bottom(&self) {
-        let max_y = f32::from(self.terminal_scroll.max_offset().y);
-        if max_y > 0.0 {
-            self.terminal_scroll.set_offset(point(px(0.0), px(-max_y)));
+    pub(crate) fn terminal_at_bottom(&self) -> bool {
+        self.terminal_scroll.max_offset().y + self.terminal_scroll.offset().y <= px(8.0)
+    }
+
+    pub(crate) fn sync_pty_size(&mut self) {
+        let Some(terminal) = self.live_terminal.as_ref() else {
+            return;
+        };
+        let bounds = self.terminal_scroll.bounds();
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if width < 100.0 || height < 45.0 {
+            return;
+        }
+        let size = (
+            ((height - 24.0) / 17.0).clamp(3.0, 100.0) as u16,
+            ((width - 32.0) / 8.0).clamp(20.0, 240.0) as u16,
+        );
+        if size != self.terminal_size {
+            self.terminal_size = size;
+            terminal.resize(size.0, size.1);
+        }
+    }
+
+    fn handle_terminal_key(
+        &mut self,
+        event: &KeyDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(terminal) = self.live_terminal.as_ref() else {
+            return;
+        };
+        let key = &event.keystroke;
+        let mods = &key.modifiers;
+        let bytes = if (mods.control || mods.platform) && !mods.alt && key.key.as_str() == "v" {
+            cx.read_from_clipboard()
+                .and_then(|clip| clip.text())
+                .map(|text| text.replace("\r\n", "\r").replace('\n', "\r").into_bytes())
+        } else {
+            terminal_key_bytes(key)
+        };
+        if let Some(mut bytes) = bytes {
+            bytes.truncate(4096);
+            self.pending_terminal_scroll = true;
+            terminal.write(bytes);
+            cx.stop_propagation();
+            cx.notify();
         }
     }
 
@@ -124,7 +169,15 @@ impl CodeStepApp {
                                     .text_color(rgb(chrome::MUTED))
                                     .child("terminal"),
                             )
-                            .child(status_tag),
+                            .child(status_tag)
+                            .when(self.live_terminal.is_some(), |row| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(chrome::MUTED))
+                                        .child("Type input here"),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -170,12 +223,45 @@ impl CodeStepApp {
                                         .tooltip("Copy terminal output"),
                                 )
                             })
+                            .when(self.terminal_running, |row| {
+                                row.child(
+                                    Button::new("terminal-stop")
+                                        .rounded(px(0.0))
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Stop")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.cancel_active_run();
+                                            this.terminal_status = "CANCELLED".into();
+                                            this.terminal_output =
+                                                format!("{}\nRun stopped.\n", this.terminal_output)
+                                                    .into();
+                                            this.pending_terminal_scroll = true;
+                                            window.focus(&this.focus_handle, cx);
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .child(
+                                Button::new("terminal-bottom")
+                                    .rounded(px(0.0))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::ArrowDown)
+                                    .accessibility_label("Scroll to live output")
+                                    .tooltip("Scroll to bottom")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.pending_terminal_scroll = true;
+                                        cx.notify();
+                                    })),
+                            )
                             .child(
                                 Button::new("term-clear-btn")
                                     .rounded(px(0.0))
                                     .ghost()
                                     .xsmall()
                                     .label("Clear")
+                                    .disabled(self.terminal_running)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_output = "".into();
                                         this.terminal_status = "IDLE".into();
@@ -211,6 +297,16 @@ impl CodeStepApp {
                     .child(
                         div()
                             .id("terminal-scroll")
+                            .track_focus(&self.terminal_focus)
+                            .on_key_down(cx.listener(Self::handle_terminal_key))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    if this.live_terminal.is_some() {
+                                        window.focus(&this.terminal_focus, cx);
+                                    }
+                                }),
+                            )
                             .flex_1()
                             .min_h_0()
                             .w_full()
@@ -226,4 +322,40 @@ impl CodeStepApp {
                     .vertical_scrollbar(&self.terminal_scroll),
             )
     }
+}
+
+fn terminal_key_bytes(key: &gpui::Keystroke) -> Option<Vec<u8>> {
+    let mods = &key.modifiers;
+    if mods.control && !mods.alt && !mods.platform {
+        let c = match key.key.as_str() {
+            "c" => 3,
+            "d" => 4,
+            "u" => 21,
+            "w" => 23,
+            _ => return None,
+        };
+        return Some(vec![c]);
+    }
+    if mods.control || mods.platform || mods.alt {
+        return None;
+    }
+    let seq = match key.key.as_str() {
+        "enter" => "\r",
+        "backspace" => "\x7f",
+        "tab" => "\t",
+        "escape" => "\x1b",
+        "up" => "\x1b[A",
+        "down" => "\x1b[B",
+        "right" => "\x1b[C",
+        "left" => "\x1b[D",
+        "home" => "\x1b[H",
+        "end" => "\x1b[F",
+        "delete" => "\x1b[3~",
+        "space" => " ",
+        _ => key
+            .key_char
+            .as_deref()
+            .filter(|s| s.chars().all(|c| !c.is_control()))?,
+    };
+    Some(seq.as_bytes().to_vec())
 }

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub mod guessing_game;
+pub mod terminal;
 
 const CARGO_COLD_BUILD_TIMEOUT: Duration = Duration::from_secs(180);
 const CARGO_RUN_TIMEOUT: Duration = Duration::from_secs(20);
@@ -200,10 +201,9 @@ enum RunTermination {
     Cancelled,
 }
 
-fn kill_child_process_tree(child: &mut std::process::Child) {
+fn kill_process_tree(pid: u32) {
     #[cfg(unix)]
     {
-        let pid = child.id();
         let _ = Command::new("kill")
             .args(["-9", "--", &format!("-{pid}")])
             .status();
@@ -212,12 +212,15 @@ fn kill_child_process_tree(child: &mut std::process::Child) {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let pid = child.id();
         let _ = Command::new("taskkill")
             .args(["/F", "/T", "/PID", &pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
             .status();
     }
+}
+
+fn kill_child_process_tree(child: &mut std::process::Child) {
+    kill_process_tree(child.id());
     let _ = child.kill();
 }
 
@@ -345,6 +348,46 @@ pub fn run_course_check_files(
     lesson_title: &str,
     cancel: Arc<AtomicBool>,
 ) -> SandboxCheckResult {
+    run_course_inner(
+        course_slug,
+        runner_kind,
+        runner_config,
+        files,
+        is_bin,
+        lesson_title,
+        (cancel, None),
+    )
+}
+
+pub fn run_course_interactive(
+    course_slug: &str,
+    runner_config: &RunnerConfig,
+    files: &BTreeMap<String, String>,
+    lesson_title: &str,
+    cancel: Arc<AtomicBool>,
+    terminal: &terminal::LessonTerminal,
+) -> SandboxCheckResult {
+    run_course_inner(
+        course_slug,
+        RunnerKind::RustCli,
+        runner_config,
+        files,
+        true,
+        lesson_title,
+        (cancel, Some(terminal)),
+    )
+}
+
+fn run_course_inner(
+    course_slug: &str,
+    runner_kind: RunnerKind,
+    runner_config: &RunnerConfig,
+    files: &BTreeMap<String, String>,
+    is_bin: bool,
+    lesson_title: &str,
+    execution: (Arc<AtomicBool>, Option<&terminal::LessonTerminal>),
+) -> SandboxCheckResult {
+    let (cancel, live_terminal) = execution;
     if runner_kind == RunnerKind::None {
         return SandboxCheckResult {
             ok: true,
@@ -450,7 +493,7 @@ pub fn run_course_check_files(
     let manifest = dir.join("Cargo.toml");
     let target_dir = dir.join("target");
     let has_lock = !toml_changed && dir.join("Cargo.lock").exists();
-    let timeout = if has_lock {
+    let timeout = if has_lock && live_terminal.is_none() {
         CARGO_RUN_TIMEOUT
     } else {
         CARGO_COLD_BUILD_TIMEOUT
@@ -471,7 +514,17 @@ pub fn run_course_check_files(
         } else {
             cmd.arg(target_flag);
         }
+        cmd.current_dir(&dir);
         cmd
+    };
+    let run = |offline, timeout| match live_terminal {
+        Some(terminal) => terminal::run_in_terminal(build_cmd(offline), terminal, timeout, &cancel),
+        None => run_command_with_timeout(
+            build_cmd(offline),
+            timeout,
+            &cancel,
+            runner_config.stdin.as_deref(),
+        ),
     };
 
     // A restored Cargo.lock does not prove the registry cache is warm. If the offline attempt
@@ -479,15 +532,10 @@ pub fn run_course_check_files(
     // network access and the cold-build timeout instead of stranding the learner.
     let mut used_offline = has_lock;
     let mut run_timeout = timeout;
-    let mut result = run_command_with_timeout(
-        build_cmd(used_offline),
-        run_timeout,
-        &cancel,
-        runner_config.stdin.as_deref(),
-    );
+    let mut result = run(used_offline, run_timeout);
     if has_lock {
         let retry = match &result {
-            Ok((RunTermination::TimedOut, _, _)) => true,
+            Ok((RunTermination::TimedOut, _, _)) => live_terminal.is_none(),
             Ok((RunTermination::Exited { ok: false, .. }, _, stderr)) => {
                 is_offline_dependency_error(stderr)
             }
@@ -496,12 +544,7 @@ pub fn run_course_check_files(
         if retry {
             used_offline = false;
             run_timeout = CARGO_COLD_BUILD_TIMEOUT;
-            result = run_command_with_timeout(
-                build_cmd(false),
-                run_timeout,
-                &cancel,
-                runner_config.stdin.as_deref(),
-            );
+            result = run(false, run_timeout);
         }
     }
 

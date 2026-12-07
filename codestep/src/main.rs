@@ -109,6 +109,9 @@ pub(crate) struct CodeStepApp {
     pub(crate) terminal_status: SharedString,
     pub(crate) terminal_output: SharedString,
     pub(crate) terminal_scroll: ScrollHandle,
+    pub(crate) terminal_focus: FocusHandle,
+    pub(crate) live_terminal: Option<sandbox::terminal::LessonTerminal>,
+    pub(crate) terminal_size: (u16, u16),
     pub(crate) compiler_error_lines: HashSet<usize>,
     pub(crate) compiler_error_map: BTreeMap<String, Vec<usize>>,
     pub(crate) active_typing_file: String,
@@ -287,8 +290,11 @@ impl CodeStepApp {
             course_progress_cache,
             lesson_matched_cache: HashMap::new(),
             terminal_status: "IDLE".into(),
-            terminal_output: "Press ⌃ ↵ (Run) to compile your code.".into(),
+            terminal_output: "Run the lesson to see its output.".into(),
             terminal_scroll: ScrollHandle::new(),
+            terminal_focus: cx.focus_handle(),
+            live_terminal: None,
+            terminal_size: (12, 100),
             compiler_error_lines: HashSet::new(),
             compiler_error_map: BTreeMap::new(),
             active_typing_file: String::new(),
@@ -319,6 +325,7 @@ impl CodeStepApp {
             cancel.store(true, Ordering::Relaxed);
         }
         self.run_task = None;
+        self.live_terminal = None;
         self.run_generation = self.run_generation.wrapping_add(1);
         self.terminal_running = false;
     }
@@ -520,7 +527,7 @@ impl CodeStepApp {
         self.preview_open = false;
         self.terminal_open = false;
         self.terminal_status = "IDLE".into();
-        self.terminal_output = "Press ⌃ ↵ (Run) to compile your code.".into();
+        self.terminal_output = "Run the lesson to see its output.".into();
         self.compiler_error_lines.clear();
         self.compiler_error_map.clear();
         self.file_sessions = active_sessions;
@@ -940,6 +947,8 @@ impl CodeStepApp {
         self.preview_open = false;
         self.cancel_active_run();
         self.terminal_status = "IDLE".into();
+        self.terminal_output = "Run the lesson to see its output.".into();
+        self.pending_terminal_scroll = true;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
         self.persist_progress();
@@ -969,6 +978,9 @@ impl CodeStepApp {
     pub(crate) fn trigger_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal_running {
             self.terminal_open = true;
+            if self.live_terminal.is_some() {
+                window.focus(&self.terminal_focus, cx);
+            }
             cx.notify();
             return;
         }
@@ -1037,11 +1049,49 @@ impl CodeStepApp {
             (_, true) => format!("cargo check --bin {bin_name}"),
             (_, false) => "cargo check --lib".to_string(),
         };
-        self.terminal_output =
-            format!("$ {cmd_label}\n   Checking {project_name} v0.1.0...").into();
+        let live_terminal = if runner_kind == RunnerKind::RustCli && is_bin {
+            let cols =
+                ((f32::from(window.viewport_size().width) - 65.0) / 8.0).clamp(40.0, 240.0) as u16;
+            self.terminal_size = (12, cols);
+            Some(sandbox::terminal::LessonTerminal::new(12, cols))
+        } else {
+            None
+        };
+        self.live_terminal = live_terminal.clone();
+        self.terminal_output = format!("$ {cmd_label}\n{preview_note}Starting Cargo…").into();
         self.pending_scroll_sync = true;
         self.pending_terminal_scroll = true;
-        window.focus(&self.focus_handle, cx);
+        if let Some(terminal) = live_terminal.clone() {
+            window.focus(&self.terminal_focus, cx);
+            let prefix = format!("$ {cmd_label}\n{preview_note}");
+            cx.spawn(async move |this, cx| {
+                let mut revision = 0;
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(55))
+                        .await;
+                    let snapshot = terminal.snapshot_since(revision);
+                    let active = this.update(cx, |view, cx| {
+                        if view.run_generation != my_gen || !view.terminal_running {
+                            return false;
+                        }
+                        if let Some((new_revision, ref text)) = snapshot {
+                            revision = new_revision;
+                            view.pending_terminal_scroll |= view.terminal_at_bottom();
+                            view.terminal_output = format!("{prefix}{text}").into();
+                            cx.notify();
+                        }
+                        true
+                    });
+                    if !matches!(active, Ok(true)) {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        } else {
+            window.focus(&self.focus_handle, cx);
+        }
         cx.notify();
 
         let course_slug_check = course_slug.clone();
@@ -1049,15 +1099,17 @@ impl CodeStepApp {
             let lesson_title_bg = lesson_title.clone();
             let result = cx
                 .background_spawn(async move {
-                    sandbox::run_course_check_files(
-                        &course_slug,
-                        runner_kind,
-                        &runner_config,
-                        &files_to_compile,
-                        is_bin,
-                        &lesson_title_bg,
-                        cancel,
-                    )
+                    if let Some(terminal) = live_terminal.as_ref() {
+                        sandbox::run_course_interactive(
+                            &course_slug, &runner_config, &files_to_compile, &lesson_title_bg,
+                            cancel, terminal,
+                        )
+                    } else {
+                        sandbox::run_course_check_files(
+                            &course_slug, runner_kind, &runner_config, &files_to_compile, is_bin,
+                            &lesson_title_bg, cancel,
+                        )
+                    }
                 })
                 .await;
 
@@ -1067,6 +1119,8 @@ impl CodeStepApp {
                 }
                 view.run_task = None;
                 view.run_cancel = None;
+                view.live_terminal = None;
+                view.pending_terminal_scroll |= view.terminal_at_bottom();
                 view.terminal_running = false;
                 let still_same_lesson = view.screen == AppScreen::Workspace
                     && view
@@ -1132,7 +1186,6 @@ impl CodeStepApp {
                     view.terminal_status = "FAILED".into();
                     view.terminal_output = output.into();
                 }
-                view.pending_terminal_scroll = true;
                 cx.notify();
             });
         });
@@ -1824,8 +1877,6 @@ impl CodeStepApp {
             chrome::ERROR
         } else if is_active_line {
             chrome::ACCENT
-        } else if !is_editable && !is_readonly_view {
-            chrome::MUTED
         } else {
             chrome::MUTED
         };
@@ -2204,12 +2255,14 @@ impl Render for CodeStepApp {
                 }
             });
         }
-        if self.pending_terminal_scroll {
+        if self.terminal_open && self.pending_terminal_scroll {
             self.pending_terminal_scroll = false;
-            cx.on_next_frame(window, |this, _window, cx| {
-                this.scroll_terminal_to_bottom();
-                cx.notify();
-            });
+            self.terminal_scroll.scroll_to_bottom();
+        }
+        if self.terminal_open && self.live_terminal.is_some() {
+            cx.on_next_frame(window, |this, _, _| this.sync_pty_size());
+        } else if self.terminal_focus.is_focused(window) {
+            window.focus(&self.focus_handle, cx);
         }
 
         let project_root = self.active_course().project_root_name().to_string();

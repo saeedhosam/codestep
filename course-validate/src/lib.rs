@@ -51,7 +51,7 @@ pub struct RunnerConfig {
     pub extra_files: HashMap<String, String>,
     /// Scripted standard input delivered to the compiled program (once per run, then closed).
     ///
-    /// CodeStep's runner is non-interactive, so lessons that read from `std::io::stdin()` need a
+    /// Automated runs are non-interactive, so lessons that read from `std::io::stdin()` need a
     /// deterministic input stream. Loop lessons must treat `read_line` returning `0` bytes as EOF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stdin: Option<String>,

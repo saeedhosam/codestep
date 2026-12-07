@@ -231,11 +231,7 @@ impl CodeStepApp {
                     IconName::Folder
                 })
                 .xsmall()
-                .text_color(rgb(if is_root {
-                    chrome::ACCENT
-                } else {
-                    chrome::ACCENT
-                })),
+                .text_color(rgb(chrome::ACCENT)),
             )
             .child(
                 div()
