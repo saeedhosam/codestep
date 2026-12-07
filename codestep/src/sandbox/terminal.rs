@@ -25,6 +25,18 @@ pub struct LessonTerminal {
     display: Arc<Mutex<Display>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerminalCursor {
+    pub row: usize,
+    pub column: u16,
+}
+
+pub struct TerminalSnapshot {
+    pub revision: u64,
+    pub output: String,
+    pub cursor: Option<TerminalCursor>,
+}
+
 struct Display {
     parser: vt100::Parser,
     revision: u64,
@@ -65,10 +77,17 @@ impl LessonTerminal {
         }));
     }
 
-    pub fn snapshot_since(&self, revision: u64) -> Option<(u64, String)> {
+    pub fn snapshot_since(&self, revision: u64) -> Option<TerminalSnapshot> {
         let mut display = self.display.lock().ok()?;
-        (display.revision != revision)
-            .then(|| (display.revision, transcript(display.parser.screen_mut())))
+        (display.revision != revision).then(|| {
+            let revision = display.revision;
+            let (output, cursor) = transcript(display.parser.screen_mut());
+            TerminalSnapshot {
+                revision,
+                output,
+                cursor,
+            }
+        })
     }
 
     fn clear_attempt(&self) {
@@ -81,10 +100,11 @@ impl LessonTerminal {
 
 // The vt100 viewport includes a slice of scrollback. Walk it from oldest to
 // newest in page-sized steps, without duplicating rows where pages overlap.
-fn transcript(screen: &mut vt100::Screen) -> String {
+fn transcript(screen: &mut vt100::Screen) -> (String, Option<TerminalCursor>) {
     let (rows, cols) = screen.size();
     screen.set_scrollback(usize::MAX);
     let mut back = screen.scrollback();
+    let history_len = back;
     let mut lines = Vec::new();
     while back > 0 {
         let step = back.min(usize::from(rows));
@@ -92,11 +112,17 @@ fn transcript(screen: &mut vt100::Screen) -> String {
         back -= step;
         screen.set_scrollback(back);
     }
+    let (row, column) = screen.cursor_position();
+    let cursor = (!screen.hide_cursor()).then_some(TerminalCursor {
+        row: history_len + usize::from(row),
+        // vt100 may report the pending wrap position just beyond the row.
+        column: column.min(cols.saturating_sub(1)),
+    });
     lines.extend(screen.rows(0, cols));
     while lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
-    lines.join("\n")
+    (lines.join("\n"), cursor)
 }
 
 pub(super) fn run_in_terminal(
@@ -228,7 +254,7 @@ pub(super) fn run_in_terminal(
     let _ = done_rx.recv_timeout(Duration::from_secs(2));
     let output = terminal
         .snapshot_since(u64::MAX)
-        .map(|(_, text)| text)
+        .map(|snapshot| snapshot.output)
         .unwrap_or_default();
     Ok((
         termination?,
@@ -250,9 +276,28 @@ mod tests {
         let mut parser = vt100::Parser::new(3, 30, 30);
         parser.process(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n\x1b[31msix\x1b[0m");
         assert_eq!(
-            transcript(parser.screen_mut()),
+            transcript(parser.screen_mut()).0,
             "one\ntwo\nthree\nfour\nfive\nsix"
         );
+    }
+
+    #[test]
+    fn cursor_follows_scrollback_and_blank_prompt_without_changing_copied_text() {
+        let mut parser = vt100::Parser::new(3, 30, 30);
+        parser.process(b"one\r\ntwo\r\nthree\r\nfour\r\n");
+        let (text, cursor) = transcript(parser.screen_mut());
+        assert_eq!(text, "one\ntwo\nthree\nfour");
+        assert_eq!(cursor, Some(TerminalCursor { row: 4, column: 0 }));
+        parser.process(b"42");
+        let (text, cursor) = transcript(parser.screen_mut());
+        assert!(text.ends_with("42"));
+        assert_eq!(cursor, Some(TerminalCursor { row: 4, column: 2 }));
+        parser.process(b"\x1b[?25l");
+        let (hidden_text, cursor) = transcript(parser.screen_mut());
+        assert_eq!(hidden_text, text);
+        assert_eq!(cursor, None);
+        parser.process(b"\x1b[?25h");
+        assert!(transcript(parser.screen_mut()).1.is_some());
     }
 
     #[cfg(unix)]

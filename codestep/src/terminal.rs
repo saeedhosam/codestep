@@ -2,7 +2,7 @@ use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
 use crate::workspace_chrome as chrome;
 use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, Window, div,
+    Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, Window, div, font,
     prelude::*, px, rgb,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -63,7 +63,11 @@ impl CodeStepApp {
         }
     }
 
-    pub(crate) fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_terminal_drawer(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let status_tag = match self.terminal_status.as_ref() {
             "EXIT 0" => Tag::success().outline().small().child("EXIT 0"),
             "FAILED" => Tag::danger().outline().small().child("FAILED"),
@@ -71,11 +75,27 @@ impl CodeStepApp {
             other => Tag::secondary().outline().small().child(other.to_string()),
         };
 
-        let log_lines: Vec<gpui::AnyElement> = self
-            .terminal_output
-            .lines()
-            .enumerate()
-            .map(|(idx, line)| {
+        let cursor = self
+            .terminal_cursor
+            .filter(|_| self.live_terminal.is_some());
+        let is_focused = self.terminal_focus.is_focused(window) && window.is_window_active();
+        let text_size = window.rem_size() * 0.75;
+        let text_system = window.text_system();
+        let cell_width = cursor
+            .and_then(|_| {
+                let font_id = text_system.resolve_font(&font(self.code_font_family));
+                text_system.advance(font_id, text_size, '0').ok()
+            })
+            .map_or(text_size * 0.6, |advance| advance.width);
+        // Keep blank live-prompt rows visible without putting them or the
+        // cursor into the plain-text transcript copied by Clipboard.
+        let output_lines: Vec<_> = self.terminal_output.lines().collect();
+        let line_count = output_lines
+            .len()
+            .max(cursor.map_or(0, |cursor| cursor.row + 1));
+        let log_lines: Vec<gpui::AnyElement> = (0..line_count)
+            .map(|idx| {
+                let line = output_lines.get(idx).copied().unwrap_or_default();
                 let trimmed = line.trim_start();
                 let color = if trimmed.starts_with("$ ") {
                     chrome::ACCENT
@@ -111,6 +131,10 @@ impl CodeStepApp {
                 let row_id: SharedString = format!("term-line-{idx}").into();
                 div()
                     .id(row_id)
+                    .relative()
+                    .min_h(text_size * 1.25)
+                    .whitespace_nowrap()
+                    .flex_shrink_0()
                     .text_xs()
                     .text_color(rgb(color))
                     .when_some(jump_target, |el, (file, ln, col)| {
@@ -123,6 +147,21 @@ impl CodeStepApp {
                         )
                     })
                     .child(text)
+                    .when_some(cursor.filter(|cursor| cursor.row == idx), |row, cursor| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .bottom(px(1.0))
+                                .left(cell_width * f32::from(cursor.column))
+                                .w(cell_width)
+                                .h(px(if is_focused { 2.0 } else { 1.0 }))
+                                .bg(rgb(if is_focused {
+                                    chrome::TEXT
+                                } else {
+                                    chrome::MUTED
+                                })),
+                        )
+                    })
                     .into_any_element()
             })
             .collect();
@@ -304,6 +343,7 @@ impl CodeStepApp {
                                 cx.listener(|this, _, window, cx| {
                                     if this.live_terminal.is_some() {
                                         window.focus(&this.terminal_focus, cx);
+                                        cx.notify();
                                     }
                                 }),
                             )
