@@ -41,6 +41,37 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 use typing::TypingSession;
 
+type LessonNote = (usize, u32, TokenNote);
+
+/// Find the last annotation the learner actually typed into, including text inserted by Tab.
+/// Columns are character offsets (like the editor cursor), not UTF-8 byte offsets.
+fn note_for_typed_range(session: &TypingSession, start_col: usize) -> Option<LessonNote> {
+    let line_idx = session.cursor_line;
+    let line = session.lines.get(line_idx)?;
+    if !line.is_editable() || start_col >= session.cursor_col {
+        return None;
+    }
+    let mut typed = session.line_buffers.get(line_idx)?.chars().skip(start_col);
+    let mut col = 0;
+    let mut latest = None;
+    for span in &line.spans {
+        for expected in span.text.chars() {
+            if col >= session.cursor_col {
+                return latest;
+            }
+            if col >= start_col
+                && typed.next() == Some(expected)
+                && let (Some(group), Some(note)) = (span.note_group, &span.note)
+                && latest.as_ref().is_none_or(|(_, id, _)| *id != group)
+            {
+                latest = Some((line_idx, group, note.clone()));
+            }
+            col += 1;
+        }
+    }
+    latest
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppScreen {
     Home,
@@ -85,8 +116,10 @@ pub(crate) struct CodeStepApp {
     pub(crate) file_diff_statuses: BTreeMap<String, FileDiffStatus>,
     saved_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
     lesson_target_lens: HashMap<String, usize>,
-    hovered_note: Option<(usize, u32, TokenNote)>,
-    pinned_note: Option<(usize, u32, TokenNote)>,
+    hovered_note: Option<LessonNote>,
+    pinned_note: Option<LessonNote>,
+    typing_note: Option<LessonNote>,
+    typing_note_scroll: ScrollHandle,
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
@@ -264,6 +297,8 @@ impl CodeStepApp {
             lesson_target_lens: HashMap::new(),
             hovered_note: None,
             pinned_note: None,
+            typing_note: None,
+            typing_note_scroll: ScrollHandle::new(),
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
             readonly_editor: None,
@@ -495,8 +530,7 @@ impl CodeStepApp {
         self.saved_files_by_lesson = saved_files_by_lesson;
         self.lesson_target_lens = lesson_target_lens;
         self.lesson_matched_cache = lesson_matched_cache;
-        self.hovered_note = None;
-        self.pinned_note = None;
+        self.clear_lesson_notes();
         self.collapsed_dirs.clear();
         self.viewing_file = None;
         self.readonly_editor = None;
@@ -511,8 +545,7 @@ impl CodeStepApp {
         self.persist_progress();
         self.selector_open = false;
         self.preview_open = false;
-        self.hovered_note = None;
-        self.pinned_note = None;
+        self.clear_lesson_notes();
         self.viewing_file = None;
         self.readonly_editor = None;
         self.cancel_active_run();
@@ -534,6 +567,30 @@ impl CodeStepApp {
 
     pub(crate) fn active_session_mut(&mut self) -> Option<&mut TypingSession> {
         self.file_sessions.get_mut(&self.active_typing_file)
+    }
+
+    fn clear_lesson_notes(&mut self) {
+        self.hovered_note = None;
+        self.pinned_note = None;
+        self.typing_note = None;
+        self.typing_note_scroll.set_offset(point(px(0.0), px(0.0)));
+    }
+
+    fn edit_with_lesson_notes(&mut self, edit: impl FnOnce(&mut TypingSession)) {
+        let note = self.active_session_mut().and_then(|session| {
+            let start_col = session.cursor_col;
+            edit(session);
+            note_for_typed_range(session, start_col)
+        });
+
+        self.hovered_note = None;
+        self.pinned_note = None;
+        if let Some(note) = note
+            && self.typing_note.as_ref() != Some(&note)
+        {
+            self.typing_note = Some(note);
+            self.typing_note_scroll.set_offset(point(px(0.0), px(0.0)));
+        }
     }
 
     fn sync_active_compiler_errors(&mut self) {
@@ -715,8 +772,7 @@ impl CodeStepApp {
             self.code_scroll.set_offset(point(px(0.0), px(0.0)));
             window.focus(&editor_focus, cx);
         }
-        self.hovered_note = None;
-        self.pinned_note = None;
+        self.clear_lesson_notes();
         cx.notify();
     }
 
@@ -890,8 +946,7 @@ impl CodeStepApp {
         self.compiler_error_lines.clear();
         self.compiler_error_map.clear();
 
-        self.hovered_note = None;
-        self.pinned_note = None;
+        self.clear_lesson_notes();
         self.viewing_file = None;
         self.readonly_editor = None;
         self.preview_open = false;
@@ -1346,11 +1401,8 @@ impl CodeStepApp {
                 return;
             }
             "tab" => {
-                if let Some(session) = self.active_session_mut() {
-                    session.handle_tab();
-                }
+                self.edit_with_lesson_notes(TypingSession::handle_tab);
                 self.sync_active_compiler_errors();
-                self.pinned_note = None;
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1370,24 +1422,18 @@ impl CodeStepApp {
         }
 
         if let Some(ch_str) = event.keystroke.key_char.as_deref() {
-            if let Some(session) = self.active_session_mut() {
-                for ch in ch_str.chars() {
-                    if !ch.is_control() {
-                        session.handle_char(ch);
-                    }
+            self.edit_with_lesson_notes(|session| {
+                for ch in ch_str.chars().filter(|ch| !ch.is_control()) {
+                    session.handle_char(ch);
                 }
-            }
+            });
             self.sync_active_compiler_errors();
-            self.pinned_note = None;
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
         } else if event.keystroke.key.as_str() == "space" {
-            if let Some(session) = self.active_session_mut() {
-                session.handle_char(' ');
-            }
+            self.edit_with_lesson_notes(|session| session.handle_char(' '));
             self.sync_active_compiler_errors();
-            self.pinned_note = None;
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
@@ -1692,8 +1738,13 @@ impl CodeStepApp {
                     .is_some_and(|(p_line, p_group, _)| {
                         *p_line == line_idx && *p_group == note_group
                     });
-                let is_active = is_hovered || is_pinned;
-                let show_popover = is_pinned || (self.pinned_note.is_none() && is_hovered);
+                let is_typing_note = self
+                    .typing_note
+                    .as_ref()
+                    .is_some_and(|(line, group, _)| *line == line_idx && *group == note_group);
+                let is_active = is_hovered || is_pinned || is_typing_note;
+                // Hovering a different annotation temporarily takes priority over the pinned one.
+                let show_popover = is_hovered || (self.hovered_note.is_none() && is_pinned);
                 let hover_note = note.clone();
                 let pin_note = note.clone();
 
@@ -1705,11 +1756,7 @@ impl CodeStepApp {
                     .rounded_sm()
                     .cursor_pointer()
                     .border_b_1()
-                    .border_color(if is_active {
-                        rgba((accent << 8) | 0x90)
-                    } else {
-                        rgba(0x00000000)
-                    })
+                    .border_color(rgba((accent << 8) | if is_active { 0xe0 } else { 0x80 }))
                     .when(is_active, |el| el.bg(rgba((accent << 8) | 0x1e)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
@@ -1735,20 +1782,6 @@ impl CodeStepApp {
                         }),
                     )
                     .children(char_elements)
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(-1.0))
-                            .right(px(-3.0))
-                            .w(px(7.0))
-                            .h(px(7.0))
-                            .rounded_full()
-                            .bg(rgba((accent << 8) | if is_active { 0x60 } else { 0x34 }))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(div().w(px(4.0)).h(px(4.0)).rounded_full().bg(rgb(accent))),
-                    )
                     .when(show_popover, |el| {
                         el.child(self.render_note_popover(
                             line_idx, note_group, &note, is_pinned, metrics, cx,
@@ -1908,6 +1941,72 @@ impl CodeStepApp {
             )
     }
 
+    fn render_typing_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
+        let note = self.typing_note.as_ref().map(|(_, _, note)| note);
+        let accent = note
+            .and_then(|note| note.accent)
+            .unwrap_or(palette::ACCENT_CYAN);
+        let body = note.map_or("Type the underlined code to see its note here.", |note| {
+            note.body.as_str()
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .min_w_0()
+            .mt_2()
+            .px_2p5()
+            .py_1p5()
+            .h(px(
+                if self.terminal_open || matches!(metrics.tier, ScreenTier::Compact) {
+                    66.0
+                } else {
+                    86.0
+                },
+            ))
+            .rounded_md()
+            .bg(rgb(palette::BG_WINDOW))
+            .border_l_2()
+            .border_color(rgba(
+                (accent << 8) | if note.is_some() { 0xc0 } else { 0x44 },
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .pb_0p5()
+                    .min_w_0()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(accent))
+                    .child(div().flex_shrink_0().child("LESSON NOTE"))
+                    .when_some(note.and_then(|note| note.title.as_ref()), |row, title| {
+                        row.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(rgb(palette::TEXT_TYPED))
+                                .child(title.clone()),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .id("typing-note-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_scroll()
+                    .track_scroll(&self.typing_note_scroll)
+                    .text_xs()
+                    .text_color(rgb(palette::TEXT_MUTED))
+                    .whitespace_normal()
+                    .child(body.to_owned()),
+            )
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_note_popover(
         &self,
@@ -1924,19 +2023,6 @@ impl CodeStepApp {
         let card_id: SharedString = format!("note-{line_idx}-{note_group}-{priority}").into();
         let close_id: SharedString = format!("note-close-{line_idx}-{note_group}").into();
         let has_header = note.title.is_some() || is_pinned;
-
-        let dot_el = || {
-            div()
-                .w(px(10.0))
-                .h(px(10.0))
-                .rounded_full()
-                .bg(rgba((accent << 8) | 0x44))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().w(px(5.0)).h(px(5.0)).rounded_full().bg(rgb(accent)))
-        };
 
         let body_paragraphs = note.body.split('\n').map(|para| {
             if para.is_empty() {
@@ -1996,7 +2082,6 @@ impl CodeStepApp {
                             .gap_1p5()
                             .min_w_0()
                             .flex_1()
-                            .child(dot_el())
                             .when_some(note.title.as_ref(), |row, title| {
                                 row.child(
                                     div()
@@ -2020,15 +2105,7 @@ impl CodeStepApp {
             )
             .child(body_col)
         } else {
-            card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap_2()
-                    .child(div().pt_1().child(dot_el()))
-                    .child(body_col),
-            )
+            card.child(body_col)
         };
 
         div()
@@ -2104,8 +2181,14 @@ impl Render for CodeStepApp {
             .clone()
             .unwrap_or_else(|| active_typing_file.clone());
         let mut line_elements = Vec::new();
+        let mut has_notes = false;
         if !is_readonly && let Some(session) = self.active_session() {
             for (line_idx, line) in session.lines.iter().enumerate() {
+                has_notes |= !line.is_removed()
+                    && line
+                        .spans
+                        .iter()
+                        .any(|span| span.note.is_some() && span.note_group.is_some());
                 line_elements.push(self.render_line(session, line_idx, line, false, &metrics, cx));
             }
         }
@@ -2271,6 +2354,9 @@ impl Render for CodeStepApp {
                     )
                     .vertical_scrollbar(&self.code_scroll)
                     .into_any_element()
+            })
+            .when(has_notes, |card| {
+                card.child(self.render_typing_note_panel(&metrics))
             })
             .when(done && errors == 0 && !is_readonly, |card| {
                 card.child(
@@ -2607,8 +2693,60 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::CodeStepApp;
+    use super::{CodeStepApp, note_for_typed_range};
+    use codestep::syntax::parse_lesson_source;
+    use codestep::typing::TypingSession;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn reveals_notes_as_the_learner_types_each_annotated_range() {
+        let lines = parse_lesson_source(
+            "/*@note[First]: A binding*/let/*@endnote*/ /*@note[Second]: The name*/score/*@endnote*/ = 1;",
+        );
+        let mut session = TypingSession::new(lines);
+        assert!(note_for_typed_range(&session, 0).is_none());
+
+        session.handle_char('l');
+        let first = note_for_typed_range(&session, 0).unwrap();
+        assert_eq!(first.2.title.as_deref(), Some("First"));
+        for ch in "et ".chars() {
+            session.handle_char(ch);
+        }
+        assert!(note_for_typed_range(&session, 3).is_none());
+        session.handle_char('s');
+        let second = note_for_typed_range(&session, 4).unwrap();
+        assert_eq!(second.2.title.as_deref(), Some("Second"));
+        assert_ne!(first.1, second.1);
+    }
+
+    #[test]
+    fn ignores_wrong_keys_and_uses_character_columns() {
+        let lines =
+            parse_lesson_source(r#"let café = /*@note[Value]: A string*/"tea"/*@endnote*/;"#);
+        let mut session = TypingSession::new(lines);
+        for ch in "let café = ".chars() {
+            session.handle_char(ch);
+        }
+        let start = session.cursor_col;
+        session.handle_char('x');
+        assert!(note_for_typed_range(&session, start).is_none());
+        session.handle_backspace();
+        session.handle_char('"');
+        let note = note_for_typed_range(&session, start).unwrap();
+        assert_eq!(note.2.title.as_deref(), Some("Value"));
+    }
+
+    #[test]
+    fn reveals_annotations_in_text_tab_inserts() {
+        let lines = parse_lesson_source(
+            "/*@note[Skip]: Tab fills this in*//*@skip*/hello/*@endskip*//*@endnote*/",
+        );
+        let mut session = TypingSession::new(lines);
+        session.handle_tab();
+        assert_eq!(session.line_buffers[0], "hello");
+        let note = note_for_typed_range(&session, 0).unwrap();
+        assert_eq!(note.2.title.as_deref(), Some("Skip"));
+    }
 
     #[test]
     fn detects_binary_targets_across_multi_file_lessons() {
