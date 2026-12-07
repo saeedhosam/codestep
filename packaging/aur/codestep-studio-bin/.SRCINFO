@@ -16,6 +16,6 @@ pkgbase = codestep-studio-bin
 	provides = codestep-studio
 	conflicts = codestep-studio
 	source = codestep-studio-v0.1.8-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-v0.1.8-x86_64-linux.tar.gz
-	sha256sums = fc51d35765d304928f21a3e73494f54750e9c934b56e96bc312af718d81042c1
+	sha256sums = 08bdb471619e6215b3b12c73e9a4de8f84b3137c15e14cc16d430183c14b28aa
 
 pkgname = codestep-studio-bin

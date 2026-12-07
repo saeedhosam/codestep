@@ -7,14 +7,14 @@ class CodestepStudio < Formula
   on_macos do
     on_arm do
       url "https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-v0.1.8-aarch64-macos.tar.gz"
-      sha256 "df0697ae70269ca05f22753f6de1aae9820b785fc2aa3b7b10faa58fe3da80c5"
+      sha256 "3800fdaed265ca5a77737ac0b28f3a46af7583537c14c88a7d5d2a7f597ca64a"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-v0.1.8-x86_64-linux.tar.gz"
-      sha256 "fc51d35765d304928f21a3e73494f54750e9c934b56e96bc312af718d81042c1"
+      sha256 "08bdb471619e6215b3b12c73e9a4de8f84b3137c15e14cc16d430183c14b28aa"
     end
   end
 

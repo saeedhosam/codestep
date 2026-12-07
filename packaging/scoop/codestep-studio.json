@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-v0.1.8-x86_64-windows.zip",
-      "hash": "80a70ab13e67020c28fdc3cd257116255ec38c57d417f37daa526a0e2fb57e58"
+      "hash": "dc4fba583c20034b5b003da8f5fb4e3252c1f123b48d591657688a43f16d4c5b"
     }
   },
   "bin": "codestep-studio.exe",
