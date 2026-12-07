@@ -1,6 +1,5 @@
 use crate::CodeStepApp;
 use crate::curriculum::LessonData;
-use crate::diff::FileDiffStatus;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use crate::syntax::palette;
 use crate::workspace_chrome as chrome;
@@ -25,11 +24,6 @@ impl CodeStepApp {
         let mut all_files: BTreeSet<String> = lesson.project_files.iter().cloned().collect();
         for path in lesson.resolved_files().into_keys() {
             all_files.insert(path);
-        }
-        for (path, status) in &self.file_diff_statuses {
-            if *status == FileDiffStatus::Deleted {
-                all_files.insert(path.clone());
-            }
         }
         let all_files: Vec<String> = all_files.into_iter().collect();
 
@@ -60,7 +54,6 @@ impl CodeStepApp {
             .id("project-sidebar")
             .size_full()
             .p_3()
-            .rounded_sm()
             .bg(rgb(chrome::PANEL))
             .border_1()
             .border_color(rgb(chrome::LINE))
@@ -83,7 +76,6 @@ impl CodeStepApp {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(chrome::MUTED))
-                            .font_family(chrome::MONO)
                             .child("files"),
                     )
                     .child(div().text_xs().text_color(rgb(chrome::MUTED)).child(
@@ -211,7 +203,6 @@ impl CodeStepApp {
             .id(id)
             .h(px(24.0))
             .px_1p5()
-            .rounded_sm()
             .cursor_pointer()
             .hover(|s| s.bg(rgba(0xffffff0a)))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -275,8 +266,6 @@ impl CodeStepApp {
         let row_id: SharedString = format!("tree-file-{full_path}").into();
         let full_path_owned = full_path.to_string();
         let label_owned = label.to_string();
-        let diff_status = self.file_diff_statuses.get(full_path).copied();
-        let is_deleted = diff_status == Some(FileDiffStatus::Deleted);
         let has_compiler_err = self
             .compiler_error_map
             .get(full_path)
@@ -292,18 +281,10 @@ impl CodeStepApp {
         } else {
             (IconName::File, chrome::MUTED)
         };
-        let badge = match diff_status {
-            Some(FileDiffStatus::Added) => Some(("A", palette::ACCENT_EMERALD)),
-            Some(FileDiffStatus::Modified) => Some(("M", palette::ACCENT_AMBER)),
-            Some(FileDiffStatus::Deleted) => Some(("D", palette::TEXT_ERROR)),
-            Some(FileDiffStatus::Unchanged) | None => None,
-        };
-
         div()
             .id(row_id)
             .h(px(26.0))
             .px_2()
-            .rounded_sm()
             .cursor_pointer()
             .border_l_2()
             .border_color(if is_viewed {
@@ -344,7 +325,6 @@ impl CodeStepApp {
                             .flex_1()
                             .truncate()
                             .text_xs()
-                            .when(is_deleted, |el| el.line_through())
                             .font_weight(if is_viewed {
                                 FontWeight::SEMIBOLD
                             } else {
@@ -352,8 +332,6 @@ impl CodeStepApp {
                             })
                             .text_color(rgb(if has_compiler_err {
                                 palette::TEXT_ERROR
-                            } else if is_deleted {
-                                chrome::MUTED
                             } else if is_viewed {
                                 chrome::TEXT
                             } else {
@@ -378,24 +356,16 @@ impl CodeStepApp {
                                 .bg(rgb(palette::TEXT_ERROR)),
                         )
                     })
-                    .when_some(badge, |el, (letter, color)| {
-                        el.child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(color))
-                                .child(letter),
-                        )
-                    })
-                    .when(is_editable_file && !has_compiler_err, |el| {
-                        el.child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(rgb(
-                            if is_file_complete {
-                                palette::ACCENT_EMERALD
-                            } else {
-                                chrome::ACCENT
-                            },
-                        )))
-                    }),
+                    .when(
+                        is_editable_file && is_file_complete && !has_compiler_err,
+                        |el| {
+                            el.child(
+                                Icon::new(IconName::Check)
+                                    .xsmall()
+                                    .text_color(rgb(palette::ACCENT_EMERALD)),
+                            )
+                        },
+                    ),
             )
             .into_any_element()
     }
@@ -414,7 +384,6 @@ impl CodeStepApp {
             .id("lore-sidebar")
             .size_full()
             .p(lore_pad)
-            .rounded_sm()
             .bg(rgb(chrome::PANEL))
             .border_1()
             .border_color(rgb(chrome::LINE))
@@ -445,7 +414,6 @@ impl CodeStepApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(chrome::ACCENT))
-                                    .font_family(chrome::MONO)
                                     .child("book notes"),
                             )
                             .child(

@@ -92,7 +92,6 @@ impl CodeStepApp {
         div()
             .id("terminal-drawer")
             .size_full()
-            .rounded_sm()
             .bg(rgb(chrome::PANEL))
             .border_1()
             .border_color(rgb(chrome::LINE))
@@ -124,7 +123,6 @@ impl CodeStepApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(chrome::MUTED))
-                                    .font_family(chrome::MONO)
                                     .child("terminal"),
                             )
                             .child(status_tag),
@@ -138,6 +136,7 @@ impl CodeStepApp {
                             .when(can_show_app, |row| {
                                 row.child(
                                     Button::new("term-preview-btn")
+                                        .rounded(px(0.0))
                                         .primary()
                                         .xsmall()
                                         .icon(IconName::Play)
@@ -174,6 +173,7 @@ impl CodeStepApp {
                             })
                             .child(
                                 Button::new("term-clear-btn")
+                                    .rounded(px(0.0))
                                     .ghost()
                                     .xsmall()
                                     .label("Clear")
@@ -187,6 +187,7 @@ impl CodeStepApp {
                             )
                             .child(
                                 Button::new("term-close-btn")
+                                    .rounded(px(0.0))
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::Close)

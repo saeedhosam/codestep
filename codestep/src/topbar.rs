@@ -47,7 +47,6 @@ impl CodeStepApp {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .font_family(chrome::MONO)
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(chrome::ACCENT))
@@ -55,6 +54,7 @@ impl CodeStepApp {
                     )
                     .child(
                         Button::new("back-to-home-btn")
+                            .rounded(px(0.0))
                             .ghost()
                             .small()
                             .icon(IconName::ArrowLeft)
@@ -73,10 +73,8 @@ impl CodeStepApp {
                                     .id("lesson-selector-pill")
                                     .px_2()
                                     .py_1()
-                                    .rounded_sm()
                                     .when(self.selector_open, |el| el.bg(rgb(chrome::HOVER)))
                                     .hover(|style| style.bg(rgb(chrome::HOVER)))
-                                    .font_family(chrome::MONO)
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(chrome::ACCENT))
@@ -143,6 +141,7 @@ impl CodeStepApp {
                         el.when_some(self.next_lesson_target(), |el, (nc, nl, label)| {
                             el.child(
                                 Button::new("next-lesson-btn")
+                                    .rounded(px(0.0))
                                     .ghost()
                                     .small()
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -162,6 +161,7 @@ impl CodeStepApp {
                     })
                     .child(
                         Button::new("run-btn")
+                            .rounded(px(0.0))
                             .ghost()
                             .small()
                             .icon(IconName::Play)
@@ -174,12 +174,7 @@ impl CodeStepApp {
                                     .flex_row()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(
-                                        div()
-                                            .font_family(chrome::MONO)
-                                            .text_color(rgb(chrome::ACCENT))
-                                            .child("Run"),
-                                    )
+                                    .child(div().text_color(rgb(chrome::ACCENT)).child("Run"))
                                     .child(render_shortcut(&["⌃", "↵"], chrome::ACCENT)),
                             ),
                     ),
@@ -213,7 +208,6 @@ impl CodeStepApp {
                             .ml_2()
                             .px_2p5()
                             .py_1p5()
-                            .rounded_sm()
                             .border_1()
                             .border_color(if is_selected {
                                 rgb(chrome::ACCENT)
@@ -286,7 +280,6 @@ impl CodeStepApp {
                             .id(chapter_id)
                             .px_2()
                             .py_1p5()
-                            .rounded_sm()
                             .bg(rgb(if is_expanded {
                                 chrome::HOVER
                             } else {
@@ -348,7 +341,6 @@ impl CodeStepApp {
                     .w(px(metrics.selector_w))
                     .max_h(px(metrics.selector_max_h))
                     .p_3()
-                    .rounded_sm()
                     .bg(rgb(chrome::PANEL))
                     .border_1()
                     .border_color(rgb(chrome::ACCENT))

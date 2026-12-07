@@ -18,14 +18,15 @@ use courses::{
 use curriculum::*;
 use diff::{FileDiffStatus, diff_file_statuses, parse_lesson_file_with_diff};
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, FontWeight, KeyDownEvent, MouseButton,
-    ScrollHandle, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    deferred, div, point, prelude::*, px, rgb, rgba,
+    App, Context, Entity, FocusHandle, Focusable as _, FontWeight, ImageSource, KeyDownEvent,
+    MouseButton, ScrollHandle, SharedString, StyleRefinement, Task, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, deferred, div, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
+use gpui_component::text::{MarkdownExtensions, TextView};
 use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable};
 use gpui_platform::application;
 use layout::{
@@ -113,7 +114,6 @@ pub(crate) struct CodeStepApp {
     pub(crate) compiler_error_map: BTreeMap<String, Vec<usize>>,
     pub(crate) active_typing_file: String,
     pub(crate) file_sessions: BTreeMap<String, TypingSession>,
-    pub(crate) file_diff_statuses: BTreeMap<String, FileDiffStatus>,
     saved_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
     lesson_target_lens: HashMap<String, usize>,
     hovered_note: Option<LessonNote>,
@@ -138,11 +138,7 @@ fn build_lesson_sessions(
     l_idx: usize,
     saved_files: Option<&BTreeMap<String, String>>,
     legacy_saved: Option<&str>,
-) -> (
-    BTreeMap<String, FileDiffStatus>,
-    BTreeMap<String, TypingSession>,
-    String,
-) {
+) -> (BTreeMap<String, TypingSession>, String) {
     let lesson = &course.chapters[ch_idx].lessons[l_idx];
     let curr_files = lesson.resolved_files();
     let prev_files = course.previous_lesson_files(ch_idx, l_idx);
@@ -162,7 +158,11 @@ fn build_lesson_sessions(
         } else {
             prev_files.get(path).map(String::as_str)
         };
-        let specs = parse_lesson_file_with_diff(prev_src, curr_src);
+        // Diff just to determine what needs typing. Render the current file, not a patch.
+        let specs = parse_lesson_file_with_diff(prev_src, curr_src)
+            .into_iter()
+            .filter(|line| !line.is_removed())
+            .collect();
         let mut session = TypingSession::new(specs);
         if let Some(saved) = saved_files.and_then(|m| m.get(path)).map(String::as_str) {
             session.restore(saved);
@@ -183,7 +183,7 @@ fn build_lesson_sessions(
             .cloned()
             .unwrap_or_else(|| lesson.active_file.clone())
     };
-    (statuses, sessions, active_typing_file)
+    (sessions, active_typing_file)
 }
 
 fn serialize_lesson_sessions(
@@ -303,7 +303,6 @@ impl CodeStepApp {
             compiler_error_map: BTreeMap::new(),
             active_typing_file: String::new(),
             file_sessions: BTreeMap::new(),
-            file_diff_statuses: BTreeMap::new(),
             saved_files_by_lesson: HashMap::new(),
             lesson_target_lens: HashMap::new(),
             hovered_note: None,
@@ -434,7 +433,7 @@ impl CodeStepApp {
                 let saved_files = cp.typed_files_by_lesson.get(&lesson.id);
                 let legacy_saved = cp.typed_by_lesson.get(&lesson.id).map(String::as_str);
                 if saved_files.is_some() || legacy_saved.is_some_and(|s| !s.is_empty()) {
-                    let (_, sessions, _) =
+                    let (sessions, _) =
                         build_lesson_sessions(course, ch_idx, l_idx, saved_files, legacy_saved);
                     let (_, _, _, _, _, done) = aggregate_sessions_stats(&sessions);
                     if done {
@@ -492,7 +491,6 @@ impl CodeStepApp {
         let mut lesson_target_lens = HashMap::new();
         let mut lesson_matched_cache = HashMap::new();
         let mut saved_files_by_lesson: HashMap<String, BTreeMap<String, String>> = HashMap::new();
-        let mut active_statuses = BTreeMap::new();
         let mut active_sessions = BTreeMap::new();
         let mut active_typing_file = String::new();
 
@@ -503,7 +501,7 @@ impl CodeStepApp {
                     .typed_by_lesson
                     .get(&lesson.id)
                     .map(String::as_str);
-                let (statuses, sessions, default_file) =
+                let (sessions, default_file) =
                     build_lesson_sessions(&course, ch_idx, l_idx, saved_files, legacy_saved);
                 let (_, total_target, total_matched, _, _, _) = aggregate_sessions_stats(&sessions);
                 lesson_target_lens.insert(lesson.id.clone(), total_target);
@@ -515,7 +513,6 @@ impl CodeStepApp {
                     saved_files_by_lesson.insert(lesson.id.clone(), serialized);
                 }
                 if ch_idx == selected_chapter && l_idx == selected_lesson {
-                    active_statuses = statuses;
                     active_sessions = sessions;
                     active_typing_file = default_file;
                 }
@@ -536,7 +533,6 @@ impl CodeStepApp {
         self.terminal_output = "Press ⌃ ↵ (Run) to compile your code.".into();
         self.compiler_error_lines.clear();
         self.compiler_error_map.clear();
-        self.file_diff_statuses = active_statuses;
         self.file_sessions = active_sessions;
         self.active_typing_file = active_typing_file;
         self.saved_files_by_lesson = saved_files_by_lesson;
@@ -801,32 +797,23 @@ impl CodeStepApp {
         {
             toml.clone()
         } else {
-            let prev_files =
-                course.previous_lesson_files(self.selected_chapter, self.selected_lesson);
-            if let Some(deleted_src) = prev_files.get(path) {
-                format!(
-                    "// {path} (deleted in this lesson)\n{}",
-                    codestep::syntax::strip_source_annotations(deleted_src)
-                )
-            } else {
-                let mut found: Option<String> = None;
-                'outer: for (c_idx, chapter) in course.chapters.iter().enumerate() {
-                    for (l_idx, l) in chapter.lessons.iter().enumerate() {
-                        if let Some(src) = l.resolved_files().get(path) {
-                            found = Some(src.clone());
-                        }
-                        if c_idx == self.selected_chapter && l_idx == self.selected_lesson {
-                            break 'outer;
-                        }
+            let mut found = None;
+            'outer: for (c_idx, chapter) in course.chapters.iter().enumerate() {
+                for (l_idx, l) in chapter.lessons.iter().enumerate() {
+                    if let Some(src) = l.resolved_files().get(path) {
+                        found = Some(src.clone());
+                    }
+                    if c_idx == self.selected_chapter && l_idx == self.selected_lesson {
+                        break 'outer;
                     }
                 }
-                found.unwrap_or_else(|| {
-                    format!(
-                        "// {path}\n// Part of the {} workspace.\n",
-                        course.project_root_name()
-                    )
-                })
             }
+            found.unwrap_or_else(|| {
+                format!(
+                    "// {path}\n// Part of the {} workspace.\n",
+                    course.project_root_name()
+                )
+            })
         };
 
         codestep::syntax::strip_source_annotations(&raw_source)
@@ -950,9 +937,8 @@ impl CodeStepApp {
         self.selector_open = false;
 
         let saved_files = self.saved_files_by_lesson.get(&next_lesson.id);
-        let (statuses, sessions, active_typing_file) =
+        let (sessions, active_typing_file) =
             build_lesson_sessions(&course, chapter_idx, lesson_idx, saved_files, None);
-        self.file_diff_statuses = statuses;
         self.file_sessions = sessions;
         self.active_typing_file = active_typing_file;
         self.compiler_error_lines.clear();
@@ -1501,10 +1487,9 @@ impl CodeStepApp {
                             .w(px(metrics.preview_modal_w))
                             .h(px(metrics.preview_modal_h))
                             .p(card_pad)
-                            .rounded_xl()
-                            .bg(rgb(palette::BG_WINDOW))
+                            .bg(rgb(chrome::CANVAS))
                             .border_1()
-                            .border_color(rgb(palette::ACCENT_CYAN))
+                            .border_color(rgb(chrome::LINE))
                             .shadow_lg()
                             .flex()
                             .flex_col()
@@ -1552,6 +1537,7 @@ impl CodeStepApp {
                                     )
                                     .child(
                                         Button::new("preview-close-btn")
+                                            .rounded(px(0.0))
                                             .secondary()
                                             .small()
                                             .icon(IconName::Close)
@@ -1585,7 +1571,6 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let is_removed = line.is_removed();
         let is_editable = line.is_editable();
         let is_active_line = is_editable && !is_readonly_view && line_idx == session.cursor_line;
         let actual_chars: Vec<char> = if !is_editable || is_readonly_view {
@@ -1606,7 +1591,6 @@ impl CodeStepApp {
         };
         let has_typing_err = !is_readonly_view && session.line_has_typing_error(line_idx);
         let has_compiler_err = !is_readonly_view
-            && !is_removed
             && self.compiler_error_lines.contains(&line_idx)
             && session.compiler_error_lines.contains(&line_idx);
         let line_has_error = has_typing_err || has_compiler_err;
@@ -1625,13 +1609,9 @@ impl CodeStepApp {
 
         while span_idx < line.spans.len() {
             let first_span = &line.spans[span_idx];
-            let group_info = if !is_removed {
-                first_span
-                    .note_group
-                    .and_then(|gid| first_span.note.as_ref().map(|n| (gid, n.clone())))
-            } else {
-                None
-            };
+            let group_info = first_span
+                .note_group
+                .and_then(|gid| first_span.note.as_ref().map(|n| (gid, n.clone())));
             let group_end = if let Some((gid, _)) = &group_info {
                 let mut end = span_idx + 1;
                 while end < line.spans.len() && line.spans[end].note_group == Some(*gid) {
@@ -1648,16 +1628,6 @@ impl CodeStepApp {
                 let cur_idx = span_idx + offset;
 
                 for target_ch in span.text.chars() {
-                    if is_removed {
-                        let ch_el = div()
-                            .border_b_2()
-                            .border_color(rgba(0x00000000))
-                            .line_through()
-                            .text_color(rgba(0xf43f5e99))
-                            .child(target_ch.to_string());
-                        char_elements.push(ch_el);
-                        continue;
-                    }
                     if !is_editable {
                         let ch_el = div()
                             .border_b_2()
@@ -1724,7 +1694,6 @@ impl CodeStepApp {
                         div()
                             .ml_1()
                             .px_1()
-                            .rounded_sm()
                             .bg(rgba(chrome::ACCENT_SOFT))
                             .border_b_2()
                             .border_color(rgb(palette::ACCENT_AMBER))
@@ -1765,7 +1734,6 @@ impl CodeStepApp {
                     .relative()
                     .flex()
                     .flex_row()
-                    .rounded_sm()
                     .cursor_pointer()
                     .border_b_1()
                     .border_color(rgba((accent << 8) | if is_active { 0xe0 } else { 0x80 }))
@@ -1850,7 +1818,6 @@ impl CodeStepApp {
             span_elements.push(
                 div()
                     .px_1()
-                    .rounded_sm()
                     .bg(rgba(chrome::ACCENT_SOFT))
                     .border_b_2()
                     .border_color(rgb(chrome::ACCENT))
@@ -1861,16 +1828,8 @@ impl CodeStepApp {
             );
         }
 
-        let line_num_label = match line.kind {
-            LineKind::Removed => " -".to_string(),
-            LineKind::Context => session
-                .compiled_line_number(line_idx)
-                .map_or_else(|| "··".to_string(), |n| format!("{n:02}")),
-            LineKind::Added => session
-                .compiled_line_number(line_idx)
-                .map_or_else(|| format!("{:02}", line_idx + 1), |n| format!("{n:02}")),
-        };
-        let line_num_color = if is_removed || line_has_error {
+        let line_num_label = format!("{:02}", line_idx + 1);
+        let line_num_color = if line_has_error {
             palette::TEXT_ERROR
         } else if is_active_line {
             chrome::ACCENT
@@ -1892,19 +1851,15 @@ impl CodeStepApp {
             .items_start()
             .min_h(px(line_height))
             .px_1p5()
-            .rounded_sm()
             .border_l_2()
-            .border_color(if is_removed {
-                rgba(0xf43f5e66)
-            } else if line_has_error {
+            .border_color(if line_has_error {
                 rgb(palette::TEXT_ERROR)
             } else if is_active_line {
                 rgb(chrome::ACCENT)
             } else {
                 rgba(0x00000000)
             })
-            .when(is_removed, |el| el.bg(rgba(0xf43f5e0c)))
-            .when(line_has_error && !is_removed, |el| el.bg(rgba(0xf43f5e14)))
+            .when(line_has_error, |el| el.bg(rgba(0xf43f5e14)))
             .when(is_active_line && !line_has_error, |el| {
                 el.bg(rgb(chrome::ACTIVE_LINE))
             })
@@ -1955,6 +1910,24 @@ impl CodeStepApp {
             )
     }
 
+    fn note_markdown(&self, id: impl Into<gpui::ElementId>, text: &str, accent: u32) -> TextView {
+        TextView::markdown(id, text.to_owned())
+            .w_full()
+            .whitespace_normal()
+            .selectable(false)
+            .scrollable(false)
+            .markdown_extensions(MarkdownExtensions::default().raw_html(false))
+            // Inline lesson notes are text, not a surface for fetching course-authored images.
+            .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
+            .inline_code_style(
+                StyleRefinement::default()
+                    .font_family(self.code_font_family)
+                    .text_color(rgb(accent))
+                    .bg(rgba((accent << 8) | 0x20))
+                    .px(px(2.0)),
+            )
+    }
+
     fn render_typing_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
         let note = self.typing_note.as_ref().map(|(_, _, note)| note);
         let accent = note.and_then(|note| note.accent).unwrap_or(chrome::ACCENT);
@@ -1977,7 +1950,6 @@ impl CodeStepApp {
                     86.0
                 },
             ))
-            .rounded_sm()
             .bg(rgb(chrome::PANEL))
             .border_l_2()
             .border_color(rgba(
@@ -1994,19 +1966,15 @@ impl CodeStepApp {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(accent))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .font_family(chrome::MONO)
-                            .child("// lesson note"),
-                    )
+                    .child(div().flex_shrink_0().child("// lesson note"))
                     .when_some(note.and_then(|note| note.title.as_ref()), |row, title| {
                         row.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(rgb(chrome::TEXT))
-                                .child(title.clone()),
+                            div().min_w_0().max_h(px(18.0)).overflow_hidden().child(
+                                self.note_markdown("typing-note-title", title, accent)
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(chrome::TEXT)),
+                            ),
                         )
                     }),
             )
@@ -2020,7 +1988,11 @@ impl CodeStepApp {
                     .text_xs()
                     .text_color(rgb(chrome::MUTED))
                     .whitespace_normal()
-                    .child(body.to_owned()),
+                    .child(
+                        self.note_markdown("typing-note-markdown", body, accent)
+                            .text_xs()
+                            .text_color(rgb(chrome::MUTED)),
+                    ),
             )
     }
 
@@ -2041,26 +2013,11 @@ impl CodeStepApp {
         let close_id: SharedString = format!("note-close-{line_idx}-{note_group}").into();
         let has_header = note.title.is_some() || is_pinned;
 
-        let body_paragraphs = note.body.split('\n').map(|para| {
-            if para.is_empty() {
-                div().h_1().into_any_element()
-            } else {
-                div()
-                    .text_xs()
-                    .text_color(rgb(chrome::MUTED))
-                    .whitespace_normal()
-                    .child(para.to_string())
-                    .into_any_element()
-            }
-        });
-
-        let body_col = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .flex_1()
-            .min_w_0()
-            .children(body_paragraphs);
+        let body_col = div().flex_1().min_w_0().child(
+            self.note_markdown("popover-note-markdown", &note.body, accent)
+                .text_xs()
+                .text_color(rgb(chrome::MUTED)),
+        );
 
         let card = div()
             .id(card_id)
@@ -2073,8 +2030,8 @@ impl CodeStepApp {
             )
             .w(px(metrics.tooltip_w))
             .max_w(px(metrics.tooltip_w))
+            .whitespace_normal()
             .p_2p5()
-            .rounded_sm()
             .bg(rgb(chrome::PANEL))
             .border_1()
             .border_color(rgba((accent << 8) | 0x55))
@@ -2101,23 +2058,28 @@ impl CodeStepApp {
                             .flex_1()
                             .when_some(note.title.as_ref(), |row, title| {
                                 row.child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(chrome::TEXT))
-                                        .whitespace_normal()
-                                        .child(title.clone()),
+                                    div().min_w_0().child(
+                                        self.note_markdown("popover-note-title", title, accent)
+                                            .text_sm()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(chrome::TEXT)),
+                                    ),
                                 )
                             }),
                     )
                     .when(is_pinned, |row| {
-                        row.child(Button::new(close_id).ghost().xsmall().label("×").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.pinned_note = None;
-                                window.focus(&this.focus_handle, cx);
-                                cx.notify();
-                            }),
-                        ))
+                        row.child(
+                            Button::new(close_id)
+                                .rounded(px(0.0))
+                                .ghost()
+                                .xsmall()
+                                .label("×")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.pinned_note = None;
+                                    window.focus(&this.focus_handle, cx);
+                                    cx.notify();
+                                })),
+                        )
                     }),
             )
             .child(body_col)
@@ -2201,11 +2163,10 @@ impl Render for CodeStepApp {
         let mut has_notes = false;
         if !is_readonly && let Some(session) = self.active_session() {
             for (line_idx, line) in session.lines.iter().enumerate() {
-                has_notes |= !line.is_removed()
-                    && line
-                        .spans
-                        .iter()
-                        .any(|span| span.note.is_some() && span.note_group.is_some());
+                has_notes |= line
+                    .spans
+                    .iter()
+                    .any(|span| span.note.is_some() && span.note_group.is_some());
                 line_elements.push(self.render_line(session, line_idx, line, false, &metrics, cx));
             }
         }
@@ -2216,7 +2177,6 @@ impl Render for CodeStepApp {
             .id("code-card")
             .size_full()
             .p(px(metrics.code_card_pad))
-            .rounded_sm()
             .bg(rgb(chrome::EDITOR))
             .border_1()
             .border_color(rgb(chrome::LINE))
@@ -2245,7 +2205,6 @@ impl Render for CodeStepApp {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .font_family(chrome::MONO)
                                     .text_xs()
                                     .text_color(rgb(chrome::ACCENT))
                                     .child("~/"),
@@ -2254,7 +2213,6 @@ impl Render for CodeStepApp {
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .font_family(chrome::MONO)
                                     .text_xs()
                                     .text_color(rgb(chrome::TEXT))
                                     .child(format!("{project_root}/{displayed_file}")),
@@ -2263,6 +2221,7 @@ impl Render for CodeStepApp {
                                 let active = active_typing_file.clone();
                                 row.child(
                                     Button::new("back-to-active-file-btn")
+                                        .rounded(px(0.0))
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::ArrowLeft)
@@ -2288,6 +2247,7 @@ impl Render for CodeStepApp {
                                     .gap_0p5()
                                     .child(
                                         Button::new("zoom-out-btn")
+                                            .rounded(px(0.0))
                                             .ghost()
                                             .xsmall()
                                             .icon(IconName::Minus)
@@ -2299,6 +2259,7 @@ impl Render for CodeStepApp {
                                     )
                                     .child(
                                         Button::new("zoom-reset-btn")
+                                            .rounded(px(0.0))
                                             .ghost()
                                             .xsmall()
                                             .label(format!("{}px", self.code_font_px as u32))
@@ -2310,6 +2271,7 @@ impl Render for CodeStepApp {
                                     )
                                     .child(
                                         Button::new("zoom-in-btn")
+                                            .rounded(px(0.0))
                                             .ghost()
                                             .xsmall()
                                             .icon(IconName::Plus)
@@ -2329,6 +2291,7 @@ impl Render for CodeStepApp {
                 card.child(
                     div().pb_2().child(
                         Button::new("try-guessing-game-challenge")
+                            .rounded(px(0.0))
                             .small()
                             .label("Try the guessing-game challenge")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2411,6 +2374,7 @@ impl Render for CodeStepApp {
                                 .gap_2()
                                 .child(
                                     Button::new("inline-run-btn")
+                                        .rounded(px(0.0))
                                         .ghost()
                                         .small()
                                         .icon(IconName::Play)
@@ -2433,6 +2397,7 @@ impl Render for CodeStepApp {
                                 .when_some(self.next_lesson_target(), |row, (nc, nl, label)| {
                                     row.child(
                                         Button::new("inline-next-btn")
+                                            .rounded(px(0.0))
                                             .ghost()
                                             .small()
                                             .on_click(cx.listener(move |this, _, w, cx| {
@@ -2532,6 +2497,7 @@ impl Render for CodeStepApp {
             .p(px(metrics.root_pad))
             .gap(px(metrics.root_gap))
             .bg(rgb(chrome::CANVAS))
+            .font_family(self.code_font_family)
             .text_color(rgb(chrome::TEXT))
             .child(self.render_topbar(&metrics, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(main_area))
@@ -2556,6 +2522,7 @@ impl Render for CodeStepApp {
                             .gap_1()
                             .child(
                                 Button::new("sidebar-dock-tab")
+                                    .rounded(px(0.0))
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::FolderOpen)
@@ -2572,6 +2539,7 @@ impl Render for CodeStepApp {
                             )
                             .child(
                                 Button::new("lore-dock-tab")
+                                    .rounded(px(0.0))
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::BookOpen)
@@ -2588,6 +2556,7 @@ impl Render for CodeStepApp {
                             )
                             .child(
                                 Button::new("terminal-dock-tab")
+                                    .rounded(px(0.0))
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::SquareTerminal)
@@ -2624,7 +2593,6 @@ impl Render for CodeStepApp {
 
 fn dock_label(label: &'static str, active: bool) -> impl IntoElement {
     div()
-        .font_family(chrome::MONO)
         .text_xs()
         .text_color(rgb(if active {
             chrome::ACCENT
@@ -2684,7 +2652,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeStepApp, note_for_typed_range};
+    use super::{CodeStepApp, build_lesson_sessions, note_for_typed_range};
     use codestep::syntax::parse_lesson_source;
     use codestep::typing::TypingSession;
     use std::collections::BTreeMap;
@@ -2737,6 +2705,39 @@ mod tests {
         assert_eq!(session.line_buffers[0], "hello");
         let note = note_for_typed_range(&session, 0).unwrap();
         assert_eq!(note.2.title.as_deref(), Some("Skip"));
+    }
+
+    #[test]
+    fn guessing_game_diff_keeps_only_the_current_file_with_saved_progress_and_line_numbers() {
+        let courses = codestep::courses::bundled_courses();
+        let course = courses
+            .iter()
+            .find(|course| course.slug == "rust-the-book")
+            .unwrap();
+        let path = "src/main.rs";
+        let saved = "    println!";
+        let saved_files = BTreeMap::from([(path.to_string(), saved.to_string())]);
+        let (mut files, active_file) =
+            build_lesson_sessions(course, 1, 1, Some(&saved_files), None);
+        assert_eq!(active_file, path);
+        let session = files.remove(path).unwrap();
+        assert!(!session.lines.iter().any(|line| line.is_removed()));
+        assert!(
+            !session
+                .target_lines
+                .iter()
+                .any(|line| line.contains("Hello, world!"))
+        );
+        let idx = session
+            .target_lines
+            .iter()
+            .position(|line| line.contains("Guess the number!"))
+            .unwrap();
+        assert!(session.lines[idx].is_editable());
+        assert_eq!(session.line_buffers[idx], saved);
+        assert_eq!(session.display_index_for_compiled_line(4), Some(idx));
+        assert_eq!(session.compiled_line_number(idx), Some(4));
+        assert!(!session.assemble_source().contains("Hello, world!"));
     }
 
     #[test]
