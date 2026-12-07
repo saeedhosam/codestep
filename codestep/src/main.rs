@@ -30,8 +30,8 @@ use gpui_component::text::{MarkdownExtensions, TextView};
 use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable};
 use gpui_platform::application;
 use layout::{
-    LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
-    SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
+    EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
+    PROJECT_AUTOCOLLAPSE_WIDTH, SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
 };
 use preview::PreviewView;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1781,7 +1781,9 @@ impl CodeStepApp {
 
             if let Some((note_group, note)) = group_info {
                 let group_id: SharedString = format!("tok-{line_idx}-{note_group}").into();
-                let accent = note.accent.unwrap_or(chrome::ACCENT);
+                // Notes are not diagnostics. Keep their visual cues separate
+                // from error and warning colors, even for imported courses.
+                let accent = chrome::ACCENT;
                 let is_hovered = self
                     .hovered_note
                     .as_ref()
@@ -1811,8 +1813,12 @@ impl CodeStepApp {
                     .flex_row()
                     .cursor_pointer()
                     .border_b_1()
-                    .border_color(rgba((accent << 8) | if is_active { 0xe0 } else { 0x80 }))
-                    .when(is_active, |el| el.bg(rgba((accent << 8) | 0x1e)))
+                    .border_color(rgba(if is_active {
+                        (accent << 8) | 0xa8
+                    } else {
+                        (chrome::MUTED << 8) | 0x86
+                    }))
+                    .when(is_active, |el| el.bg(rgba((accent << 8) | 0x0d)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
                             this.hovered_note = Some((line_idx, note_group, hover_note.clone()));
@@ -2073,7 +2079,7 @@ impl CodeStepApp {
 
     fn render_typing_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
         let note = self.typing_note.as_ref().map(|(_, _, note)| note);
-        let accent = note.and_then(|note| note.accent).unwrap_or(chrome::ACCENT);
+        let accent = chrome::ACCENT;
         let body = note.map_or("Type the underlined code to see its note here.", |note| {
             note.body.as_str()
         });
@@ -2094,9 +2100,9 @@ impl CodeStepApp {
                 },
             ))
             .bg(rgb(chrome::NOTE))
-            .border_l_2()
+            .border_l_1()
             .border_color(rgba(
-                (accent << 8) | if note.is_some() { 0xc0 } else { 0x44 },
+                (accent << 8) | if note.is_some() { 0x80 } else { 0x44 },
             ))
             .child(
                 div()
@@ -2149,7 +2155,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let accent = note.accent.unwrap_or(chrome::ACCENT);
+        let accent = chrome::ACCENT;
         let open_below = line_idx < 3;
         let priority = if is_pinned { 5 } else { 3 };
         let card_id: SharedString = format!("note-{line_idx}-{note_group}-{priority}").into();
@@ -2564,7 +2570,7 @@ impl Render for CodeStepApp {
             )
             .child(
                 resizable_panel()
-                    .size_range(px(320.0)..px(2600.0))
+                    .size_range(px(EDITOR_MIN_WIDTH)..px(2600.0))
                     .when(self.sidebar_open, |p| p.pl(half_gutter))
                     .when(self.lore_open, |p| p.pr(half_gutter))
                     .child(code_card),
@@ -2574,7 +2580,7 @@ impl Render for CodeStepApp {
                     .visible(self.lore_open)
                     .fixed()
                     .size(px(metrics.lore_sidebar_w))
-                    .size_range(px(180.0)..px(420.0))
+                    .size_range(px(LORE_MIN_WIDTH)..px(metrics.lore_sidebar_w))
                     .when(self.lore_open, |p| {
                         p.pl(half_gutter)
                             .child(self.render_lore_sidebar(self.current_lesson(), &metrics))

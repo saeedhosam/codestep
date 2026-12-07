@@ -9,6 +9,9 @@ pub const LORE_AUTOCOLLAPSE_WIDTH: f32 = 1120.0;
 pub const SINGLE_SIDEBAR_WIDTH: f32 = 960.0;
 /// Width below which the left Project sidebar automatically collapses on resize.
 pub const PROJECT_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
+pub const EDITOR_MIN_WIDTH: f32 = 320.0;
+pub const LORE_MIN_WIDTH: f32 = 180.0;
+pub const LORE_MAX_WIDTH: f32 = 420.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenTier {
@@ -59,7 +62,16 @@ impl LayoutMetrics {
         };
 
         let project_sidebar_w = (vp_w * 0.165).clamp(184.0, 268.0);
-        let lore_sidebar_w = (vp_w * 0.215).clamp(220.0, 340.0);
+        // Open Book notes at their widest usable size. On compact windows the
+        // lanes are mutually exclusive, so no space for Files needs reserving.
+        let project_reserve = if vp_w < SINGLE_SIDEBAR_WIDTH {
+            0.0
+        } else {
+            project_sidebar_w
+        };
+        let lore_sidebar_w =
+            (vp_w - root_pad * 2.0 - project_reserve - EDITOR_MIN_WIDTH - panel_gap)
+                .clamp(LORE_MIN_WIDTH, LORE_MAX_WIDTH);
         let terminal_h = (vp_h * 0.27).clamp(140.0, 300.0);
 
         let max_selector_w = (vp_w - 48.0).max(220.0);
@@ -184,6 +196,23 @@ mod tests {
                 "tooltip width {} overflows {w}",
                 m.tooltip_w
             );
+        }
+    }
+
+    #[test]
+    fn book_notes_start_wide_without_squeezing_the_editor() {
+        for width in [760.0, 800.0, 959.0, 960.0, 1100.0, 1440.0, 1920.0] {
+            let m = LayoutMetrics::from_viewport(size(px(width), px(780.0)));
+            let files = if width < SINGLE_SIDEBAR_WIDTH {
+                0.0
+            } else {
+                m.project_sidebar_w
+            };
+            assert!((LORE_MIN_WIDTH..=LORE_MAX_WIDTH).contains(&m.lore_sidebar_w));
+            assert!(m.lore_sidebar_w + files + EDITOR_MIN_WIDTH + m.root_pad * 2.0 <= width);
+            if width >= 1100.0 {
+                assert_eq!(m.lore_sidebar_w, LORE_MAX_WIDTH);
+            }
         }
     }
 
