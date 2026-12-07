@@ -168,12 +168,17 @@ fn build_lesson_sessions(
             .filter(|line| !line.is_removed())
             .collect();
         let mut session = TypingSession::new(specs);
-        if let Some(saved) = saved_files.and_then(|m| m.get(path)).map(String::as_str) {
-            session.restore(saved);
-        } else if path == &lesson.active_file
-            && let Some(legacy) = legacy_saved
-        {
-            session.restore(legacy);
+        let saved = saved_files
+            .and_then(|files| files.get(path))
+            .map(String::as_str)
+            .or_else(|| {
+                (path == &lesson.active_file)
+                    .then_some(legacy_saved)
+                    .flatten()
+            });
+        if let Some(saved) = saved {
+            let migrated = migrate_starter_progress(course, lesson, path, saved, &session);
+            session.restore(&migrated);
         }
         sessions.insert(path.clone(), session);
     }
@@ -188,6 +193,47 @@ fn build_lesson_sessions(
             .unwrap_or_else(|| lesson.active_file.clone())
     };
     (sessions, active_typing_file)
+}
+
+/// Versions through 8 stored one buffer per line of the entire starter
+/// program. Version 9 keeps the function and only asks for its print line.
+fn migrate_starter_progress<'a>(
+    course: &CourseBundle,
+    lesson: &LessonData,
+    path: &str,
+    saved: &'a str,
+    session: &TypingSession,
+) -> std::borrow::Cow<'a, str> {
+    if course.slug != "rust-the-book"
+        || course.version < 9
+        || !matches!(lesson.id.as_str(), "rb_c1e02" | "rb_s2g00")
+        || path != "src/main.rs"
+        || !saved.contains('\n')
+        || saved.trim_start().starts_with("println!")
+    {
+        return saved.into();
+    }
+    let Some(target) = session
+        .lines
+        .iter()
+        .zip(&session.target_lines)
+        .find_map(|(line, text)| {
+            (line.is_editable() && !text.trim().is_empty()).then_some(text.as_str())
+        })
+    else {
+        return saved.into();
+    };
+    if saved.trim_end() == "fn main() {\n    println!(\"Hello, world!\");\n}" {
+        return target.to_owned().into();
+    }
+    let previous_print = saved.lines().nth(1).unwrap_or_default();
+    target
+        .chars()
+        .zip(previous_print.chars())
+        .take_while(|(new, old)| new == old)
+        .map(|(ch, _)| ch)
+        .collect::<String>()
+        .into()
 }
 
 fn serialize_lesson_sessions(
@@ -2805,7 +2851,9 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeStepApp, build_lesson_sessions, note_for_typed_range};
+    use super::{
+        CodeStepApp, aggregate_sessions_stats, build_lesson_sessions, note_for_typed_range,
+    };
     use codestep::syntax::parse_lesson_source;
     use codestep::typing::TypingSession;
     use std::collections::BTreeMap;
@@ -2891,6 +2939,33 @@ mod tests {
         assert_eq!(session.display_index_for_compiled_line(4), Some(idx));
         assert_eq!(session.compiled_line_number(idx), Some(4));
         assert!(!session.assemble_source().contains("Hello, world!"));
+    }
+
+    #[test]
+    fn shorter_rust_starter_lessons_preserve_old_progress() {
+        let course = codestep::courses::bundled_courses().remove(0);
+        let path = "src/main.rs";
+        for (chapter, lesson, greeting) in [(0, 1, "Hello, Cargo!"), (1, 0, "Guessing game ready!")]
+        {
+            let saved = BTreeMap::from([(
+                path.to_owned(),
+                "fn main() {\n    println!(\"Hello, world!\");\n}".to_owned(),
+            )]);
+            let (sessions, _) = build_lesson_sessions(&course, chapter, lesson, Some(&saved), None);
+            let (_, _, _, errors, _, done) = aggregate_sessions_stats(&sessions);
+            assert!(done);
+            assert_eq!(errors, 0);
+            assert!(sessions[path].assemble_source().contains(greeting));
+
+            let (sessions, _) = build_lesson_sessions(
+                &course,
+                chapter,
+                lesson,
+                None,
+                Some("fn main() {\n    printl\n"),
+            );
+            assert_eq!(sessions[path].serialize_progress().trim_end(), "    printl");
+        }
     }
 
     #[test]
