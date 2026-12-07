@@ -453,6 +453,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cargo_and_game_setup_each_teach_one_new_line() {
+        let course = bundled_courses().remove(0);
+        for (chapter, lesson, greeting) in [(0, 1, "Hello, Cargo!"), (1, 0, "Guess the number!")] {
+            let previous = course.previous_lesson_files(chapter, lesson);
+            let lesson = &course.chapters[chapter].lessons[lesson];
+            let path = "src/main.rs";
+            let lines = crate::diff::parse_lesson_file_with_diff(
+                Some(previous[path].as_str()),
+                &lesson.files[path],
+            );
+            let edits: Vec<String> = lines
+                .iter()
+                .filter(|line| line.is_editable())
+                .map(|line| line.spans.iter().map(|span| span.text.as_str()).collect())
+                .filter(|line: &String| !line.trim().is_empty())
+                .collect();
+            assert_eq!(edits, [format!("    println!(\"{greeting}\");")]);
+        }
+    }
+
+    #[test]
     fn bundled_courses_load_offline_with_lessons() {
         let courses = bundled_courses();
         assert!(!courses.is_empty(), "expected at least 1 bundled course");
