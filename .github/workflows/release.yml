@@ -1,16 +1,16 @@
-name: Release CodeStep
+name: Release CodeStep v0.1.9
 
 on:
   push:
-    tags:
-      - "v*.*.*"
-  workflow_dispatch:
+    branches: ["release/v0.1.9"]
+    paths: [".github/workflows/release.yml"]
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  RELEASE_TAG: v0.1.9
 
 jobs:
   verify:
@@ -84,7 +84,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${RELEASE_TAG}"
           RAW_VERSION="${TAG#v}"
           if [[ "$RAW_VERSION" =~ ^[0-9] ]]; then
             VERSION="$RAW_VERSION"
@@ -217,7 +217,7 @@ jobs:
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${RELEASE_TAG}"
           RAW_VERSION="${TAG#v}"
           VERSION="${RAW_VERSION:-0.1.0}"
 
@@ -293,7 +293,7 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
 
           # --- codestep ---
           $stage = "codestep-$tag-x86_64-windows"
@@ -332,7 +332,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'saeedhosam/codestep' && github.ref == 'refs/heads/release/v0.1.9'
     permissions:
       contents: write
     steps:
@@ -348,7 +348,13 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          tag_name: v0.1.9
+          target_commitish: bc2f288dc721e45cea4b5000d4b115acef2e3d20
+          prerelease: false
+          body: |
+            Try the standalone challenge in the last Rust guessing-game lesson. It has a blank editor, an optional hint, and three behavior checks.
+
+            Prebuilt packages don’t require compiling CodeStep. Running lessons and checking your Rust code still require a local Rust toolchain and its linker.
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/*
