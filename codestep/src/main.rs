@@ -10,6 +10,7 @@ mod shortcuts;
 mod sidebar;
 mod terminal;
 mod topbar;
+mod workspace_chrome;
 
 use courses::{
     CourseSummary, delete_installed_course, download_course, fetch_catalog, list_installed_courses,
@@ -25,9 +26,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
-use gpui_component::{
-    Icon, IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable,
-};
+use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable};
 use gpui_platform::application;
 use layout::{
     LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
@@ -40,6 +39,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 use typing::TypingSession;
+use workspace_chrome as chrome;
 
 type LessonNote = (usize, u32, TokenNote);
 
@@ -125,6 +125,7 @@ pub(crate) struct CodeStepApp {
     readonly_editor: Option<Entity<EditorState>>,
     challenge: challenge::ChallengeView,
     code_font_px: f32,
+    code_font_family: &'static str,
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
     pending_terminal_scroll: bool,
@@ -246,6 +247,16 @@ impl CodeStepApp {
         } else {
             14.0
         };
+        let code_font_family = if cx
+            .text_system()
+            .all_font_names()
+            .iter()
+            .any(|family| family == "JetBrainsMono Nerd Font")
+        {
+            "JetBrainsMono Nerd Font"
+        } else {
+            chrome::MONO
+        };
         let preview_view = cx.new(|_| PreviewView::new());
         let course_progress_cache: HashMap<String, (usize, usize)> = installed_courses
             .iter()
@@ -304,6 +315,7 @@ impl CodeStepApp {
             readonly_editor: None,
             challenge: challenge::ChallengeView::default(),
             code_font_px,
+            code_font_family,
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
             pending_terminal_scroll: false,
@@ -1700,8 +1712,8 @@ impl CodeStepApp {
 
                     if is_cursor {
                         ch_el = ch_el
-                            .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                            .border_color(rgb(palette::ACCENT_CYAN));
+                            .bg(rgba(chrome::ACCENT_SOFT))
+                            .border_color(rgb(chrome::ACCENT));
                     }
 
                     char_elements.push(ch_el);
@@ -1713,7 +1725,7 @@ impl CodeStepApp {
                             .ml_1()
                             .px_1()
                             .rounded_sm()
-                            .bg(rgba(palette::ACCENT_CYAN_SOFT))
+                            .bg(rgba(chrome::ACCENT_SOFT))
                             .border_b_2()
                             .border_color(rgb(palette::ACCENT_AMBER))
                             .text_color(rgb(palette::ACCENT_AMBER))
@@ -1725,7 +1737,7 @@ impl CodeStepApp {
 
             if let Some((note_group, note)) = group_info {
                 let group_id: SharedString = format!("tok-{line_idx}-{note_group}").into();
-                let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
+                let accent = note.accent.unwrap_or(chrome::ACCENT);
                 let is_hovered = self
                     .hovered_note
                     .as_ref()
@@ -1826,8 +1838,8 @@ impl CodeStepApp {
                     .child(visible.to_string());
                 if is_cursor {
                     el = el
-                        .bg(rgba(palette::ACCENT_CYAN_SOFT))
-                        .border_color(rgb(palette::ACCENT_CYAN));
+                        .bg(rgba(chrome::ACCENT_SOFT))
+                        .border_color(rgb(chrome::ACCENT));
                 }
                 span_elements.push(el.into_any_element());
             }
@@ -1839,10 +1851,10 @@ impl CodeStepApp {
                 div()
                     .px_1()
                     .rounded_sm()
-                    .bg(rgba(palette::ACCENT_CYAN_SOFT))
+                    .bg(rgba(chrome::ACCENT_SOFT))
                     .border_b_2()
-                    .border_color(rgb(palette::ACCENT_CYAN))
-                    .text_color(rgb(palette::ACCENT_CYAN))
+                    .border_color(rgb(chrome::ACCENT))
+                    .text_color(rgb(chrome::ACCENT))
                     .text_xs()
                     .child("↵")
                     .into_any_element(),
@@ -1861,11 +1873,11 @@ impl CodeStepApp {
         let line_num_color = if is_removed || line_has_error {
             palette::TEXT_ERROR
         } else if is_active_line {
-            palette::ACCENT_CYAN
+            chrome::ACCENT
         } else if !is_editable && !is_readonly_view {
-            palette::TEXT_GHOST
+            chrome::MUTED
         } else {
-            palette::TEXT_LINE_NUM
+            chrome::MUTED
         };
 
         let line_height = (self.code_font_px * 1.85).max(20.0);
@@ -1887,13 +1899,15 @@ impl CodeStepApp {
             } else if line_has_error {
                 rgb(palette::TEXT_ERROR)
             } else if is_active_line {
-                rgb(palette::ACCENT_CYAN)
+                rgb(chrome::ACCENT)
             } else {
                 rgba(0x00000000)
             })
             .when(is_removed, |el| el.bg(rgba(0xf43f5e0c)))
             .when(line_has_error && !is_removed, |el| el.bg(rgba(0xf43f5e14)))
-            .when(is_active_line && !line_has_error, |el| el.bg(rgb(0x131823)))
+            .when(is_active_line && !line_has_error, |el| {
+                el.bg(rgb(chrome::ACTIVE_LINE))
+            })
             .when(is_editable, |el| {
                 el.cursor_pointer().on_mouse_down(
                     MouseButton::Left,
@@ -1943,9 +1957,7 @@ impl CodeStepApp {
 
     fn render_typing_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
         let note = self.typing_note.as_ref().map(|(_, _, note)| note);
-        let accent = note
-            .and_then(|note| note.accent)
-            .unwrap_or(palette::ACCENT_CYAN);
+        let accent = note.and_then(|note| note.accent).unwrap_or(chrome::ACCENT);
         let body = note.map_or("Type the underlined code to see its note here.", |note| {
             note.body.as_str()
         });
@@ -1965,8 +1977,8 @@ impl CodeStepApp {
                     86.0
                 },
             ))
-            .rounded_md()
-            .bg(rgb(palette::BG_WINDOW))
+            .rounded_sm()
+            .bg(rgb(chrome::PANEL))
             .border_l_2()
             .border_color(rgba(
                 (accent << 8) | if note.is_some() { 0xc0 } else { 0x44 },
@@ -1982,13 +1994,18 @@ impl CodeStepApp {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(accent))
-                    .child(div().flex_shrink_0().child("LESSON NOTE"))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .font_family(chrome::MONO)
+                            .child("// lesson note"),
+                    )
                     .when_some(note.and_then(|note| note.title.as_ref()), |row, title| {
                         row.child(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .text_color(rgb(palette::TEXT_TYPED))
+                                .text_color(rgb(chrome::TEXT))
                                 .child(title.clone()),
                         )
                     }),
@@ -2001,7 +2018,7 @@ impl CodeStepApp {
                     .overflow_scroll()
                     .track_scroll(&self.typing_note_scroll)
                     .text_xs()
-                    .text_color(rgb(palette::TEXT_MUTED))
+                    .text_color(rgb(chrome::MUTED))
                     .whitespace_normal()
                     .child(body.to_owned()),
             )
@@ -2017,7 +2034,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let accent = note.accent.unwrap_or(palette::ACCENT_CYAN);
+        let accent = note.accent.unwrap_or(chrome::ACCENT);
         let open_below = line_idx < 3;
         let priority = if is_pinned { 5 } else { 3 };
         let card_id: SharedString = format!("note-{line_idx}-{note_group}-{priority}").into();
@@ -2030,7 +2047,7 @@ impl CodeStepApp {
             } else {
                 div()
                     .text_xs()
-                    .text_color(rgb(palette::TEXT_MUTED))
+                    .text_color(rgb(chrome::MUTED))
                     .whitespace_normal()
                     .child(para.to_string())
                     .into_any_element()
@@ -2057,8 +2074,8 @@ impl CodeStepApp {
             .w(px(metrics.tooltip_w))
             .max_w(px(metrics.tooltip_w))
             .p_2p5()
-            .rounded_lg()
-            .bg(rgba(palette::BG_POPUP))
+            .rounded_sm()
+            .bg(rgb(chrome::PANEL))
             .border_1()
             .border_color(rgba((accent << 8) | 0x55))
             .shadow_lg()
@@ -2087,7 +2104,7 @@ impl CodeStepApp {
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(palette::TEXT_TYPED))
+                                        .text_color(rgb(chrome::TEXT))
                                         .whitespace_normal()
                                         .child(title.clone()),
                                 )
@@ -2199,11 +2216,10 @@ impl Render for CodeStepApp {
             .id("code-card")
             .size_full()
             .p(px(metrics.code_card_pad))
-            .rounded_xl()
-            .bg(rgb(palette::BG_CARD))
+            .rounded_sm()
+            .bg(rgb(chrome::EDITOR))
             .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
-            .font_family("JetBrainsMono Nerd Font")
+            .border_color(rgb(chrome::LINE))
             .flex()
             .flex_col()
             .child(
@@ -2211,7 +2227,7 @@ impl Render for CodeStepApp {
                     .pb_2p5()
                     .mb_2p5()
                     .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .border_color(rgb(chrome::LINE))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -2228,22 +2244,26 @@ impl Render for CodeStepApp {
                             .gap_2()
                             .child(
                                 div()
+                                    .flex_shrink_0()
+                                    .font_family(chrome::MONO)
+                                    .text_xs()
+                                    .text_color(rgb(chrome::ACCENT))
+                                    .child("~/"),
+                            )
+                            .child(
+                                div()
                                     .min_w_0()
                                     .truncate()
+                                    .font_family(chrome::MONO)
                                     .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(if is_readonly {
-                                        palette::ACCENT_AMBER
-                                    } else {
-                                        palette::ACCENT_CYAN
-                                    }))
+                                    .text_color(rgb(chrome::TEXT))
                                     .child(format!("{project_root}/{displayed_file}")),
                             )
                             .when(is_readonly, |row| {
                                 let active = active_typing_file.clone();
                                 row.child(
                                     Button::new("back-to-active-file-btn")
-                                        .primary()
+                                        .ghost()
                                         .xsmall()
                                         .icon(IconName::ArrowLeft)
                                         .label(format!("Back to {active_typing_file}"))
@@ -2342,6 +2362,7 @@ impl Render for CodeStepApp {
                     .child(
                         div()
                             .id("code-lines")
+                            .font_family(self.code_font_family)
                             .flex_1()
                             .min_h_0()
                             .w_full()
@@ -2364,7 +2385,7 @@ impl Render for CodeStepApp {
                         .mt_3()
                         .pt_2p5()
                         .border_t_1()
-                        .border_color(rgb(palette::BORDER_SUBTLE))
+                        .border_color(rgb(chrome::LINE))
                         .flex()
                         .flex_row()
                         .flex_wrap()
@@ -2376,7 +2397,7 @@ impl Render for CodeStepApp {
                             div()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(palette::ACCENT_EMERALD))
+                                .text_color(rgb(chrome::ACCENT))
                                 .child(format!(
                                     "Lesson {} complete · 100% accuracy",
                                     lesson_number
@@ -2390,7 +2411,7 @@ impl Render for CodeStepApp {
                                 .gap_2()
                                 .child(
                                     Button::new("inline-run-btn")
-                                        .success()
+                                        .ghost()
                                         .small()
                                         .icon(IconName::Play)
                                         .on_click(cx.listener(|this, _, w, cx| {
@@ -2405,14 +2426,14 @@ impl Render for CodeStepApp {
                                                 .child("Run")
                                                 .child(render_shortcut(
                                                     &["⌃", "↵"],
-                                                    palette::ACCENT_EMERALD,
+                                                    chrome::ACCENT,
                                                 )),
                                         ),
                                 )
                                 .when_some(self.next_lesson_target(), |row, (nc, nl, label)| {
                                     row.child(
                                         Button::new("inline-next-btn")
-                                            .primary()
+                                            .ghost()
                                             .small()
                                             .on_click(cx.listener(move |this, _, w, cx| {
                                                 this.select_lesson(nc, nl, w, cx);
@@ -2426,7 +2447,7 @@ impl Render for CodeStepApp {
                                                     .child(label)
                                                     .child(render_shortcut(
                                                         &["⌃", "."],
-                                                        palette::ACCENT_CYAN,
+                                                        chrome::ACCENT,
                                                     )),
                                             ),
                                     )
@@ -2460,111 +2481,25 @@ impl Render for CodeStepApp {
                     }),
             );
 
-        let workspace_row = div()
-            .flex()
-            .flex_row()
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .gap(px(metrics.panel_gap))
-            .child(
-                div()
-                    .id("left-dock-rail")
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .pt_1()
-                    .child(
-                        div()
-                            .id("sidebar-dock-tab")
-                            .w(px(28.0))
-                            .h(px(28.0))
-                            .rounded_md()
-                            .hover(|s| s.bg(rgb(palette::BG_BUTTON)))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.sidebar_open = !this.sidebar_open;
-                                if this.sidebar_open && narrow_exclusive {
-                                    this.lore_open = false;
-                                }
-                                this.pending_scroll_sync = true;
-                                window.focus(&this.focus_handle, cx);
-                                cx.notify();
-                            }))
-                            .child(
-                                Icon::new(if self.sidebar_open {
-                                    IconName::FolderOpen
-                                } else {
-                                    IconName::Folder
-                                })
-                                .small()
-                                .text_color(rgb(
-                                    if self.sidebar_open {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::TEXT_MUTED
-                                    },
-                                )),
-                            ),
-                    ),
-            )
-            .child(div().flex_1().min_w_0().h_full().child(h_split))
-            .child(
-                div()
-                    .id("right-dock-rail")
-                    .h_full()
-                    .flex_shrink_0()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .pt_1()
-                    .child(
-                        div()
-                            .id("lore-dock-tab")
-                            .w(px(28.0))
-                            .h(px(28.0))
-                            .rounded_md()
-                            .hover(|s| s.bg(rgb(palette::BG_BUTTON)))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.lore_open = !this.lore_open;
-                                if this.lore_open && narrow_exclusive {
-                                    this.sidebar_open = false;
-                                }
-                                this.pending_scroll_sync = true;
-                                window.focus(&this.focus_handle, cx);
-                                cx.notify();
-                            }))
-                            .child(Icon::new(IconName::BookOpen).small().text_color(rgb(
-                                if self.lore_open {
-                                    palette::ACCENT_PURPLE
-                                } else {
-                                    palette::TEXT_MUTED
-                                },
-                            ))),
-                    ),
-            );
-
+        // Clamp a drawer that was opened or enlarged before the window was resized.
+        let viewport_h = f32::from(window.viewport_size().height);
+        let terminal_max_h = if viewport_h < 660.0 {
+            (viewport_h * 0.28).max(120.0)
+        } else {
+            460.0
+        };
         let main_area = v_resizable("workspace-v-split")
             .child(
                 resizable_panel()
                     .size_range(px(180.0)..px(2000.0))
-                    .child(workspace_row),
+                    .child(h_split),
             )
             .child(
                 resizable_panel()
                     .visible(self.terminal_open)
                     .fixed()
-                    .size(px(metrics.terminal_h))
-                    .size_range(px(120.0)..px(460.0))
+                    .size(px(metrics.terminal_h.min(terminal_max_h)))
+                    .size_range(px(120.0)..px(terminal_max_h))
                     .when(self.terminal_open, |p| {
                         p.child(self.render_terminal_drawer(cx))
                     }),
@@ -2596,26 +2531,80 @@ impl Render for CodeStepApp {
             .size_full()
             .p(px(metrics.root_pad))
             .gap(px(metrics.root_gap))
-            .bg(rgb(palette::BG_WINDOW))
-            .text_color(rgb(palette::TEXT_TYPED))
+            .bg(rgb(chrome::CANVAS))
+            .text_color(rgb(chrome::TEXT))
             .child(self.render_topbar(&metrics, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(main_area))
             .child(
                 div()
+                    .id("workspace-status-line")
                     .flex()
                     .flex_row()
                     .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap_x_3()
+                    .gap_x_4()
                     .gap_y_1()
+                    .pt_1()
+                    .border_t_1()
+                    .border_color(rgb(chrome::LINE))
                     .flex_shrink_0()
-                    .text_xs()
-                    .text_color(rgb(palette::TEXT_FOOTER))
                     .child(
                         div()
                             .flex()
-                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                Button::new("sidebar-dock-tab")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::FolderOpen)
+                                    .child(dock_label("Files", self.sidebar_open))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.sidebar_open = !this.sidebar_open;
+                                        if this.sidebar_open && narrow_exclusive {
+                                            this.lore_open = false;
+                                        }
+                                        this.pending_scroll_sync = true;
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("lore-dock-tab")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::BookOpen)
+                                    .child(dock_label("Book", self.lore_open))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.lore_open = !this.lore_open;
+                                        if this.lore_open && narrow_exclusive {
+                                            this.sidebar_open = false;
+                                        }
+                                        this.pending_scroll_sync = true;
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("terminal-dock-tab")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::SquareTerminal)
+                                    .child(dock_label("Terminal", self.terminal_open))
+                                    .child(render_shortcut(&["⌃", "~"], chrome::MUTED))
+                                    .tooltip("Toggle terminal (⌃~)")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.terminal_open = !this.terminal_open;
+                                        this.pending_scroll_sync = true;
+                                        window.focus(&this.focus_handle, cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
                             .flex_wrap()
                             .items_center()
                             .gap_x_3()
@@ -2623,16 +2612,6 @@ impl Render for CodeStepApp {
                             .child(shortcut_hint(&["⌃", ","], "Prev"))
                             .child(shortcut_hint(&["⌃", "."], "Next"))
                             .child(shortcut_hint(&["⌃", "↵"], "Run"))
-                            .child(shortcut_hint(&["⌃", "~"], "Terminal")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x_3()
-                            .gap_y_1()
                             .child(shortcut_hint(&["⇥"], "Skip")),
                     ),
             )
@@ -2641,6 +2620,18 @@ impl Render for CodeStepApp {
             })
             .into_any_element()
     }
+}
+
+fn dock_label(label: &'static str, active: bool) -> impl IntoElement {
+    div()
+        .font_family(chrome::MONO)
+        .text_xs()
+        .text_color(rgb(if active {
+            chrome::ACCENT
+        } else {
+            chrome::MUTED
+        }))
+        .child(label)
 }
 
 fn main() {

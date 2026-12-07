@@ -1,6 +1,7 @@
 use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
 use crate::syntax::palette;
+use crate::workspace_chrome as chrome;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
 };
@@ -33,7 +34,7 @@ impl CodeStepApp {
             .map(|(idx, line)| {
                 let trimmed = line.trim_start();
                 let color = if trimmed.starts_with("$ ") {
-                    palette::ACCENT_CYAN
+                    chrome::ACCENT
                 } else if trimmed.starts_with("error")
                     || trimmed.starts_with("FAILED")
                     || trimmed.contains("exited with code")
@@ -50,7 +51,7 @@ impl CodeStepApp {
                 } else if trimmed.starts_with("--> ") {
                     palette::ACCENT_SKY
                 } else {
-                    palette::TEXT_MUTED
+                    chrome::MUTED
                 };
                 // Parse real rustc locations (`--> src/theme.rs:16:5` or `--> src/main.rs:16:5`)
                 // so clicking any error location switches to that file and jumps the cursor directly to it.
@@ -91,10 +92,10 @@ impl CodeStepApp {
         div()
             .id("terminal-drawer")
             .size_full()
-            .rounded_xl()
-            .bg(rgb(0x090b0f))
+            .rounded_sm()
+            .bg(rgb(chrome::PANEL))
             .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
+            .border_color(rgb(chrome::LINE))
             .flex()
             .flex_col()
             .child(
@@ -102,7 +103,7 @@ impl CodeStepApp {
                     .px_3()
                     .py_1p5()
                     .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .border_color(rgb(chrome::LINE))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -116,14 +117,15 @@ impl CodeStepApp {
                             .child(
                                 Icon::new(IconName::SquareTerminal)
                                     .xsmall()
-                                    .text_color(rgb(palette::TEXT_MUTED)),
+                                    .text_color(rgb(chrome::MUTED)),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::TEXT_MUTED))
-                                    .child("TERMINAL // cargo"),
+                                    .text_color(rgb(chrome::MUTED))
+                                    .font_family(chrome::MONO)
+                                    .child("terminal"),
                             )
                             .child(status_tag),
                     )
@@ -172,7 +174,7 @@ impl CodeStepApp {
                             })
                             .child(
                                 Button::new("term-clear-btn")
-                                    .secondary()
+                                    .ghost()
                                     .xsmall()
                                     .label("Clear")
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -215,7 +217,7 @@ impl CodeStepApp {
                             .p_3()
                             .overflow_scroll()
                             .track_scroll(&self.terminal_scroll)
-                            .font_family("JetBrainsMono Nerd Font")
+                            .font_family(self.code_font_family)
                             .flex()
                             .flex_col()
                             .gap_0p5()

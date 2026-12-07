@@ -3,6 +3,7 @@ use crate::curriculum::LessonData;
 use crate::diff::FileDiffStatus;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use crate::syntax::palette;
+use crate::workspace_chrome as chrome;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
@@ -59,10 +60,10 @@ impl CodeStepApp {
             .id("project-sidebar")
             .size_full()
             .p_3()
-            .rounded_xl()
-            .bg(rgb(palette::BG_CARD))
+            .rounded_sm()
+            .bg(rgb(chrome::PANEL))
             .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
+            .border_color(rgb(chrome::LINE))
             .flex()
             .flex_col()
             .gap_2()
@@ -76,20 +77,22 @@ impl CodeStepApp {
                     .px_1()
                     .pb_2()
                     .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .border_color(rgb(chrome::LINE))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette::TEXT_MUTED))
-                            .child("PROJECT"),
+                            .text_color(rgb(chrome::MUTED))
+                            .font_family(chrome::MONO)
+                            .child("files"),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_DIM))
-                            .child(format!("{file_count} files")),
-                    ),
+                    .child(div().text_xs().text_color(rgb(chrome::MUTED)).child(
+                        if file_count == 1 {
+                            "1 file".to_string()
+                        } else {
+                            format!("{file_count} files")
+                        },
+                    )),
             )
             .child(
                 div()
@@ -109,7 +112,7 @@ impl CodeStepApp {
                                 .ml_2p5()
                                 .pl_2()
                                 .border_l_1()
-                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                .border_color(rgb(chrome::LINE))
                                 .flex()
                                 .flex_col()
                                 .gap_0p5()
@@ -123,7 +126,7 @@ impl CodeStepApp {
                                                 .ml_2p5()
                                                 .pl_2()
                                                 .border_l_1()
-                                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                                .border_color(rgb(chrome::LINE))
                                                 .flex()
                                                 .flex_col()
                                                 .gap_0p5()
@@ -151,7 +154,7 @@ impl CodeStepApp {
                                                 .ml_2p5()
                                                 .pl_2()
                                                 .border_l_1()
-                                                .border_color(rgb(palette::BORDER_SUBTLE))
+                                                .border_color(rgb(chrome::LINE))
                                                 .flex()
                                                 .flex_col()
                                                 .gap_0p5()
@@ -208,7 +211,7 @@ impl CodeStepApp {
             .id(id)
             .h(px(24.0))
             .px_1p5()
-            .rounded_md()
+            .rounded_sm()
             .cursor_pointer()
             .hover(|s| s.bg(rgba(0xffffff0a)))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -229,7 +232,7 @@ impl CodeStepApp {
                     IconName::ChevronRight
                 })
                 .xsmall()
-                .text_color(rgb(palette::TEXT_DIM)),
+                .text_color(rgb(chrome::MUTED)),
             )
             .child(
                 Icon::new(if is_open {
@@ -239,9 +242,9 @@ impl CodeStepApp {
                 })
                 .xsmall()
                 .text_color(rgb(if is_root {
-                    palette::ACCENT_CYAN
+                    chrome::ACCENT
                 } else {
-                    palette::ACCENT_SKY
+                    chrome::ACCENT
                 })),
             )
             .child(
@@ -255,11 +258,7 @@ impl CodeStepApp {
                     } else {
                         FontWeight::MEDIUM
                     })
-                    .text_color(rgb(if is_root {
-                        palette::TEXT_TYPED
-                    } else {
-                        palette::TEXT_MUTED
-                    }))
+                    .text_color(rgb(if is_root { chrome::TEXT } else { chrome::MUTED }))
                     .child(label_owned),
             )
             .into_any_element()
@@ -291,7 +290,7 @@ impl CodeStepApp {
         } else if label.ends_with(".toml") {
             (IconName::Settings, palette::ACCENT_AMBER)
         } else {
-            (IconName::File, palette::TEXT_DIM)
+            (IconName::File, chrome::MUTED)
         };
         let badge = match diff_status {
             Some(FileDiffStatus::Added) => Some(("A", palette::ACCENT_EMERALD)),
@@ -304,12 +303,12 @@ impl CodeStepApp {
             .id(row_id)
             .h(px(26.0))
             .px_2()
-            .rounded_md()
+            .rounded_sm()
             .cursor_pointer()
             .border_l_2()
             .border_color(if is_viewed {
                 rgb(if is_editable_file {
-                    palette::ACCENT_CYAN
+                    chrome::ACCENT
                 } else {
                     palette::ACCENT_AMBER
                 })
@@ -317,7 +316,7 @@ impl CodeStepApp {
                 rgba(0x00000000)
             })
             .bg(if is_viewed {
-                rgba(palette::ACCENT_CYAN_HOVER)
+                rgba(chrome::ACCENT_SOFT)
             } else {
                 rgba(0x00000000)
             })
@@ -354,11 +353,11 @@ impl CodeStepApp {
                             .text_color(rgb(if has_compiler_err {
                                 palette::TEXT_ERROR
                             } else if is_deleted {
-                                palette::TEXT_DIM
+                                chrome::MUTED
                             } else if is_viewed {
-                                palette::TEXT_TYPED
+                                chrome::TEXT
                             } else {
-                                palette::TEXT_MUTED
+                                chrome::MUTED
                             }))
                             .child(label_owned),
                     ),
@@ -393,7 +392,7 @@ impl CodeStepApp {
                             if is_file_complete {
                                 palette::ACCENT_EMERALD
                             } else {
-                                palette::ACCENT_CYAN
+                                chrome::ACCENT
                             },
                         )))
                     }),
@@ -415,10 +414,10 @@ impl CodeStepApp {
             .id("lore-sidebar")
             .size_full()
             .p(lore_pad)
-            .rounded_xl()
-            .bg(rgb(palette::BG_CARD))
+            .rounded_sm()
+            .bg(rgb(chrome::PANEL))
             .border_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
+            .border_color(rgb(chrome::LINE))
             .flex()
             .flex_col()
             .gap_3()
@@ -427,7 +426,7 @@ impl CodeStepApp {
                 div()
                     .pb_2()
                     .border_b_1()
-                    .border_color(rgb(palette::BORDER_SUBTLE))
+                    .border_color(rgb(chrome::LINE))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -435,7 +434,7 @@ impl CodeStepApp {
                     .child(
                         Icon::new(IconName::BookOpen)
                             .small()
-                            .text_color(rgb(palette::ACCENT_PURPLE)),
+                            .text_color(rgb(chrome::ACCENT)),
                     )
                     .child(
                         div()
@@ -445,13 +444,14 @@ impl CodeStepApp {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::ACCENT_PURPLE))
-                                    .child("BOOK NOTES"),
+                                    .text_color(rgb(chrome::ACCENT))
+                                    .font_family(chrome::MONO)
+                                    .child("book notes"),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(palette::TEXT_MUTED))
+                                    .text_color(rgb(chrome::MUTED))
                                     .child("Source: The Rust Book"),
                             ),
                     ),
