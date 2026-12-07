@@ -1279,6 +1279,45 @@ impl CodeStepApp {
         }
     }
 
+    /// The app-wide Tab action runs before raw key handlers. Claim bare Tab
+    /// only when the guided editor or a live terminal actually owns focus.
+    fn route_workspace_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.screen != AppScreen::Workspace
+            || self.challenge_is_open()
+            || self.preview_open
+            || self.selector_open
+        {
+            return false;
+        }
+        if self.terminal_open
+            && self.terminal_focus.is_focused(window)
+            && let Some(terminal) = &self.live_terminal
+        {
+            terminal.write(vec![b'\t']);
+            self.pending_terminal_scroll = true;
+            cx.notify();
+            return true;
+        }
+        if self.viewing_file.is_some()
+            || !self.focus_handle.is_focused(window)
+            || self.active_session().is_none_or(|session| {
+                session
+                    .lines
+                    .get(session.cursor_line)
+                    .is_none_or(|line| !line.is_editable())
+            })
+        {
+            return false;
+        }
+
+        self.edit_with_lesson_notes(TypingSession::handle_tab);
+        self.sync_active_compiler_errors();
+        self.request_scroll_sync();
+        self.persist_progress();
+        cx.notify();
+        true
+    }
+
     fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -1436,14 +1475,6 @@ impl CodeStepApp {
                 }
                 self.sync_active_compiler_errors();
                 self.pinned_note = None;
-                self.request_scroll_sync();
-                self.persist_progress();
-                cx.notify();
-                return;
-            }
-            "tab" => {
-                self.edit_with_lesson_notes(TypingSession::handle_tab);
-                self.sync_active_compiler_errors();
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -2734,6 +2765,18 @@ fn main() {
                 },
                 |window, cx| {
                     let view = cx.new(CodeStepApp::new);
+                    let weak_view = view.downgrade();
+                    cx.intercept_keystrokes(move |event, window, cx| {
+                        if event.keystroke.key.as_str() == "tab"
+                            && event.keystroke.modifiers == gpui::Modifiers::default()
+                            && weak_view
+                                .update(cx, |view, cx| view.route_workspace_tab(window, cx))
+                                .unwrap_or(false)
+                        {
+                            cx.stop_propagation();
+                        }
+                    })
+                    .detach();
                     cx.new(|cx| Root::new(view, window, cx))
                 },
             )
