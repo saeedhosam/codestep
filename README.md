@@ -14,7 +14,7 @@
 > **Pre-Alpha Software:** CodeStep is in very early development. Expect rough edges, breaking changes to course schemas and local progress, and incomplete polish. Bug reports and course ideas are very welcome!
 
 <p align="center">
-  <img src="assets/interactive-terminal.png" alt="CodeStep guessing-game lesson and interactive terminal showing You guessed: 42"" width="880" />
+  <img src="assets/interactive-terminal.png" alt="CodeStep guessing-game lesson and interactive terminal showing You guessed: 42" width="880" />
 </p>
 
 ## Why CodeStep?
@@ -37,11 +37,29 @@
 
 ## Install CodeStep
 
-| Platform | Start here |
-| --- | --- |
-| **Windows** | `scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket`, then `scoop install codestep` |
-| **Arch Linux** | Download CodeStep’s `.pkg.tar.zst` from [Releases](https://github.com/saeedhosam/codestep/releases/latest), then run `sudo pacman -U ./downloaded-file.pkg.tar.zst` (use the actual filename and a capital U). Use the same command to upgrade. |
-| **macOS / other Linux** | `curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh \| sh` |
+### Windows (Scoop)
+
+```powershell
+scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
+scoop install codestep
+```
+
+### Arch Linux
+
+Use this same block to install or upgrade. Download first, then use a capital `-U` on the local package.
+
+```bash
+curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-0.1.10-1-x86_64.pkg.tar.zst && \
+curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-0.1.10-1-x86_64.pkg.tar.zst.sha256 && \
+sha256sum -c codestep-0.1.10-1-x86_64.pkg.tar.zst.sha256 && \
+sudo pacman -U ./codestep-0.1.10-1-x86_64.pkg.tar.zst
+```
+
+### macOS and other Linux distributions
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
+```
 
 The app opens without Rust. To **run lessons** or **check challenges**, install [Rust](https://rustup.rs/) and your platform’s linker. [Other install methods and CodeStep Studio →](docs/install.md)
 
