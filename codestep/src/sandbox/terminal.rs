@@ -2,7 +2,7 @@
 //! an unrestricted shell here; Cargo and the lesson executable own the PTY.
 use super::{RunTermination, SandboxError, kill_process_tree};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
-use std::io::{Read as _, Write as _};
+use std::io::{Read, Write as _};
 use std::process::Command;
 use std::sync::{
     Arc, Mutex,
@@ -23,18 +23,7 @@ pub struct LessonTerminal {
     input: SyncSender<Input>,
     pending: Arc<Mutex<Receiver<Input>>>,
     display: Arc<Mutex<Display>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TerminalCursor {
-    pub row: usize,
-    pub column: u16,
-}
-
-pub struct TerminalSnapshot {
-    pub revision: u64,
-    pub output: String,
-    pub cursor: Option<TerminalCursor>,
+    view_output: Arc<Mutex<Option<SyncSender<Vec<u8>>>>>,
 }
 
 struct Display {
@@ -49,6 +38,7 @@ impl LessonTerminal {
         Self {
             input,
             pending: Arc::new(Mutex::new(pending)),
+            view_output: Arc::new(Mutex::new(None)),
             display: Arc::new(Mutex::new(Display {
                 parser: vt100::Parser::new(rows, cols, SCROLLBACK_LINES),
                 revision: 0,
@@ -59,6 +49,30 @@ impl LessonTerminal {
                     pixel_height: 0,
                 },
             })),
+        }
+    }
+
+    /// Build the byte transport used by the embedded GPUI widget. Closing
+    /// the view drops its receiver without cancelling the lesson process.
+    pub fn with_view(rows: u16, cols: u16) -> (Self, impl Read + Send + 'static) {
+        let terminal = Self::new(rows, cols);
+        let (tx, rx) = sync_channel(64);
+        *terminal.view_output.lock().expect("new terminal output") = Some(tx);
+        (
+            terminal,
+            ViewReader {
+                rx,
+                pending: std::io::Cursor::new(Vec::new()),
+            },
+        )
+    }
+
+    pub(super) fn finish_view(&self) {
+        let tx = self.view_output.lock().ok().and_then(|mut tx| tx.take());
+        if let Some(tx) = tx {
+            // Hide the caret after exit. This display-only control sequence
+            // must not change the plain transcript used by diagnostics.
+            let _ = tx.send(b"\x1b[?25l".to_vec());
         }
     }
 
@@ -77,17 +91,10 @@ impl LessonTerminal {
         }));
     }
 
-    pub fn snapshot_since(&self, revision: u64) -> Option<TerminalSnapshot> {
+    pub fn snapshot_since(&self, revision: u64) -> Option<(u64, String)> {
         let mut display = self.display.lock().ok()?;
-        (display.revision != revision).then(|| {
-            let revision = display.revision;
-            let (output, cursor) = transcript(display.parser.screen_mut());
-            TerminalSnapshot {
-                revision,
-                output,
-                cursor,
-            }
-        })
+        (display.revision != revision)
+            .then(|| (display.revision, transcript(display.parser.screen_mut())))
     }
 
     fn clear_attempt(&self) {
@@ -98,13 +105,34 @@ impl LessonTerminal {
     }
 }
 
+struct ViewReader {
+    rx: Receiver<Vec<u8>>,
+    pending: std::io::Cursor<Vec<u8>>,
+}
+
+impl std::io::Read for ViewReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let n = self.pending.read(buf)?;
+        if n > 0 {
+            return Ok(n);
+        }
+        let Ok(bytes) = self.rx.recv() else {
+            return Ok(0);
+        };
+        self.pending = std::io::Cursor::new(bytes);
+        self.pending.read(buf)
+    }
+}
+
 // The vt100 viewport includes a slice of scrollback. Walk it from oldest to
 // newest in page-sized steps, without duplicating rows where pages overlap.
-fn transcript(screen: &mut vt100::Screen) -> (String, Option<TerminalCursor>) {
+fn transcript(screen: &mut vt100::Screen) -> String {
     let (rows, cols) = screen.size();
     screen.set_scrollback(usize::MAX);
     let mut back = screen.scrollback();
-    let history_len = back;
     let mut lines = Vec::new();
     while back > 0 {
         let step = back.min(usize::from(rows));
@@ -112,17 +140,11 @@ fn transcript(screen: &mut vt100::Screen) -> (String, Option<TerminalCursor>) {
         back -= step;
         screen.set_scrollback(back);
     }
-    let (row, column) = screen.cursor_position();
-    let cursor = (!screen.hide_cursor()).then_some(TerminalCursor {
-        row: history_len + usize::from(row),
-        // vt100 may report the pending wrap position just beyond the row.
-        column: column.min(cols.saturating_sub(1)),
-    });
     lines.extend(screen.rows(0, cols));
     while lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
-    (lines.join("\n"), cursor)
+    lines.join("\n")
 }
 
 pub(super) fn run_in_terminal(
@@ -171,6 +193,7 @@ pub(super) fn run_in_terminal(
     drop(pair.slave);
     let master = pair.master;
     let display = terminal.display.clone();
+    let view_output = terminal.view_output.lock().ok().and_then(|tx| tx.clone());
     let (done_tx, done_rx) = sync_channel(1);
     let _ = std::thread::spawn(move || {
         let mut buf = [0; 8192];
@@ -178,9 +201,14 @@ pub(super) fn run_in_terminal(
             if n == 0 {
                 break;
             }
-            let Ok(mut d) = display.lock() else { break };
-            d.parser.process(&buf[..n]);
-            d.revision = d.revision.wrapping_add(1);
+            {
+                let Ok(mut d) = display.lock() else { break };
+                d.parser.process(&buf[..n]);
+                d.revision = d.revision.wrapping_add(1);
+            }
+            if let Some(tx) = &view_output {
+                let _ = tx.send(buf[..n].to_vec());
+            }
         }
         let _ = done_tx.send(());
     });
@@ -254,7 +282,7 @@ pub(super) fn run_in_terminal(
     let _ = done_rx.recv_timeout(Duration::from_secs(2));
     let output = terminal
         .snapshot_since(u64::MAX)
-        .map(|snapshot| snapshot.output)
+        .map(|(_, output)| output)
         .unwrap_or_default();
     Ok((
         termination?,
@@ -276,28 +304,22 @@ mod tests {
         let mut parser = vt100::Parser::new(3, 30, 30);
         parser.process(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n\x1b[31msix\x1b[0m");
         assert_eq!(
-            transcript(parser.screen_mut()).0,
+            transcript(parser.screen_mut()),
             "one\ntwo\nthree\nfour\nfive\nsix"
         );
     }
 
     #[test]
-    fn cursor_follows_scrollback_and_blank_prompt_without_changing_copied_text() {
-        let mut parser = vt100::Parser::new(3, 30, 30);
-        parser.process(b"one\r\ntwo\r\nthree\r\nfour\r\n");
-        let (text, cursor) = transcript(parser.screen_mut());
-        assert_eq!(text, "one\ntwo\nthree\nfour");
-        assert_eq!(cursor, Some(TerminalCursor { row: 4, column: 0 }));
-        parser.process(b"42");
-        let (text, cursor) = transcript(parser.screen_mut());
-        assert!(text.ends_with("42"));
-        assert_eq!(cursor, Some(TerminalCursor { row: 4, column: 2 }));
-        parser.process(b"\x1b[?25l");
-        let (hidden_text, cursor) = transcript(parser.screen_mut());
-        assert_eq!(hidden_text, text);
-        assert_eq!(cursor, None);
-        parser.process(b"\x1b[?25h");
-        assert!(transcript(parser.screen_mut()).1.is_some());
+    fn view_stream_preserves_ansi_and_finishes_without_polluting_the_transcript() {
+        let (terminal, mut reader) = LessonTerminal::with_view(3, 10);
+        let tx = terminal.view_output.lock().unwrap().clone().unwrap();
+        tx.send(b"\x1b[31mhello\x1b[0m".to_vec()).unwrap();
+        drop(tx);
+        terminal.finish_view();
+        let mut output = String::new();
+        reader.read_to_string(&mut output).unwrap();
+        assert_eq!(output, "\x1b[31mhello\x1b[0m\x1b[?25l");
+        assert!(terminal.snapshot_since(0).is_none());
     }
 
     #[cfg(unix)]

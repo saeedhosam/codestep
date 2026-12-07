@@ -109,11 +109,10 @@ pub(crate) struct CodeStepApp {
     lesson_matched_cache: HashMap<String, usize>,
     pub(crate) terminal_status: SharedString,
     pub(crate) terminal_output: SharedString,
-    pub(crate) terminal_cursor: Option<sandbox::terminal::TerminalCursor>,
+    pub(crate) terminal_view: Option<Entity<gpui_terminal::TerminalView>>,
     pub(crate) terminal_scroll: ScrollHandle,
     pub(crate) terminal_focus: FocusHandle,
     pub(crate) live_terminal: Option<sandbox::terminal::LessonTerminal>,
-    pub(crate) terminal_size: (u16, u16),
     pub(crate) compiler_error_lines: HashSet<usize>,
     pub(crate) compiler_error_map: BTreeMap<String, Vec<usize>>,
     pub(crate) active_typing_file: String,
@@ -339,11 +338,10 @@ impl CodeStepApp {
             lesson_matched_cache: HashMap::new(),
             terminal_status: "IDLE".into(),
             terminal_output: "Run the lesson to see its output.".into(),
-            terminal_cursor: None,
+            terminal_view: None,
             terminal_scroll: ScrollHandle::new(),
             terminal_focus: cx.focus_handle(),
             live_terminal: None,
-            terminal_size: (12, 100),
             compiler_error_lines: HashSet::new(),
             compiler_error_map: BTreeMap::new(),
             active_typing_file: String::new(),
@@ -375,7 +373,7 @@ impl CodeStepApp {
         }
         self.run_task = None;
         self.live_terminal = None;
-        self.terminal_cursor = None;
+        self.terminal_view = None;
         self.run_generation = self.run_generation.wrapping_add(1);
         self.terminal_running = false;
     }
@@ -1099,41 +1097,35 @@ impl CodeStepApp {
             (_, true) => format!("cargo check --bin {bin_name}"),
             (_, false) => "cargo check --lib".to_string(),
         };
+        let prefix = format!("$ {cmd_label}\n{preview_note}");
         let live_terminal = if runner_kind == RunnerKind::RustCli && is_bin {
-            let cols =
-                ((f32::from(window.viewport_size().width) - 65.0) / 8.0).clamp(40.0, 240.0) as u16;
-            self.terminal_size = (12, cols);
-            Some(sandbox::terminal::LessonTerminal::new(12, cols))
+            let terminal = self.open_terminal_view(&prefix, window, cx);
+            Some(terminal)
         } else {
+            self.terminal_view = None;
             None
         };
         self.live_terminal = live_terminal.clone();
-        self.terminal_output = format!("$ {cmd_label}\n{preview_note}Starting Cargo…").into();
+        self.terminal_output = format!("{prefix}Starting Cargo…").into();
         self.pending_scroll_sync = true;
         self.pending_terminal_scroll = true;
         if let Some(terminal) = live_terminal.clone() {
-            window.focus(&self.terminal_focus, cx);
-            let prefix = format!("$ {cmd_label}\n{preview_note}");
-            let prefix_rows = prefix.lines().count();
+            // Keep a plain transcript for the Copy button and compiler error
+            // links. The embedded view independently paints the live grid.
             cx.spawn(async move |this, cx| {
                 let mut revision = 0;
                 loop {
                     cx.background_executor()
-                        .timer(std::time::Duration::from_millis(55))
+                        .timer(std::time::Duration::from_millis(120))
                         .await;
                     let snapshot = terminal.snapshot_since(revision);
                     let active = this.update(cx, |view, cx| {
                         if view.run_generation != my_gen || !view.terminal_running {
                             return false;
                         }
-                        if let Some(snapshot) = snapshot {
-                            revision = snapshot.revision;
-                            view.pending_terminal_scroll |= view.terminal_at_bottom();
-                            view.terminal_cursor = snapshot.cursor.map(|mut cursor| {
-                                cursor.row += prefix_rows;
-                                cursor
-                            });
-                            view.terminal_output = format!("{prefix}{}", snapshot.output).into();
+                        if let Some((new_revision, text)) = snapshot {
+                            revision = new_revision;
+                            view.terminal_output = format!("{prefix}{text}").into();
                             cx.notify();
                         }
                         true
@@ -1175,7 +1167,11 @@ impl CodeStepApp {
                 view.run_task = None;
                 view.run_cancel = None;
                 view.live_terminal = None;
-                view.terminal_cursor = None;
+                if !result.ok {
+                    // Failed builds use the transcript so rustc file/line
+                    // links remain clickable and setup errors are visible.
+                    view.terminal_view = None;
+                }
                 view.pending_terminal_scroll |= view.terminal_at_bottom();
                 view.terminal_running = false;
                 let still_same_lesson = view.screen == AppScreen::Workspace
@@ -2352,9 +2348,9 @@ impl Render for CodeStepApp {
             self.pending_terminal_scroll = false;
             self.terminal_scroll.scroll_to_bottom();
         }
-        if self.terminal_open && self.live_terminal.is_some() {
-            cx.on_next_frame(window, |this, _, _| this.sync_pty_size());
-        } else if self.terminal_focus.is_focused(window) {
+        if (!self.terminal_open || self.terminal_view.is_none())
+            && self.terminal_focus.is_focused(window)
+        {
             window.focus(&self.focus_handle, cx);
         }
 
@@ -2664,8 +2660,7 @@ impl Render for CodeStepApp {
                     .size(px(metrics.terminal_h.min(terminal_max_h)))
                     .size_range(px(120.0)..px(terminal_max_h))
                     .when(self.terminal_open, |p| {
-                        p.pt(half_gutter)
-                            .child(self.render_terminal_drawer(window, cx))
+                        p.pt(half_gutter).child(self.render_terminal_drawer(cx))
                     }),
             );
 

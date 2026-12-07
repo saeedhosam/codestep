@@ -2,72 +2,87 @@ use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
 use crate::workspace_chrome as chrome;
 use gpui::{
-    Context, FontWeight, IntoElement, KeyDownEvent, MouseButton, SharedString, Window, div, font,
-    prelude::*, px, rgb,
+    Context, Edges, FontWeight, IntoElement, MouseButton, SharedString, Window, div, prelude::*,
+    px, rgb,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
 use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
+use gpui_terminal::{ColorPalette, TerminalConfig, TerminalView};
+use std::io::Write;
+
+use crate::sandbox::terminal::LessonTerminal;
+
+struct LessonInput(LessonTerminal);
+
+impl Write for LessonInput {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        // Preserve terminal input's size limit and keep writes off the UI thread.
+        let n = bytes.len().min(4096);
+        self.0.write(bytes[..n].to_vec());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 impl CodeStepApp {
     pub(crate) fn terminal_at_bottom(&self) -> bool {
         self.terminal_scroll.max_offset().y + self.terminal_scroll.offset().y <= px(8.0)
     }
 
-    pub(crate) fn sync_pty_size(&mut self) {
-        let Some(terminal) = self.live_terminal.as_ref() else {
-            return;
-        };
-        let bounds = self.terminal_scroll.bounds();
-        let width = f32::from(bounds.size.width);
-        let height = f32::from(bounds.size.height);
-        if width < 100.0 || height < 45.0 {
-            return;
-        }
-        let size = (
-            ((height - 24.0) / 17.0).clamp(3.0, 100.0) as u16,
-            ((width - 32.0) / 8.0).clamp(20.0, 240.0) as u16,
-        );
-        if size != self.terminal_size {
-            self.terminal_size = size;
-            terminal.resize(size.0, size.1);
-        }
-    }
-
-    fn handle_terminal_key(
+    pub(crate) fn open_terminal_view(
         &mut self,
-        event: &KeyDownEvent,
-        _: &mut Window,
+        prefix: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(terminal) = self.live_terminal.as_ref() else {
-            return;
+    ) -> LessonTerminal {
+        let font_size = window.rem_size() * 0.75;
+        let cols =
+            ((f32::from(window.viewport_size().width) - 65.0) / 8.0).clamp(40.0, 240.0) as u16;
+        let (lesson, output) = LessonTerminal::with_view(12, cols);
+        let config = TerminalConfig {
+            font_family: self.code_font_family.into(),
+            font_size,
+            cols: usize::from(cols),
+            rows: 12,
+            scrollback: 600,
+            padding: Edges::all(px(12.0)),
+            colors: ColorPalette::builder()
+                .background(0x19, 0x1a, 0x2e)
+                .foreground(0xf8, 0xf8, 0xf2)
+                .cursor(0xbd, 0x93, 0xf9)
+                .red(0xff, 0x55, 0x55)
+                .green(0x20, 0xe3, 0xb2)
+                .yellow(0xfd, 0xe1, 0x81)
+                .magenta(0xbd, 0x93, 0xf9)
+                .cyan(0x8b, 0xe9, 0xfd)
+                .build(),
+            ..TerminalConfig::default()
         };
-        let key = &event.keystroke;
-        let mods = &key.modifiers;
-        let bytes = if (mods.control || mods.platform) && !mods.alt && key.key.as_str() == "v" {
-            cx.read_from_clipboard()
-                .and_then(|clip| clip.text())
-                .map(|text| text.replace("\r\n", "\r").replace('\n', "\r").into_bytes())
-        } else {
-            terminal_key_bytes(key)
-        };
-        if let Some(mut bytes) = bytes {
-            bytes.truncate(4096);
-            self.pending_terminal_scroll = true;
-            terminal.write(bytes);
-            cx.stop_propagation();
-            cx.notify();
-        }
+        let resize = lesson.clone();
+        let input = LessonInput(lesson.clone());
+        let view = cx.new(|cx| {
+            let mut view = TerminalView::new(input, output, config, cx).with_resize_callback(
+                move |cols, rows| {
+                    resize.resize(rows.clamp(2, 200) as u16, cols.clamp(2, 400) as u16);
+                },
+            );
+            // The view starts empty; supply the app's command and preview label.
+            view.feed_bytes(prefix.replace('\n', "\r\n").as_bytes(), cx);
+            view
+        });
+        self.terminal_focus = view.read(cx).focus_handle().clone();
+        self.terminal_view = Some(view);
+        window.focus(&self.terminal_focus, cx);
+        lesson
     }
 
-    pub(crate) fn render_terminal_drawer(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub(crate) fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let status_tag = match self.terminal_status.as_ref() {
             "EXIT 0" => Tag::success().outline().small().child("EXIT 0"),
             "FAILED" => Tag::danger().outline().small().child("FAILED"),
@@ -75,27 +90,11 @@ impl CodeStepApp {
             other => Tag::secondary().outline().small().child(other.to_string()),
         };
 
-        let cursor = self
-            .terminal_cursor
-            .filter(|_| self.live_terminal.is_some());
-        let is_focused = self.terminal_focus.is_focused(window) && window.is_window_active();
-        let text_size = window.rem_size() * 0.75;
-        let text_system = window.text_system();
-        let cell_width = cursor
-            .and_then(|_| {
-                let font_id = text_system.resolve_font(&font(self.code_font_family));
-                text_system.advance(font_id, text_size, '0').ok()
-            })
-            .map_or(text_size * 0.6, |advance| advance.width);
-        // Keep blank live-prompt rows visible without putting them or the
-        // cursor into the plain-text transcript copied by Clipboard.
-        let output_lines: Vec<_> = self.terminal_output.lines().collect();
-        let line_count = output_lines
-            .len()
-            .max(cursor.map_or(0, |cursor| cursor.row + 1));
-        let log_lines: Vec<gpui::AnyElement> = (0..line_count)
-            .map(|idx| {
-                let line = output_lines.get(idx).copied().unwrap_or_default();
+        let log_lines: Vec<gpui::AnyElement> = self
+            .terminal_output
+            .lines()
+            .enumerate()
+            .map(|(idx, line)| {
                 let trimmed = line.trim_start();
                 let color = if trimmed.starts_with("$ ") {
                     chrome::ACCENT
@@ -131,10 +130,6 @@ impl CodeStepApp {
                 let row_id: SharedString = format!("term-line-{idx}").into();
                 div()
                     .id(row_id)
-                    .relative()
-                    .min_h(text_size * 1.25)
-                    .whitespace_nowrap()
-                    .flex_shrink_0()
                     .text_xs()
                     .text_color(rgb(color))
                     .when_some(jump_target, |el, (file, ln, col)| {
@@ -147,21 +142,6 @@ impl CodeStepApp {
                         )
                     })
                     .child(text)
-                    .when_some(cursor.filter(|cursor| cursor.row == idx), |row, cursor| {
-                        row.child(
-                            div()
-                                .absolute()
-                                .bottom(px(1.0))
-                                .left(cell_width * f32::from(cursor.column))
-                                .w(cell_width)
-                                .h(px(if is_focused { 2.0 } else { 1.0 }))
-                                .bg(rgb(if is_focused {
-                                    chrome::TEXT
-                                } else {
-                                    chrome::MUTED
-                                })),
-                        )
-                    })
                     .into_any_element()
             })
             .collect();
@@ -290,7 +270,11 @@ impl CodeStepApp {
                                     .accessibility_label("Scroll to live output")
                                     .tooltip("Scroll to bottom")
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.pending_terminal_scroll = true;
+                                        if let Some(view) = this.terminal_view.as_ref() {
+                                            view.update(cx, |view, cx| view.scroll_to_bottom(cx));
+                                        } else {
+                                            this.pending_terminal_scroll = true;
+                                        }
                                         cx.notify();
                                     })),
                             )
@@ -303,6 +287,7 @@ impl CodeStepApp {
                                     .disabled(self.terminal_running)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_output = "".into();
+                                        this.terminal_view = None;
                                         this.terminal_status = "IDLE".into();
                                         this.compiler_error_lines.clear();
                                         window.focus(&this.focus_handle, cx);
@@ -333,69 +318,29 @@ impl CodeStepApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .child(
-                        div()
-                            .id("terminal-scroll")
-                            .track_focus(&self.terminal_focus)
-                            .on_key_down(cx.listener(Self::handle_terminal_key))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, window, cx| {
-                                    if this.live_terminal.is_some() {
-                                        window.focus(&this.terminal_focus, cx);
-                                        cx.notify();
-                                    }
-                                }),
+                    .overflow_hidden()
+                    .map(|body| {
+                        if let Some(view) = self.terminal_view.as_ref() {
+                            body.child(view.clone())
+                        } else {
+                            body.child(
+                                div()
+                                    .id("terminal-scroll")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .p_3()
+                                    .overflow_scroll()
+                                    .track_scroll(&self.terminal_scroll)
+                                    .font_family(self.code_font_family)
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .children(log_lines),
                             )
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .p_3()
-                            .overflow_scroll()
-                            .track_scroll(&self.terminal_scroll)
-                            .font_family(self.code_font_family)
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .children(log_lines),
-                    )
-                    .vertical_scrollbar(&self.terminal_scroll),
+                            .vertical_scrollbar(&self.terminal_scroll)
+                        }
+                    }),
             )
     }
-}
-
-fn terminal_key_bytes(key: &gpui::Keystroke) -> Option<Vec<u8>> {
-    let mods = &key.modifiers;
-    if mods.control && !mods.alt && !mods.platform {
-        let c = match key.key.as_str() {
-            "c" => 3,
-            "d" => 4,
-            "u" => 21,
-            "w" => 23,
-            _ => return None,
-        };
-        return Some(vec![c]);
-    }
-    if mods.control || mods.platform || mods.alt {
-        return None;
-    }
-    let seq = match key.key.as_str() {
-        "enter" => "\r",
-        "backspace" => "\x7f",
-        "tab" => "\t",
-        "escape" => "\x1b",
-        "up" => "\x1b[A",
-        "down" => "\x1b[B",
-        "right" => "\x1b[C",
-        "left" => "\x1b[D",
-        "home" => "\x1b[H",
-        "end" => "\x1b[F",
-        "delete" => "\x1b[3~",
-        "space" => " ",
-        _ => key
-            .key_char
-            .as_deref()
-            .filter(|s| s.chars().all(|c| !c.is_control()))?,
-    };
-    Some(seq.as_bytes().to_vec())
 }

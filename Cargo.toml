@@ -4,12 +4,13 @@ members = [
     "codestep",
     "codestep-studio",
     "course-validate",
+    "vendor/gpui-terminal",
 ]
 default-members = ["codestep"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.10"
+version = "0.1.11"
 license = "MIT"
 publish = false
 
