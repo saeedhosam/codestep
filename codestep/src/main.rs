@@ -2421,18 +2421,25 @@ impl Render for CodeStepApp {
                 )
             });
 
-        let h_split = h_resizable("workspace-h-split")
+        // Inset each neighbor by half the gap; the resize hit area remains
+        // centered on their shared (invisible) boundary.
+        let half_gutter = px(metrics.panel_gap * 0.5);
+        let h_split = chrome::with_gutter_grip(h_resizable("workspace-h-split"))
             .child(
                 resizable_panel()
                     .visible(self.sidebar_open)
                     .fixed()
                     .size(px(metrics.project_sidebar_w))
                     .size_range(px(160.0)..px(360.0))
-                    .when(self.sidebar_open, |p| p.child(self.render_sidebar(cx))),
+                    .when(self.sidebar_open, |p| {
+                        p.pr(half_gutter).child(self.render_sidebar(cx))
+                    }),
             )
             .child(
                 resizable_panel()
                     .size_range(px(320.0)..px(2600.0))
+                    .when(self.sidebar_open, |p| p.pl(half_gutter))
+                    .when(self.lore_open, |p| p.pr(half_gutter))
                     .child(code_card),
             )
             .child(
@@ -2442,7 +2449,8 @@ impl Render for CodeStepApp {
                     .size(px(metrics.lore_sidebar_w))
                     .size_range(px(180.0)..px(420.0))
                     .when(self.lore_open, |p| {
-                        p.child(self.render_lore_sidebar(self.current_lesson(), &metrics))
+                        p.pl(half_gutter)
+                            .child(self.render_lore_sidebar(self.current_lesson(), &metrics))
                     }),
             );
 
@@ -2453,10 +2461,11 @@ impl Render for CodeStepApp {
         } else {
             460.0
         };
-        let main_area = v_resizable("workspace-v-split")
+        let main_area = chrome::with_gutter_grip(v_resizable("workspace-v-split"))
             .child(
                 resizable_panel()
                     .size_range(px(180.0)..px(2000.0))
+                    .when(self.terminal_open, |p| p.pb(half_gutter))
                     .child(h_split),
             )
             .child(
@@ -2466,7 +2475,7 @@ impl Render for CodeStepApp {
                     .size(px(metrics.terminal_h.min(terminal_max_h)))
                     .size_range(px(120.0)..px(terminal_max_h))
                     .when(self.terminal_open, |p| {
-                        p.child(self.render_terminal_drawer(cx))
+                        p.pt(half_gutter).child(self.render_terminal_drawer(cx))
                     }),
             );
 
