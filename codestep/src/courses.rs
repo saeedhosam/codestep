@@ -455,7 +455,8 @@ mod tests {
     #[test]
     fn cargo_and_game_setup_each_teach_one_new_line() {
         let course = bundled_courses().remove(0);
-        for (chapter, lesson, greeting) in [(0, 1, "Hello, Cargo!"), (1, 0, "Guess the number!")] {
+        for (chapter, lesson, greeting) in [(0, 1, "Hello, Cargo!"), (1, 0, "Guessing game ready!")]
+        {
             let previous = course.previous_lesson_files(chapter, lesson);
             let lesson = &course.chapters[chapter].lessons[lesson];
             let path = "src/main.rs";
