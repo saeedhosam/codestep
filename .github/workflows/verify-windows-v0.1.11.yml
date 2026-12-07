@@ -1,0 +1,34 @@
+name: Verify CodeStep v0.1.11 on Windows
+on:
+  push:
+    branches: ["verify/v0.1.11-windows"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Native Windows release build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read Rust toolchain
+        id: toolchain
+        shell: bash
+        run: echo "channel=$(sed -n 's/^channel = "\([^"]*\)"\r*$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the Windows release executables
+        run: cargo build --release --locked -p codestep -p codestep-studio --bin codestep --bin codestep-studio
+      - name: Verify Windows executable headers
+        shell: pwsh
+        run: |
+          foreach ($name in @("codestep", "codestep-studio")) {
+            $path = "target/release/$name.exe"
+            $stream = [System.IO.File]::OpenRead((Resolve-Path $path).Path)
+            try {
+              if ($stream.ReadByte() -ne 77 -or $stream.ReadByte() -ne 90) {
+                throw "$path is not a Windows executable"
+              }
+            } finally { $stream.Dispose() }
+          }
