@@ -1509,7 +1509,7 @@ impl CodeStepApp {
                                     .gap_2()
                                     .pb_2()
                                     .border_b_1()
-                                    .border_color(rgb(palette::BORDER_SUBTLE))
+                                    .border_color(rgb(chrome::LINE))
                                     .flex_shrink_0()
                                     .child(
                                         div()
@@ -1528,7 +1528,7 @@ impl CodeStepApp {
                                                     .truncate()
                                                     .text_sm()
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(palette::TEXT_TYPED))
+                                                    .text_color(rgb(chrome::TEXT))
                                                     .child(format!(
                                                         "HELIO-OS · {} ({})",
                                                         lesson.title, lesson.active_file
@@ -1632,7 +1632,7 @@ impl CodeStepApp {
                         let ch_el = div()
                             .border_b_2()
                             .border_color(rgba(0x00000000))
-                            .text_color(rgb(span.accent.unwrap_or(palette::TEXT_TYPED)))
+                            .text_color(rgb(chrome::syntax_color(span)))
                             .child(target_ch.to_string());
                         char_elements.push(ch_el);
                         continue;
@@ -1645,25 +1645,25 @@ impl CodeStepApp {
                     let (display_ch, text_color, is_err) =
                         if let Some(&actual_ch) = actual_chars.get(c) {
                             if actual_ch == target_ch {
-                                (actual_ch, span.accent.unwrap_or(palette::TEXT_TYPED), false)
+                                (actual_ch, chrome::syntax_color(span), false)
                             } else {
                                 // Show what the learner ACTUALLY typed; render wrong spaces as `·` so they are never invisible.
                                 let visible = if actual_ch == ' ' { '·' } else { actual_ch };
-                                (visible, palette::TEXT_ERROR, true)
+                                (visible, chrome::ERROR, true)
                             }
                         } else {
-                            (target_ch, palette::TEXT_GHOST, false)
+                            (target_ch, chrome::DIM, false)
                         };
 
                     let char_pin_note = group_info.as_ref().map(|(gid, note)| (*gid, note.clone()));
                     let mut ch_el = div()
                         .border_b_2()
                         .border_color(if is_err {
-                            rgb(palette::TEXT_ERROR)
+                            rgb(chrome::ERROR)
                         } else {
                             rgba(0x00000000)
                         })
-                        .when(is_err, |el| el.bg(rgba(0xf43f5e33)))
+                        .when(is_err, |el| el.bg(rgba((chrome::ERROR << 8) | 0x33)))
                         .when(char_pin_note.is_none(), |el| el.cursor_text())
                         .on_mouse_down(
                             MouseButton::Left,
@@ -1696,8 +1696,8 @@ impl CodeStepApp {
                             .px_1()
                             .bg(rgba(chrome::ACCENT_SOFT))
                             .border_b_2()
-                            .border_color(rgb(palette::ACCENT_AMBER))
-                            .text_color(rgb(palette::ACCENT_AMBER))
+                            .border_color(rgb(chrome::WARNING))
+                            .text_color(rgb(chrome::WARNING))
                             .text_xs()
                             .child("⇥"),
                     );
@@ -1790,9 +1790,9 @@ impl CodeStepApp {
                 let visible = if extra_ch == ' ' { '·' } else { extra_ch };
                 let mut el = div()
                     .border_b_2()
-                    .border_color(rgb(palette::TEXT_ERROR))
-                    .bg(rgba(0xf43f5e33))
-                    .text_color(rgb(palette::TEXT_ERROR))
+                    .border_color(rgb(chrome::ERROR))
+                    .bg(rgba((chrome::ERROR << 8) | 0x33))
+                    .text_color(rgb(chrome::ERROR))
                     .cursor_text()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -1830,7 +1830,7 @@ impl CodeStepApp {
 
         let line_num_label = format!("{:02}", line_idx + 1);
         let line_num_color = if line_has_error {
-            palette::TEXT_ERROR
+            chrome::ERROR
         } else if is_active_line {
             chrome::ACCENT
         } else if !is_editable && !is_readonly_view {
@@ -1853,15 +1853,17 @@ impl CodeStepApp {
             .px_1p5()
             .border_l_2()
             .border_color(if line_has_error {
-                rgb(palette::TEXT_ERROR)
+                rgb(chrome::ERROR)
             } else if is_active_line {
                 rgb(chrome::ACCENT)
             } else {
                 rgba(0x00000000)
             })
-            .when(line_has_error, |el| el.bg(rgba(0xf43f5e14)))
+            .when(line_has_error, |el| {
+                el.bg(rgba((chrome::ERROR << 8) | 0x14))
+            })
             .when(is_active_line && !line_has_error, |el| {
-                el.bg(rgb(chrome::ACTIVE_LINE))
+                el.bg(rgba(chrome::ACTIVE_LINE))
             })
             .when(is_editable, |el| {
                 el.cursor_pointer().on_mouse_down(
@@ -1885,7 +1887,7 @@ impl CodeStepApp {
                     .pt_0p5()
                     .text_size(px(line_num_px))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(palette::TEXT_ERROR))
+                    .text_color(rgb(chrome::ERROR))
                     .child(if line_has_error { "✕" } else { "" }),
             )
             .child(
@@ -1950,7 +1952,7 @@ impl CodeStepApp {
                     86.0
                 },
             ))
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(chrome::NOTE))
             .border_l_2()
             .border_color(rgba(
                 (accent << 8) | if note.is_some() { 0xc0 } else { 0x44 },
@@ -2032,7 +2034,7 @@ impl CodeStepApp {
             .max_w(px(metrics.tooltip_w))
             .whitespace_normal()
             .p_2p5()
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(chrome::NOTE))
             .border_1()
             .border_color(rgba((accent << 8) | 0x55))
             .shadow_lg()

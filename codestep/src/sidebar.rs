@@ -1,7 +1,6 @@
 use crate::CodeStepApp;
 use crate::curriculum::LessonData;
 use crate::layout::{LayoutMetrics, ScreenTier};
-use crate::syntax::palette;
 use crate::workspace_chrome as chrome;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
 use gpui_component::scroll::ScrollableElement as _;
@@ -275,9 +274,9 @@ impl CodeStepApp {
             .get(full_path)
             .is_some_and(|s| s.stats().is_complete);
         let (icon_name, icon_color) = if label.ends_with(".rs") {
-            (IconName::FileText, 0xf97316u32)
+            (IconName::FileText, 0xffb86c)
         } else if label.ends_with(".toml") {
-            (IconName::Settings, palette::ACCENT_AMBER)
+            (IconName::Settings, chrome::WARNING)
         } else {
             (IconName::File, chrome::MUTED)
         };
@@ -291,7 +290,7 @@ impl CodeStepApp {
                 rgb(if is_editable_file {
                     chrome::ACCENT
                 } else {
-                    palette::ACCENT_AMBER
+                    chrome::WARNING
                 })
             } else {
                 rgba(0x00000000)
@@ -331,7 +330,7 @@ impl CodeStepApp {
                                 FontWeight::NORMAL
                             })
                             .text_color(rgb(if has_compiler_err {
-                                palette::TEXT_ERROR
+                                chrome::ERROR
                             } else if is_viewed {
                                 chrome::TEXT
                             } else {
@@ -353,7 +352,7 @@ impl CodeStepApp {
                                 .w(px(6.0))
                                 .h(px(6.0))
                                 .rounded_full()
-                                .bg(rgb(palette::TEXT_ERROR)),
+                                .bg(rgb(chrome::ERROR)),
                         )
                     })
                     .when(
@@ -362,7 +361,7 @@ impl CodeStepApp {
                             el.child(
                                 Icon::new(IconName::Check)
                                     .xsmall()
-                                    .text_color(rgb(palette::ACCENT_EMERALD)),
+                                    .text_color(rgb(chrome::SUCCESS)),
                             )
                         },
                     ),

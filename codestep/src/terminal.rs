@@ -1,6 +1,5 @@
 use crate::CodeStepApp;
 use crate::curriculum::RunnerKind;
-use crate::syntax::palette;
 use crate::workspace_chrome as chrome;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, div, point, prelude::*, px, rgb,
@@ -39,17 +38,17 @@ impl CodeStepApp {
                     || trimmed.starts_with("FAILED")
                     || trimmed.contains("exited with code")
                 {
-                    palette::TEXT_ERROR
+                    chrome::ERROR
                 } else if trimmed.starts_with("warning") {
-                    palette::ACCENT_AMBER
+                    chrome::WARNING
                 } else if trimmed.starts_with("Compiling")
                     || trimmed.starts_with("Checking")
                     || trimmed.starts_with("Finished")
                     || trimmed.starts_with("Running")
                 {
-                    palette::ACCENT_EMERALD
+                    chrome::SUCCESS
                 } else if trimmed.starts_with("--> ") {
-                    palette::ACCENT_SKY
+                    chrome::INFO
                 } else {
                     chrome::MUTED
                 };
