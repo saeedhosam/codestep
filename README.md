@@ -14,18 +14,16 @@
 > **Pre-Alpha Software:** CodeStep is in very early development. Expect rough edges, breaking changes to course schemas and local progress, and incomplete polish. Bug reports and course ideas are very welcome!
 
 <p align="center">
-  <img src="assets/demo.gif" alt="CodeStep walkthrough: Home Page, Ghost-Type editor, tooltips, and terminal" width="880" />
+  <img src="assets/interactive-terminal.png" alt="CodeStep guessing-game lesson and interactive terminal showing You guessed: 42"" width="880" />
 </p>
 
 ## Why CodeStep?
 
-- **Hands-on, not passive reading:** Type real, idiomatic code with curated inline token comments—spotted by a glowing dot indicator and opened on hover or click-to-pin.
+- **Hands-on, not passive reading:** Type real code with guided notes. Underlined code shows its explanation below the editor as you type; hover to preview it or click to pin it.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
 
-| Course Catalog & Progress | Ghost-Type Editor & Terminal |
-| :---: | :---: |
-| ![CodeStep Home Page](assets/home.png) | ![CodeStep Editor](assets/editor.png) |
+![CodeStep guided editor with an explanation displayed below the underlined Rust code](assets/guided-editor.png)
 
 ## Courses Available Today
 
@@ -37,65 +35,15 @@
 
 > **Book text attribution:** The lesson prose is reproduced from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
-## Prerequisites
+## Install CodeStep
 
-- **Rust toolchain (`cargo` & `rustc`):** Prebuilt packages such as Scoop don’t need Rust to install or open the app. Running lessons and checking the challenge still need a local Rust toolchain and its platform linker. Install via [rustup.rs](https://rustup.rs/) where your device allows it.
-- **JetBrainsMono Nerd Font (recommended):** Used by the code editor and file tree icons.
+| Platform | Start here |
+| --- | --- |
+| **Windows** | `scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket`, then `scoop install codestep` |
+| **Arch Linux** | Download CodeStep’s `.pkg.tar.zst` from [Releases](https://github.com/saeedhosam/codestep/releases/latest), then run `sudo pacman -U ./downloaded-file.pkg.tar.zst` (use the actual filename and a capital U). Use the same command to upgrade. |
+| **macOS / other Linux** | `curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh \| sh` |
 
-## Install
-
-**Linux & macOS (Quick Install)**
-```bash
-curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
-```
-
-**Windows (PowerShell)**
-```powershell
-irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
-```
-
-<details>
-<summary><strong>Other install methods (Homebrew, Scoop, Arch Linux, Debian/Ubuntu, Cargo)</strong></summary>
-
-**macOS & Linux (Homebrew)**
-```bash
-brew tap saeedhosam/tap
-brew install codestep
-```
-
-**Windows (Scoop)**
-```powershell
-scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
-scoop install codestep
-```
-
-**Arch Linux (`pacman`) — CodeStep**
-```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-0.1.10-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-0.1.10-1-x86_64.pkg.tar.zst
-```
-
-**Arch Linux (`pacman`) — CodeStep Studio**
-```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
-```
-
-> [!NOTE]
-> **AUR / `yay` not available yet:** `codestep-bin` and `codestep-studio-bin` have not been registered on the AUR yet, so installing via `yay` is not ready. Use the `pacman -U` commands above for now (local `PKGBUILD`s are in [`packaging/aur/`](packaging/aur/)).
-
-**Debian / Ubuntu (`.deb`)**
-```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-v0.1.10-amd64.deb
-sudo apt install ./codestep-v0.1.10-amd64.deb
-```
-
-**From Source (Cargo)**
-```bash
-cargo install --git https://github.com/saeedhosam/codestep.git codestep
-```
-
-</details>
+The app opens without Rust. To **run lessons** or **check challenges**, install [Rust](https://rustup.rs/) and your platform’s linker. [Other install methods and CodeStep Studio →](docs/install.md)
 
 ### Running CLI lessons
 
@@ -125,52 +73,7 @@ cargo run -p codestep-studio -- --pull
 
 `--publish` writes restorable snapshots of the previous local and remote copies to `<data-dir>/backups/` before anything is replaced. `--pull` mirrors the remote catalog into `courses/*.json`, backs up every file it overwrites, and never deletes a local course file. Sync is explicit: `--publish` is the only path that changes Supabase, and `--pull` is the only path that changes local files from the remote.
 
-**Linux & macOS (Quick Install)**
-```bash
-curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh -s -- --studio
-```
-
-**Windows (PowerShell)**
-```powershell
-$env:CODESTEP_APP="studio"; irm https://raw.githubusercontent.com/saeedhosam/codestep/main/install.ps1 | iex
-```
-
-<details>
-<summary><strong>Other install methods for CodeStep Studio (Homebrew, Scoop, Arch Linux, Debian/Ubuntu, Cargo)</strong></summary>
-
-**macOS & Linux (Homebrew)**
-```bash
-brew tap saeedhosam/tap
-brew install codestep-studio
-```
-
-**Windows (Scoop)**
-```powershell
-scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
-scoop install codestep-studio
-```
-
-**Arch Linux (`pacman`)**
-```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
-```
-
-> [!NOTE]
-> **AUR / `yay` not available yet:** `codestep-studio-bin` has not been registered on the AUR yet, so installing via `yay` is not ready. Use the `pacman -U` command above for now (local `PKGBUILD` is in [`packaging/aur/codestep-studio-bin/`](packaging/aur/codestep-studio-bin/)).
-
-**Debian / Ubuntu (`.deb`)**
-```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-studio-v0.1.10-amd64.deb
-sudo apt install ./codestep-studio-v0.1.10-amd64.deb
-```
-
-**From Source (Cargo)**
-```bash
-cargo install --git https://github.com/saeedhosam/codestep.git codestep-studio
-```
-
-</details>
+For the Studio app, see the [CodeStep Studio install instructions](docs/install.md#codestep-studio).
 
 ## Contributing
 
