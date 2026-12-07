@@ -2523,8 +2523,6 @@ impl Render for CodeStepApp {
                     .gap_x_4()
                     .gap_y_1()
                     .pt_1()
-                    .border_t_1()
-                    .border_color(rgb(chrome::LINE))
                     .flex_shrink_0()
                     .child(
                         div()
