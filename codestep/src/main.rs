@@ -246,16 +246,7 @@ impl CodeStepApp {
         } else {
             14.0
         };
-        let code_font_family = if cx
-            .text_system()
-            .all_font_names()
-            .iter()
-            .any(|family| family == "JetBrainsMono Nerd Font")
-        {
-            "JetBrainsMono Nerd Font"
-        } else {
-            chrome::MONO
-        };
+        let code_font_family = chrome::workspace_font(cx);
         let preview_view = cx.new(|_| PreviewView::new());
         let course_progress_cache: HashMap<String, (usize, usize)> = installed_courses
             .iter()

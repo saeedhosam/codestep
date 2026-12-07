@@ -48,10 +48,12 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
     }
-    window.open_dialog(cx, |dialog, _, _| {
+    let font = chrome::workspace_font(cx);
+    window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title("Keyboard shortcuts")
-            .width(px(620.0))
+            .width(px(670.0))
+            .font_family(font)
             .centered()
             .rounded_none()
             .bg(rgb(chrome::EDITOR))

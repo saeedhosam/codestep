@@ -4,7 +4,7 @@
 
 use crate::syntax::{TokenSpan, palette};
 
-use gpui::{Axis, div, prelude::*, px, rgb, rgba};
+use gpui::{App, Axis, div, prelude::*, px, rgb, rgba};
 use gpui_component::resizable::ResizablePanelGroup;
 use std::rc::Rc;
 pub const CANVAS: u32 = 0x191a21;
@@ -64,6 +64,20 @@ pub const MONO: &str = if cfg!(target_os = "windows") {
 } else {
     "DejaVu Sans Mono"
 };
+
+pub fn workspace_font(cx: &App) -> &'static str {
+    const PREFERRED: &str = "JetBrainsMono Nerd Font";
+    if cx
+        .text_system()
+        .all_font_names()
+        .iter()
+        .any(|family| family == PREFERRED)
+    {
+        PREFERRED
+    } else {
+        MONO
+    }
+}
 
 /// Leave the gutter empty at rest. Draw a small square-ended grip on hover
 /// or drag, without replacing the resizable panel's hit area or resize cursor.
