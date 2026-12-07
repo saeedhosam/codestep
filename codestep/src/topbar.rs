@@ -44,7 +44,7 @@ impl CodeStepApp {
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(chrome::ACCENT))
-                            .child("$ codestep"),
+                            .child(chrome::PROMPT_TITLE),
                     )
                     .child(
                         Button::new("back-to-home-btn")
@@ -272,10 +272,13 @@ impl CodeStepApp {
                             .flex_row()
                             .items_center()
                             .justify_between()
+                            .gap_2()
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
+                                    .min_w_0()
+                                    .truncate()
                                     .text_color(rgb(if is_current_chapter {
                                         chrome::ACCENT
                                     } else {
@@ -294,6 +297,7 @@ impl CodeStepApp {
                                     IconName::ChevronRight
                                 })
                                 .xsmall()
+                                .flex_shrink_0()
                                 .text_color(rgb(chrome::MUTED)),
                             ),
                     )

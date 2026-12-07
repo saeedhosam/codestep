@@ -419,10 +419,20 @@ impl CodeStepApp {
                             ),
                     ),
             )
-            .child(crate::lore::render_lore_markdown(
+            .child(crate::lore::render_lore_with_style(
                 "lore-sidebar",
                 &lesson.lore,
                 false,
+                crate::lore::LoreStyle {
+                    text: chrome::TEXT,
+                    muted: chrome::MUTED,
+                    dim: chrome::MUTED,
+                    code: chrome::INFO,
+                    quote: chrome::ACCENT,
+                    warm: chrome::WARNING,
+                    mono: self.code_font_family,
+                    radius: 0.0,
+                },
             ))
     }
 }
