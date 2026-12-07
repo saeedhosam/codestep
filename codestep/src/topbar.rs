@@ -164,19 +164,14 @@ impl CodeStepApp {
                             .rounded(px(0.0))
                             .ghost()
                             .small()
-                            .icon(IconName::Play)
+                            .border_1()
+                            .border_color(rgba((chrome::ACCENT << 8) | 0x90))
+                            .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
+                            .accessibility_label("Run lesson")
+                            .tooltip("Run lesson (⌃↵)")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.trigger_run(window, cx);
-                            }))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(div().text_color(rgb(chrome::ACCENT)).child("Run"))
-                                    .child(render_shortcut(&["⌃", "↵"], chrome::ACCENT)),
-                            ),
+                            })),
                     ),
             )
     }
