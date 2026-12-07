@@ -34,7 +34,6 @@ use layout::{
     SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
 };
 use preview::PreviewView;
-use shortcuts::{render_shortcut, shortcut_hint};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1541,7 +1540,8 @@ impl CodeStepApp {
                                             .secondary()
                                             .small()
                                             .icon(IconName::Close)
-                                            .label("Close (Esc)")
+                                            .label("Close")
+                                            .tooltip("Close preview (Esc)")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.preview_open = false;
                                                 window.focus(&this.focus_handle, cx);
@@ -1912,6 +1912,74 @@ impl CodeStepApp {
             )
     }
 
+    fn render_lesson_status(
+        &self,
+        total: usize,
+        matched: usize,
+        errors: usize,
+        is_readonly: bool,
+    ) -> impl IntoElement {
+        let pct = matched
+            .saturating_mul(100)
+            .checked_div(total)
+            .unwrap_or(0)
+            .min(100);
+        let line_pos = (!is_readonly)
+            .then(|| {
+                self.active_session()
+                    .map(|s| format!("Ln {}, Col {}", s.cursor_line + 1, s.cursor_col + 1))
+            })
+            .flatten();
+        let build_errors = !self.compiler_error_map.is_empty();
+        div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_1()
+            .text_xs()
+            .text_color(rgb(chrome::MUTED))
+            .when(total > 0, |row| {
+                row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().w(px(64.0)).h(px(4.0)).bg(rgb(chrome::LINE)).child(
+                            div().h_full().w(px(64.0 * pct as f32 / 100.0)).bg(rgb(
+                                if pct == 100 {
+                                    chrome::SUCCESS
+                                } else {
+                                    chrome::ACCENT
+                                },
+                            )),
+                        ))
+                        .child(format!("{pct}% matched")),
+                )
+            })
+            .when(errors > 0, |row| {
+                row.child(div().text_color(rgb(chrome::ERROR)).child(format!(
+                    "{errors} typing {}",
+                    if errors == 1 { "error" } else { "errors" }
+                )))
+            })
+            .when(build_errors, |row| {
+                row.child(div().text_color(rgb(chrome::ERROR)).child("Build errors"))
+            })
+            .when(is_readonly, |row| row.child("Read-only"))
+            .when_some(line_pos, |row, pos| row.child(pos))
+            .child(
+                Button::new("shortcut-guide-btn")
+                    .rounded(px(0.0))
+                    .ghost()
+                    .xsmall()
+                    .label("?")
+                    .accessibility_label("Keyboard shortcuts")
+                    .tooltip(shortcuts::GUIDE_HINT)
+                    .on_click(|_, window, cx| shortcuts::show_guide(window, cx)),
+            )
+    }
+
     fn note_markdown(&self, id: impl Into<gpui::ElementId>, text: &str, accent: u32) -> TextView {
         TextView::markdown(id, text.to_owned())
             .w_full()
@@ -2076,6 +2144,7 @@ impl CodeStepApp {
                                 .ghost()
                                 .xsmall()
                                 .label("×")
+                                .tooltip("Close note (Esc)")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.pinned_note = None;
                                     window.focus(&this.focus_handle, cx);
@@ -2155,7 +2224,7 @@ impl Render for CodeStepApp {
         let project_root = self.active_course().project_root_name().to_string();
         let lesson_number = self.current_lesson().number.clone();
         let active_typing_file = self.active_typing_file.clone();
-        let (_typed_len, _total, errors, _accuracy, done) = self.stats();
+        let (_, total, matched, errors, _, done) = aggregate_sessions_stats(&self.file_sessions);
         let is_readonly = self.viewing_file.is_some();
         let displayed_file = self
             .viewing_file
@@ -2228,6 +2297,7 @@ impl Render for CodeStepApp {
                                         .xsmall()
                                         .icon(IconName::ArrowLeft)
                                         .label(format!("Back to {active_typing_file}"))
+                                        .tooltip("Back to editing (Esc)")
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.open_project_file(&active, window, cx);
                                         })),
@@ -2253,7 +2323,7 @@ impl Render for CodeStepApp {
                                             .ghost()
                                             .xsmall()
                                             .icon(IconName::Minus)
-                                            .tooltip("Zoom out (⌃-)")
+                                            .tooltip("Zoom out (Ctrl+-)")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.zoom_out(cx);
                                                 window.focus(&this.focus_handle, cx);
@@ -2265,7 +2335,7 @@ impl Render for CodeStepApp {
                                             .ghost()
                                             .xsmall()
                                             .label(format!("{}px", self.code_font_px as u32))
-                                            .tooltip("Reset zoom (⌃0)")
+                                            .tooltip("Reset zoom (Ctrl+0)")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.zoom_reset(cx);
                                                 window.focus(&this.focus_handle, cx);
@@ -2277,7 +2347,7 @@ impl Render for CodeStepApp {
                                             .ghost()
                                             .xsmall()
                                             .icon(IconName::Plus)
-                                            .tooltip("Zoom in (⌃+)")
+                                            .tooltip("Zoom in (Ctrl+=)")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.zoom_in(cx);
                                                 window.focus(&this.focus_handle, cx);
@@ -2380,21 +2450,11 @@ impl Render for CodeStepApp {
                                         .ghost()
                                         .small()
                                         .icon(IconName::Play)
+                                        .label("Run")
+                                        .tooltip(shortcuts::RUN_HINT)
                                         .on_click(cx.listener(|this, _, w, cx| {
                                             this.trigger_run(w, cx);
-                                        }))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_row()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .child("Run")
-                                                .child(render_shortcut(
-                                                    &["⌃", "↵"],
-                                                    chrome::ACCENT,
-                                                )),
-                                        ),
+                                        })),
                                 )
                                 .when_some(self.next_lesson_target(), |row, (nc, nl, label)| {
                                     row.child(
@@ -2402,21 +2462,11 @@ impl Render for CodeStepApp {
                                             .rounded(px(0.0))
                                             .ghost()
                                             .small()
+                                            .label(label)
+                                            .tooltip(shortcuts::NEXT_HINT)
                                             .on_click(cx.listener(move |this, _, w, cx| {
                                                 this.select_lesson(nc, nl, w, cx);
-                                            }))
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .child(label)
-                                                    .child(render_shortcut(
-                                                        &["⌃", "."],
-                                                        chrome::ACCENT,
-                                                    )),
-                                            ),
+                                            })),
                                     )
                                 }),
                         ),
@@ -2510,7 +2560,7 @@ impl Render for CodeStepApp {
             .bg(rgb(chrome::CANVAS))
             .font_family(self.code_font_family)
             .text_color(rgb(chrome::TEXT))
-            .child(self.render_topbar(&metrics, cx))
+            .child(self.render_topbar(&metrics, done, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(main_area))
             .child(
                 div()
@@ -2570,8 +2620,7 @@ impl Render for CodeStepApp {
                                     .xsmall()
                                     .icon(IconName::SquareTerminal)
                                     .child(dock_label("Terminal", self.terminal_open))
-                                    .child(render_shortcut(&["⌃", "~"], chrome::MUTED))
-                                    .tooltip("Toggle terminal (⌃~)")
+                                    .tooltip(shortcuts::TERMINAL_HINT)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_open = !this.terminal_open;
                                         this.pending_scroll_sync = true;
@@ -2580,18 +2629,7 @@ impl Render for CodeStepApp {
                                     })),
                             ),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x_3()
-                            .gap_y_1()
-                            .child(shortcut_hint(&["⌃", ","], "Prev"))
-                            .child(shortcut_hint(&["⌃", "."], "Next"))
-                            .child(shortcut_hint(&["⌃", "↵"], "Run"))
-                            .child(shortcut_hint(&["⇥"], "Skip")),
-                    ),
+                    .child(self.render_lesson_status(total, matched, errors, is_readonly)),
             )
             .when(self.preview_open, |el| {
                 el.child(self.render_preview_overlay(&metrics, cx))
@@ -2637,6 +2675,7 @@ fn main() {
         .with_assets(gpui_kit_assets::Assets)
         .run(|cx: &mut App| {
             codestep::editor_kit::init_editor_kit(cx);
+            shortcuts::register(cx);
             let bounds = initial_window_bounds(cx);
             cx.open_window(
                 WindowOptions {

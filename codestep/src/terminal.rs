@@ -190,7 +190,7 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::Close)
-                                    .tooltip("Close terminal (⌃~)")
+                                    .tooltip("Close terminal (Ctrl+`)")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_open = false;
                                         this.pending_scroll_sync = true;

@@ -1,6 +1,6 @@
 use crate::CodeStepApp;
 use crate::layout::LayoutMetrics;
-use crate::shortcuts::render_shortcut;
+use crate::shortcuts;
 use crate::workspace_chrome as chrome;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, deferred, div, prelude::*, px,
@@ -15,17 +15,11 @@ impl CodeStepApp {
     pub(crate) fn render_topbar(
         &self,
         metrics: &LayoutMetrics,
+        done: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let chapter = self.current_chapter();
         let lesson = self.current_lesson();
-        let (typed_len, total, _errors, accuracy, done) = self.stats();
-        let pct = (typed_len * 100).checked_div(total).unwrap_or(100);
-        let stat_label = if accuracy < 100 {
-            format!("{pct}% · {accuracy}% acc")
-        } else {
-            format!("{pct}%")
-        };
         div()
             .flex()
             .flex_row()
@@ -120,14 +114,6 @@ impl CodeStepApp {
                             .when(self.selector_open, |el| {
                                 el.child(self.render_selector_dropdown(metrics, cx))
                             }),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_xs()
-                            .text_color(rgb(chrome::MUTED))
-                            .child(stat_label),
                     ),
             )
             .child(
@@ -144,18 +130,11 @@ impl CodeStepApp {
                                     .rounded(px(0.0))
                                     .ghost()
                                     .small()
+                                    .label(label)
+                                    .tooltip(shortcuts::NEXT_HINT)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_lesson(nc, nl, window, cx);
-                                    }))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(label)
-                                            .child(render_shortcut(&["⌃", "."], chrome::ACCENT)),
-                                    ),
+                                    })),
                             )
                         })
                     })
@@ -168,7 +147,7 @@ impl CodeStepApp {
                             .border_color(rgba((chrome::ACCENT << 8) | 0x90))
                             .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
                             .accessibility_label("Run lesson")
-                            .tooltip("Run lesson (⌃↵)")
+                            .tooltip(shortcuts::RUN_HINT)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.trigger_run(window, cx);
                             })),
