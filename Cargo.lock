@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "codestep"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "course-validate",
  "gpui-component",
@@ -906,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "codestep-studio"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "anyhow",
  "codestep",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "course-validate"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",

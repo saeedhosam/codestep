@@ -39,7 +39,7 @@
 
 ## Prerequisites
 
-- **Rust toolchain (`cargo` & `rustc`):** Required to compile and run lesson sandboxes (`Ctrl+Enter`). Install via [rustup.rs](https://rustup.rs/).
+- **Rust toolchain (`cargo` & `rustc`):** Prebuilt packages such as Scoop don’t need Rust to install or open the app. Running lessons and checking the challenge still need a local Rust toolchain and its platform linker. Install via [rustup.rs](https://rustup.rs/) where your device allows it.
 - **JetBrainsMono Nerd Font (recommended):** Used by the code editor and file tree icons.
 
 ## Install
@@ -71,14 +71,14 @@ scoop install codestep
 
 **Arch Linux (`pacman`) — CodeStep**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-0.1.8-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-0.1.8-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-0.1.9-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-0.1.9-1-x86_64.pkg.tar.zst
 ```
 
 **Arch Linux (`pacman`) — CodeStep Studio**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-0.1.8-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.8-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
@@ -86,8 +86,8 @@ sudo pacman -U ./codestep-studio-0.1.8-1-x86_64.pkg.tar.zst
 
 **Debian / Ubuntu (`.deb`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-v0.1.8-amd64.deb
-sudo apt install ./codestep-v0.1.8-amd64.deb
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-v0.1.9-amd64.deb
+sudo apt install ./codestep-v0.1.9-amd64.deb
 ```
 
 **From Source (Cargo)**
@@ -148,8 +148,8 @@ scoop install codestep-studio
 
 **Arch Linux (`pacman`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-0.1.8-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.8-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
@@ -157,8 +157,8 @@ sudo pacman -U ./codestep-studio-0.1.8-1-x86_64.pkg.tar.zst
 
 **Debian / Ubuntu (`.deb`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.8/codestep-studio-v0.1.8-amd64.deb
-sudo apt install ./codestep-studio-v0.1.8-amd64.deb
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-studio-v0.1.9-amd64.deb
+sudo apt install ./codestep-studio-v0.1.9-amd64.deb
 ```
 
 **From Source (Cargo)**
