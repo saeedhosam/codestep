@@ -71,14 +71,14 @@ scoop install codestep
 
 **Arch Linux (`pacman`) — CodeStep**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-0.1.9-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-0.1.9-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-0.1.10-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-0.1.10-1-x86_64.pkg.tar.zst
 ```
 
 **Arch Linux (`pacman`) — CodeStep Studio**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
@@ -86,8 +86,8 @@ sudo pacman -U ./codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
 
 **Debian / Ubuntu (`.deb`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-v0.1.9-amd64.deb
-sudo apt install ./codestep-v0.1.9-amd64.deb
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-v0.1.10-amd64.deb
+sudo apt install ./codestep-v0.1.10-amd64.deb
 ```
 
 **From Source (Cargo)**
@@ -96,6 +96,10 @@ cargo install --git https://github.com/saeedhosam/codestep.git codestep
 ```
 
 </details>
+
+### Running CLI lessons
+
+**Run** opens an interactive terminal for Rust CLI lessons. Type at the program prompt and press Enter; use **Stop** to end the run. The drawer follows new output at the bottom, pauses when you scroll back, and its down-arrow jumps to the newest output. The separate guessing-game challenge still uses scripted inputs to check your solution.
 
 ## CodeStep Studio (Course Authoring)
 
@@ -148,8 +152,8 @@ scoop install codestep-studio
 
 **Arch Linux (`pacman`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
-sudo pacman -U ./codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
+sudo pacman -U ./codestep-studio-0.1.10-1-x86_64.pkg.tar.zst
 ```
 
 > [!NOTE]
@@ -157,8 +161,8 @@ sudo pacman -U ./codestep-studio-0.1.9-1-x86_64.pkg.tar.zst
 
 **Debian / Ubuntu (`.deb`)**
 ```bash
-curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.9/codestep-studio-v0.1.9-amd64.deb
-sudo apt install ./codestep-studio-v0.1.9-amd64.deb
+curl -LO https://github.com/saeedhosam/codestep/releases/download/v0.1.10/codestep-studio-v0.1.10-amd64.deb
+sudo apt install ./codestep-studio-v0.1.10-amd64.deb
 ```
 
 **From Source (Cargo)**

@@ -1,43 +1,126 @@
-use crate::syntax::palette;
-use gpui::{FontWeight, IntoElement, div, prelude::*, px, rgb, rgba};
+//! Application-wide help for the guided lesson keyboard controls.
+use crate::workspace_chrome as chrome;
+use gpui::{App, FontWeight, IntoElement, Keystroke, Window, div, prelude::*, px, rgb};
+use gpui_component::WindowExt;
 
-/// Renders a macOS-style raised keyboard shortcut keycap group (e.g., `⌃ ↵`).
-pub fn render_shortcut(keys: &[&'static str], accent: u32) -> impl IntoElement {
+pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
+pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
+pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
+pub const GUIDE_HINT: &str = "Keyboard shortcuts (Ctrl+/)";
+
+const LESSON: &[(&str, &str)] = &[
+    ("Ctrl+Enter", "Run lesson"),
+    ("Ctrl+`", "Toggle terminal"),
+    ("Ctrl+,", "Previous lesson"),
+    ("Ctrl+.", "Next lesson"),
+    ("Ctrl+= / Ctrl++", "Zoom in"),
+    ("Ctrl+-", "Zoom out"),
+    ("Ctrl+0", "Reset zoom"),
+];
+const EDITING: &[(&str, &str)] = &[
+    ("Tab", "Insert suggested text / indent"),
+    ("Enter", "Next editable line"),
+    ("Arrow keys", "Move the cursor"),
+    ("Home / End", "Start / end of line"),
+    ("Backspace / Del", "Delete a character"),
+    ("Ctrl+W", "Delete previous word"),
+    ("Esc", "Close the current overlay"),
+];
+
+fn is_guide_key(keystroke: &Keystroke) -> bool {
+    let mods = &keystroke.modifiers;
+    mods.control && !mods.alt && !mods.platform && !mods.shift && keystroke.key.as_str() == "/"
+}
+
+pub fn register(cx: &mut App) {
+    // Intercept before embedded text editors can claim the shortcut.
+    cx.intercept_keystrokes(|event, window, cx| {
+        if is_guide_key(&event.keystroke) {
+            show_guide(window, cx);
+            cx.stop_propagation();
+        }
+    })
+    .detach();
+}
+
+pub fn show_guide(window: &mut Window, cx: &mut App) {
+    // Never replace another dialog or stack copies if the shortcut repeats.
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let font = chrome::workspace_font(cx);
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .title("Keyboard shortcuts")
+            .width(px(670.0))
+            .font_family(font)
+            .centered()
+            .rounded_none()
+            .bg(rgb(chrome::EDITOR))
+            .border_1()
+            .border_color(rgb(chrome::LINE))
+            .text_color(rgb(chrome::TEXT))
+            .child(div().text_xs().text_color(rgb(chrome::MUTED)).mb_3().child(
+                "Ctrl+/ opens this guide from any screen. These keys apply in guided lessons.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_5()
+                    .child(shortcut_section("LESSON", LESSON))
+                    .child(shortcut_section("TYPING", EDITING)),
+            )
+    });
+}
+
+fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> impl IntoElement {
     div()
         .flex()
-        .flex_row()
-        .items_center()
-        .gap_0p5()
-        .children(keys.iter().map(|&key| {
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .child(
             div()
-                .px_1p5()
-                .py_0p5()
-                .rounded_sm()
-                .bg(rgba(0x0b0e14cc))
-                .border_1()
-                .border_b_2()
-                .border_color(rgb(palette::BORDER_BUTTON))
-                .font_family("JetBrainsMono Nerd Font")
-                .text_size(px(10.0))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(accent))
-                .whitespace_nowrap()
-                .child(key)
+                .mb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(chrome::ACCENT))
+                .child(title),
+        )
+        .children(entries.iter().map(|&(keys, action)| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .min_h(px(25.0))
+                .text_xs()
+                .child(div().min_w_0().child(action))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .px_1()
+                        .py_0p5()
+                        .border_1()
+                        .border_color(rgb(chrome::LINE))
+                        .bg(rgb(chrome::CANVAS))
+                        .text_color(rgb(chrome::TEXT))
+                        .child(keys),
+                )
         }))
 }
 
-/// Renders a keycap group paired with a muted action label for the footer bar.
-pub fn shortcut_hint(keys: &[&'static str], label: &'static str) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_1p5()
-        .child(render_shortcut(keys, palette::TEXT_MUTED))
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette::TEXT_FOOTER))
-                .child(label),
-        )
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_key_requires_ctrl_slash_without_conflicting_modifiers() {
+        assert!(is_guide_key(&Keystroke::parse("ctrl-/").unwrap()));
+        for input in ["/", "alt-/", "ctrl-alt-/", "ctrl-shift-/", "ctrl-enter"] {
+            assert!(!is_guide_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
 }

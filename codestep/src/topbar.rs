@@ -1,7 +1,7 @@
 use crate::CodeStepApp;
 use crate::layout::LayoutMetrics;
-use crate::shortcuts::render_shortcut;
-use crate::syntax::palette;
+use crate::shortcuts;
+use crate::workspace_chrome as chrome;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, deferred, div, prelude::*, px,
     rgb, rgba,
@@ -15,17 +15,11 @@ impl CodeStepApp {
     pub(crate) fn render_topbar(
         &self,
         metrics: &LayoutMetrics,
+        done: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let chapter = self.current_chapter();
         let lesson = self.current_lesson();
-        let (typed_len, total, _errors, accuracy, done) = self.stats();
-        let pct = (typed_len * 100).checked_div(total).unwrap_or(100);
-        let stat_label = if accuracy < 100 {
-            format!("{pct}% · {accuracy}% acc")
-        } else {
-            format!("{pct}%")
-        };
         div()
             .flex()
             .flex_row()
@@ -34,7 +28,7 @@ impl CodeStepApp {
             .gap_3()
             .pb_2p5()
             .border_b_1()
-            .border_color(rgb(palette::BORDER_SUBTLE))
+            .border_color(rgb(chrome::LINE))
             .flex_shrink_0()
             .child(
                 div()
@@ -45,8 +39,17 @@ impl CodeStepApp {
                     .min_w_0()
                     .flex_1()
                     .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(chrome::ACCENT))
+                            .child("$ codestep"),
+                    )
+                    .child(
                         Button::new("back-to-home-btn")
-                            .secondary()
+                            .rounded(px(0.0))
+                            .ghost()
                             .small()
                             .icon(IconName::ArrowLeft)
                             .label("Courses")
@@ -57,23 +60,18 @@ impl CodeStepApp {
                     .child(
                         div()
                             .relative()
-                            .flex_shrink_0()
+                            .min_w_0()
+                            .flex_shrink(1.0)
                             .child(
                                 div()
                                     .id("lesson-selector-pill")
-                                    .px_3()
+                                    .px_2()
                                     .py_1()
-                                    .rounded_md()
-                                    .bg(rgb(palette::BG_BUTTON))
-                                    .border_1()
-                                    .border_color(rgb(if self.selector_open {
-                                        palette::ACCENT_CYAN
-                                    } else {
-                                        palette::BORDER_BUTTON
-                                    }))
+                                    .when(self.selector_open, |el| el.bg(rgb(chrome::HOVER)))
+                                    .hover(|style| style.bg(rgb(chrome::HOVER)))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette::ACCENT_CYAN))
+                                    .text_color(rgb(chrome::ACCENT))
                                     .whitespace_nowrap()
                                     .cursor_pointer()
                                     .flex()
@@ -94,27 +92,28 @@ impl CodeStepApp {
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
                                     }))
-                                    .child(format!(
-                                        "C{} · L{} — {}",
-                                        chapter.number, lesson.number, lesson.title
-                                    ))
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_color(rgb(chrome::MUTED))
+                                            .child(format!("{}/{}", chapter.number, lesson.number)),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(rgb(chrome::TEXT))
+                                            .child(lesson.title.clone()),
+                                    )
                                     .child(
                                         Icon::new(IconName::ChevronDown)
                                             .xsmall()
-                                            .text_color(rgb(palette::ACCENT_CYAN)),
+                                            .text_color(rgb(chrome::ACCENT)),
                                     ),
                             )
                             .when(self.selector_open, |el| {
                                 el.child(self.render_selector_dropdown(metrics, cx))
                             }),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_xs()
-                            .text_color(rgb(palette::TEXT_DIM))
-                            .child(stat_label),
                     ),
             )
             .child(
@@ -128,43 +127,30 @@ impl CodeStepApp {
                         el.when_some(self.next_lesson_target(), |el, (nc, nl, label)| {
                             el.child(
                                 Button::new("next-lesson-btn")
-                                    .primary()
+                                    .rounded(px(0.0))
+                                    .ghost()
                                     .small()
+                                    .label(label)
+                                    .tooltip(shortcuts::NEXT_HINT)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_lesson(nc, nl, window, cx);
-                                    }))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(label)
-                                            .child(render_shortcut(
-                                                &["⌃", "."],
-                                                palette::ACCENT_CYAN,
-                                            )),
-                                    ),
+                                    })),
                             )
                         })
                     })
                     .child(
                         Button::new("run-btn")
-                            .success()
+                            .rounded(px(0.0))
+                            .ghost()
                             .small()
-                            .icon(IconName::Play)
+                            .border_1()
+                            .border_color(rgba((chrome::ACCENT << 8) | 0x90))
+                            .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
+                            .accessibility_label("Run lesson")
+                            .tooltip(shortcuts::RUN_HINT)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.trigger_run(window, cx);
-                            }))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child("Run")
-                                    .child(render_shortcut(&["⌃", "↵"], palette::ACCENT_EMERALD)),
-                            ),
+                            })),
                     ),
             )
     }
@@ -196,15 +182,14 @@ impl CodeStepApp {
                             .ml_2()
                             .px_2p5()
                             .py_1p5()
-                            .rounded_md()
                             .border_1()
                             .border_color(if is_selected {
-                                rgb(palette::ACCENT_CYAN)
+                                rgb(chrome::ACCENT)
                             } else {
                                 rgba(0x00000000)
                             })
                             .bg(if is_selected {
-                                rgba(palette::ACCENT_CYAN_HOVER)
+                                rgba(chrome::ACCENT_SOFT)
                             } else {
                                 rgba(0x00000000)
                             })
@@ -230,9 +215,9 @@ impl CodeStepApp {
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(if is_selected {
-                                                palette::ACCENT_CYAN
+                                                chrome::ACCENT
                                             } else {
-                                                palette::TEXT_DIM
+                                                chrome::MUTED
                                             }))
                                             .child(lesson.number.clone()),
                                     )
@@ -241,9 +226,9 @@ impl CodeStepApp {
                                             .text_xs()
                                             .truncate()
                                             .text_color(rgb(if is_selected {
-                                                palette::TEXT_TYPED
+                                                chrome::TEXT
                                             } else {
-                                                palette::TEXT_MUTED
+                                                chrome::MUTED
                                             }))
                                             .child(lesson.title.clone()),
                                     ),
@@ -251,7 +236,7 @@ impl CodeStepApp {
                             .child(if pct == 100 {
                                 Tag::success().outline().small().child("100%")
                             } else if is_selected || pct > 0 {
-                                Tag::info().outline().small().child(format!("{pct}%"))
+                                Tag::secondary().outline().small().child(format!("{pct}%"))
                             } else {
                                 Tag::secondary().small().child("0%")
                             }),
@@ -269,11 +254,10 @@ impl CodeStepApp {
                             .id(chapter_id)
                             .px_2()
                             .py_1p5()
-                            .rounded_md()
                             .bg(rgb(if is_expanded {
-                                palette::BG_BUTTON
+                                chrome::HOVER
                             } else {
-                                palette::BG_CARD
+                                chrome::PANEL
                             }))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -293,9 +277,9 @@ impl CodeStepApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(if is_current_chapter {
-                                        palette::ACCENT_CYAN
+                                        chrome::ACCENT
                                     } else {
-                                        palette::TEXT_MUTED
+                                        chrome::MUTED
                                     }))
                                     .child(format!(
                                         "CHAPTER {} · {}",
@@ -310,7 +294,7 @@ impl CodeStepApp {
                                     IconName::ChevronRight
                                 })
                                 .xsmall()
-                                .text_color(rgb(palette::TEXT_DIM)),
+                                .text_color(rgb(chrome::MUTED)),
                             ),
                     )
                     .children(lesson_rows),
@@ -331,10 +315,9 @@ impl CodeStepApp {
                     .w(px(metrics.selector_w))
                     .max_h(px(metrics.selector_max_h))
                     .p_3()
-                    .rounded_xl()
-                    .bg(rgba(palette::BG_POPUP))
+                    .bg(rgb(chrome::PANEL))
                     .border_1()
-                    .border_color(rgb(palette::ACCENT_CYAN))
+                    .border_color(rgb(chrome::ACCENT))
                     .shadow_lg()
                     .flex()
                     .flex_col()

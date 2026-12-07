@@ -25,3 +25,5 @@ serde_json.workspace = true
 similar.workspace = true
 tempfile = "3"
 ureq.workspace = true
+portable-pty = "0.9"
+vt100 = "0.16"
