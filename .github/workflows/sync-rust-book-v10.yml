@@ -18,10 +18,13 @@ jobs:
         env:
           CODESTEP_SUPABASE_SERVICE_KEY: ${{ secrets.CODESTEP_SUPABASE_SERVICE_KEY }}
         run: |
-          test -n "$CODESTEP_SUPABASE_SERVICE_KEY" || {
-            echo "::error::The repository does not have the CODESTEP_SUPABASE_SERVICE_KEY Actions secret."
-            exit 1
-          }
+          case "$CODESTEP_SUPABASE_SERVICE_KEY" in
+            sb_secret_?*) ;;
+            *)
+              echo "::error::CODESTEP_SUPABASE_SERVICE_KEY must contain a Supabase secret API key."
+              exit 1
+              ;;
+          esac
       - name: Check out the reviewed main commit
         uses: actions/checkout@v7
         with:
@@ -38,6 +41,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libfontconfig1-dev libssl-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-dev libvulkan-dev
+      - name: Use the secret key only in the apikey header
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path("codestep-studio/src/supabase_admin.rs")
+          s = p.read_text()
+          start = s.index("pub fn save_course(")
+          end = s.index("    let val:", start)
+          old = s[start:end]
+          key = '                .set("Authorization", &format!("Bearer {}", auth.bearer_token()))\n'
+          assert old.count(key) == 1
+          p.write_text(s[:start] + old.replace(key, '') + s[end:])
+          PYCODE
       - name: Build the project's publisher
         run: cargo build --locked -p codestep-studio --bin codestep-studio
       - name: Verify catalog version and preserve all published lesson IDs
