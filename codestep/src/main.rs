@@ -12,6 +12,7 @@ mod terminal;
 mod topbar;
 mod tutor;
 mod workspace_chrome;
+mod zoom;
 
 use courses::{
     CourseSummary, bundled_course, delete_installed_course, download_course, fetch_catalog,
@@ -20,10 +21,10 @@ use courses::{
 use curriculum::*;
 use diff::{FileDiffStatus, diff_file_statuses, parse_lesson_file_with_diff};
 use gpui::{
-    Animation, AnimationExt as _, App, Context, Entity, FocusHandle, Focusable as _, FontWeight,
-    ImageSource, KeyDownEvent, MouseButton, ScrollHandle, SharedString, StyleRefinement, Task,
-    TitlebarOptions, Window, WindowBounds, WindowOptions, deferred, div, point, prelude::*, px,
-    rgb, rgba,
+    Animation, AnimationExt as _, App, Context, DispatchPhase, Entity, FocusHandle, Focusable as _,
+    FontWeight, ImageSource, KeyDownEvent, MouseButton, ScrollEvent, ScrollHandle, SharedString,
+    StyleRefinement, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas, deferred,
+    div, point, prelude::*, px, rgb, rgba,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
@@ -101,6 +102,8 @@ pub(crate) struct CodeStepApp {
     readonly_editor: Option<Entity<EditorState>>,
     challenge: challenge::ChallengeView,
     code_font_px: f32,
+    app_zoom_percent: u16,
+    zoom_wheel: zoom::Wheel,
     code_font_family: &'static str,
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
@@ -263,6 +266,7 @@ impl CodeStepApp {
     fn new(cx: &mut Context<Self>) -> Self {
         let (all_progress, load_warning) = load_progress_with_warning();
         let installed_courses = list_installed_courses();
+        let app_zoom_percent = zoom::clamp(all_progress.app_zoom_percent.unwrap_or(zoom::DEFAULT));
         let code_font_px = if all_progress.code_font_px >= 10.0 && all_progress.code_font_px <= 32.0
         {
             all_progress.code_font_px
@@ -331,6 +335,8 @@ impl CodeStepApp {
             readonly_editor: None,
             challenge: challenge::ChallengeView::default(),
             code_font_px,
+            app_zoom_percent,
+            zoom_wheel: zoom::Wheel::default(),
             code_font_family,
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
@@ -690,6 +696,7 @@ impl CodeStepApp {
         }
 
         self.all_progress.code_font_px = self.code_font_px;
+        self.all_progress.app_zoom_percent = Some(self.app_zoom_percent);
         if let Err(err) = save_progress(&self.all_progress) {
             self.catalog_error = Some(format!("Progress save failed: {err}").into());
         }
@@ -715,7 +722,7 @@ impl CodeStepApp {
             return false;
         }
 
-        let line_h = (self.code_font_px * 1.85).max(20.0);
+        let line_h = (self.code_font_px * 1.85).max(20.0) * self.app_scale();
         let cur_offset = self.code_scroll.offset();
         let cur_scroll_y = -f32::from(cur_offset.y);
         let cur_scroll_x = -f32::from(cur_offset.x);
@@ -742,8 +749,9 @@ impl CodeStepApp {
         next_scroll_y = next_scroll_y.clamp(0.0, max_scroll_y);
 
         // Horizontal scroll follow so zooming or long lines never hide the cursor.
-        let char_w = self.code_font_px * 0.6;
+        let char_w = self.scaled_code_font() * 0.6;
         let (_, _, gutter_w) = editor_gutter_metrics(self.code_font_px);
+        let gutter_w = gutter_w * self.app_scale();
         let cursor_x = gutter_w + session.cursor_col as f32 * char_w;
         let margin_x = (SCROLLOFF_COLS * char_w).min(viewport_w * 0.35);
         let mut next_scroll_x = cur_scroll_x;
@@ -839,6 +847,24 @@ impl CodeStepApp {
     fn request_scroll_sync(&mut self) {
         self.pending_scroll_sync = true;
         self.sync_scrolloff();
+    }
+
+    pub(crate) fn app_scale(&self) -> f32 {
+        f32::from(self.app_zoom_percent) / 100.0
+    }
+
+    fn scaled_code_font(&self) -> f32 {
+        self.code_font_px * self.app_scale()
+    }
+
+    fn change_app_zoom(&mut self, change: zoom::Change, cx: &mut Context<Self>) {
+        let next = zoom::apply(self.app_zoom_percent, change);
+        if next != self.app_zoom_percent {
+            self.app_zoom_percent = next;
+            self.pending_scroll_sync = true;
+            self.persist_progress();
+            cx.notify();
+        }
     }
 
     fn zoom_in(&mut self, cx: &mut Context<Self>) {
@@ -1383,18 +1409,6 @@ impl CodeStepApp {
                     }
                     return;
                 }
-                "+" | "=" => {
-                    self.zoom_in(cx);
-                    return;
-                }
-                "-" | "_" => {
-                    self.zoom_out(cx);
-                    return;
-                }
-                "0" => {
-                    self.zoom_reset(cx);
-                    return;
-                }
                 _ => {}
             }
         }
@@ -1907,8 +1921,8 @@ impl CodeStepApp {
             chrome::MUTED
         };
 
-        let line_height = (self.code_font_px * 1.85).max(20.0);
-        let line_num_px = (self.code_font_px - 2.0).max(10.0);
+        let line_height = (self.code_font_px * 1.85).max(20.0) * self.app_scale();
+        let line_num_px = (self.code_font_px - 2.0).max(10.0) * self.app_scale();
         let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
 
@@ -1950,7 +1964,7 @@ impl CodeStepApp {
             .gap_2()
             .child(
                 div()
-                    .w(px(err_col_w))
+                    .w(px(err_col_w * self.app_scale()))
                     .flex_shrink_0()
                     .pt_0p5()
                     .text_size(px(line_num_px))
@@ -1960,7 +1974,7 @@ impl CodeStepApp {
             )
             .child(
                 div()
-                    .w(px(line_num_w))
+                    .w(px(line_num_w * self.app_scale()))
                     .flex_shrink_0()
                     .pt_0p5()
                     .text_size(px(line_num_px))
@@ -1975,7 +1989,7 @@ impl CodeStepApp {
                     .items_center()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(self.code_font_px))
+                    .text_size(px(self.scaled_code_font()))
                     .children(span_elements),
             )
     }
@@ -2200,7 +2214,13 @@ impl CodeStepApp {
 
 impl Render for CodeStepApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let metrics = LayoutMetrics::from_viewport(window.viewport_size());
+        let mut metrics = LayoutMetrics::from_viewport(window.viewport_size());
+        let scale = self.app_scale();
+        metrics.rem_px *= scale;
+        metrics.root_pad *= scale;
+        metrics.root_gap *= scale;
+        metrics.panel_gap *= scale;
+        metrics.code_card_pad *= scale;
         if (f32::from(window.rem_size()) - metrics.rem_px).abs() > 0.01 {
             window.set_rem_size(px(metrics.rem_px));
         }
@@ -2215,13 +2235,60 @@ impl Render for CodeStepApp {
             }
         }
 
-        if self.screen == AppScreen::Home || self.active_course.is_none() {
-            return self.render_home(&metrics, cx).into_any_element();
-        }
-        if self.challenge_is_open() {
-            return self.render_challenge(cx).into_any_element();
-        }
+        let weak_view = cx.entity().downgrade();
+        // Listen in capture before the terminal and scrollable panes consume the wheel.
+        // The first child paints beneath every screen and never takes a hitbox or focus.
+        let zoom_listener = canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    if weak_view
+                        .update(cx, |view, cx| {
+                            if let Some(change) = view.zoom_wheel.route(event) {
+                                if let Some(change) = change {
+                                    view.change_app_zoom(change, cx);
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false)
+                    {
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
 
+        let screen = if self.screen == AppScreen::Home || self.active_course.is_none() {
+            self.render_home(&metrics, cx).into_any_element()
+        } else if self.challenge_is_open() {
+            self.render_challenge(cx).into_any_element()
+        } else {
+            self.render_workspace(&metrics, window, cx)
+                .into_any_element()
+        };
+        div()
+            .relative()
+            .size_full()
+            .child(zoom_listener)
+            .child(screen)
+    }
+}
+
+impl CodeStepApp {
+    fn render_workspace(
+        &mut self,
+        metrics: &LayoutMetrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         // Smart auto-collapse when opening or resizing across narrow breakpoints,
         // without overriding manual user toggles within the same width band.
         let prev_w = self.last_viewport_width;
@@ -2254,6 +2321,7 @@ impl Render for CodeStepApp {
             window.focus(&self.focus_handle, cx);
         }
 
+        self.sync_terminal_zoom(window, cx);
         let project_root = self.active_course().project_root_name().to_string();
         let lesson_number = self.current_lesson().number.clone();
         let active_typing_file = self.active_typing_file.clone();
@@ -2266,7 +2334,7 @@ impl Render for CodeStepApp {
         let mut line_elements = Vec::new();
         if !is_readonly && let Some(session) = self.active_session() {
             for (line_idx, line) in session.lines.iter().enumerate() {
-                line_elements.push(self.render_line(session, line_idx, line, false, &metrics, cx));
+                line_elements.push(self.render_line(session, line_idx, line, false, metrics, cx));
             }
         }
 
@@ -2353,7 +2421,7 @@ impl Render for CodeStepApp {
                                             .ghost()
                                             .xsmall()
                                             .icon(IconName::Minus)
-                                            .tooltip("Zoom out (Ctrl+-)")
+                                            .tooltip("Smaller editor text")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.zoom_out(cx);
                                                 window.focus(&this.focus_handle, cx);
@@ -2365,7 +2433,7 @@ impl Render for CodeStepApp {
                                             .ghost()
                                             .xsmall()
                                             .label(format!("{}px", self.code_font_px as u32))
-                                            .tooltip("Reset zoom (Ctrl+0)")
+                                            .tooltip("Reset editor text size")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.zoom_reset(cx);
                                                 window.focus(&this.focus_handle, cx);
@@ -2377,7 +2445,7 @@ impl Render for CodeStepApp {
                                             .ghost()
                                             .xsmall()
                                             .icon(IconName::Plus)
-                                            .tooltip("Zoom in (Ctrl+=)")
+                                            .tooltip("Larger editor text")
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.zoom_in(cx);
                                                 window.focus(&this.focus_handle, cx);
@@ -2410,9 +2478,9 @@ impl Render for CodeStepApp {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .text_size(px(self.code_font_px))
                     .child(
                         Editor::new(ed)
+                            .text_size(px(self.scaled_code_font()))
                             .readonly(true)
                             .bordered(false)
                             .appearance(false)
@@ -2438,7 +2506,7 @@ impl Render for CodeStepApp {
                             .track_scroll(&self.code_scroll)
                             .flex()
                             .flex_col()
-                            .pb(px((self.code_font_px * 1.85) * 5.0))
+                            .pb(px((self.scaled_code_font() * 1.85) * 5.0))
                             .children(line_elements),
                     )
                     .vertical_scrollbar(&self.code_scroll)
@@ -2533,7 +2601,7 @@ impl Render for CodeStepApp {
                     .when(self.lore_open, |p| {
                         p.pl(half_gutter).child(self.render_lore_sidebar(
                             self.current_lesson(),
-                            &metrics,
+                            metrics,
                             tutor.as_ref(),
                             tutor_pulse,
                             cx,
@@ -2598,7 +2666,7 @@ impl Render for CodeStepApp {
             .bg(rgb(chrome::CANVAS))
             .font_family(self.code_font_family)
             .text_color(rgb(chrome::TEXT))
-            .child(self.render_topbar(&metrics, done, cx))
+            .child(self.render_topbar(metrics, done, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(main_area))
             .child(
                 div()
@@ -2670,7 +2738,7 @@ impl Render for CodeStepApp {
                     .child(self.render_lesson_status(total, matched, errors, is_readonly)),
             )
             .when(self.preview_open, |el| {
-                el.child(self.render_preview_overlay(&metrics, cx))
+                el.child(self.render_preview_overlay(metrics, cx))
             })
             .into_any_element()
     }
@@ -2732,6 +2800,14 @@ fn main() {
                     let view = cx.new(CodeStepApp::new);
                     let weak_view = view.downgrade();
                     cx.intercept_keystrokes(move |event, window, cx| {
+                        if let Some(change) = zoom::keyboard(&event.keystroke)
+                            && weak_view
+                                .update(cx, |view, cx| view.change_app_zoom(change, cx))
+                                .is_ok()
+                        {
+                            cx.stop_propagation();
+                            return;
+                        }
                         if event.keystroke.key.as_str() == "tab"
                             && event.keystroke.modifiers == gpui::Modifiers::default()
                             && weak_view
