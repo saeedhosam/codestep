@@ -39,14 +39,6 @@ impl CodeStepApp {
                     .min_w_0()
                     .flex_1()
                     .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::ACCENT))
-                            .child(chrome::PROMPT_TITLE),
-                    )
-                    .child(
                         Button::new("back-to-home-btn")
                             .rounded(px(0.0))
                             .ghost()
