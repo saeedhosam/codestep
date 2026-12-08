@@ -14,7 +14,8 @@ mod tutor;
 mod workspace_chrome;
 
 use courses::{
-    CourseSummary, delete_installed_course, download_course, fetch_catalog, list_installed_courses,
+    CourseSummary, bundled_course, delete_installed_course, download_course, fetch_catalog,
+    list_installed_courses,
 };
 use curriculum::*;
 use diff::{FileDiffStatus, diff_file_statuses, parse_lesson_file_with_diff};
@@ -451,6 +452,14 @@ impl CodeStepApp {
         } else {
             self.installed_courses.retain(|c| c.slug != slug);
             self.course_progress_cache.remove(slug);
+            if let Some(bundle) = bundled_course(slug) {
+                self.course_progress_cache.insert(
+                    slug.to_owned(),
+                    Self::compute_course_progress(&bundle, &self.all_progress),
+                );
+                self.installed_courses.push(bundle);
+                self.installed_courses.sort_by(|a, b| a.title.cmp(&b.title));
+            }
             if self.active_course.as_ref().is_some_and(|c| c.slug == slug) {
                 self.cancel_active_run();
                 self.active_course = None;
@@ -2870,8 +2879,9 @@ fn main() {
         match download_course(&slug) {
             Ok(course) => {
                 println!(
-                    "Downloaded '{}' ({} chapters, {} lessons)",
+                    "Ready: '{}' v{} ({} chapters, {} lessons)",
                     course.title,
+                    course.version,
                     course.chapters.len(),
                     course.total_lessons()
                 );

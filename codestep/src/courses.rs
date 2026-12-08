@@ -6,6 +6,7 @@ use crate::syntax::palette;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co";
@@ -21,14 +22,32 @@ struct BundledCourseFile {
 /// Returns the courses bundled directly inside the `codestep` binary so learners
 /// can start immediately on first launch with zero network access.
 pub fn bundled_courses() -> Vec<CourseBundle> {
-    let mut out = Vec::new();
-    if let Ok(file) = serde_json::from_str::<BundledCourseFile>(BUNDLED_RUST_BOOK_JSON)
-        && !file.bundle.chapters.is_empty()
-    {
-        out.push(file.bundle);
-    }
-    out.sort_by(|a, b| a.title.cmp(&b.title));
-    out
+    bundled_catalog().to_vec()
+}
+
+fn bundled_catalog() -> &'static [CourseBundle] {
+    static BUNDLED: OnceLock<Vec<CourseBundle>> = OnceLock::new();
+    BUNDLED.get_or_init(|| {
+        serde_json::from_str::<BundledCourseFile>(BUNDLED_RUST_BOOK_JSON)
+            .ok()
+            .filter(|file| !file.bundle.chapters.is_empty())
+            .map(|file| vec![file.bundle])
+            .unwrap_or_default()
+    })
+}
+
+pub fn bundled_course(slug: &str) -> Option<CourseBundle> {
+    bundled_catalog()
+        .iter()
+        .find(|course| course.slug == slug)
+        .cloned()
+}
+
+pub fn bundled_course_version(slug: &str) -> Option<u32> {
+    bundled_catalog()
+        .iter()
+        .find(|course| course.slug == slug)
+        .map(|course| course.version)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -295,9 +314,27 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
 }
 
 pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
-    let bundle = fetch_remote_course(slug)?;
-    save_installed_course(&bundle)?;
-    Ok(bundle)
+    let remote = fetch_remote_course(slug)?;
+    let local = list_installed_courses()
+        .into_iter()
+        .find(|course| course.slug == slug);
+    keep_newest_course(remote, local, save_installed_course)
+}
+
+/// The catalog can lag behind the version embedded in the app. Never save or
+/// open a download that would replace locally playable lessons with older ones.
+fn keep_newest_course(
+    remote: CourseBundle,
+    local: Option<CourseBundle>,
+    save: impl FnOnce(&CourseBundle) -> Result<(), String>,
+) -> Result<CourseBundle, String> {
+    if let Some(local) = local
+        && local.version >= remote.version
+    {
+        return Ok(local);
+    }
+    save(&remote)?;
+    Ok(remote)
 }
 
 fn convert_remote_course(mut row: RemoteCourseRow) -> CourseBundle {
@@ -451,6 +488,40 @@ pub fn delete_installed_course(slug: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_or_equal_download_cannot_replace_the_local_rust_book() {
+        let bundled = bundled_course("rust-the-book").unwrap();
+        for version in [bundled.version - 2, bundled.version] {
+            let mut catalog = bundled.clone();
+            catalog.version = version;
+            catalog.chapters[1].lessons[0].source = "fn main() {}".into();
+
+            let active = keep_newest_course(catalog, Some(bundled.clone()), |_| {
+                panic!("must not persist this catalog snapshot")
+            })
+            .unwrap();
+            assert_eq!(active, bundled);
+        }
+    }
+
+    #[test]
+    fn a_newer_download_and_an_uninstalled_course_still_install() {
+        let bundled = bundled_course("rust-the-book").unwrap();
+        let mut catalog = bundled.clone();
+        catalog.version += 1;
+        for local in [None, Some(bundled.clone())] {
+            let mut saved = false;
+            let active = keep_newest_course(catalog.clone(), local, |course| {
+                assert_eq!(course, &catalog);
+                saved = true;
+                Ok(())
+            })
+            .unwrap();
+            assert!(saved);
+            assert_eq!(active, catalog);
+        }
+    }
 
     #[test]
     fn cargo_and_game_setup_each_teach_one_new_line() {
