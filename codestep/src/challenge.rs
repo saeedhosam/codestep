@@ -2,10 +2,10 @@ use crate::{CodeStepApp, chrome, sandbox::guessing_game};
 use gpui::{
     Context, Entity, Focusable as _, FontWeight, IntoElement, Window, div, prelude::*, px, rgb,
 };
-use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::{ActiveTheme as _, Sizable as _};
 use std::sync::{Arc, atomic::AtomicBool};
 
 #[derive(Default)]
@@ -83,6 +83,7 @@ impl CodeStepApp {
     pub(crate) fn render_challenge(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let checking = self.terminal_running;
         let hint = self.challenge.hint_visible;
+        let editor_font = cx.theme().mono_font_size * self.app_scale();
         div()
             .size_full()
             .min_h_0()
@@ -148,6 +149,7 @@ impl CodeStepApp {
                 el.child(
                     div().flex_1().min_h_0().w_full().border_1().border_color(rgb(chrome::LINE)).child(
                         Editor::new(editor)
+                            .text_size(editor_font)
                             .readonly(checking)
                             .h_full(),
                     ),

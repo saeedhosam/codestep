@@ -46,6 +46,8 @@ pub struct SavedProgress {
     pub last_course: Option<String>,
     #[serde(default)]
     pub code_font_px: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_zoom_percent: Option<u16>,
     #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
 }
@@ -117,7 +119,9 @@ fn legacy_progress_path() -> Option<PathBuf> {
 
 pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
     if let Ok(parsed) = serde_json::from_str::<SavedProgress>(raw)
-        && (!parsed.courses.is_empty() || parsed.last_course.is_some())
+        && (!parsed.courses.is_empty()
+            || parsed.last_course.is_some()
+            || parsed.app_zoom_percent.is_some())
     {
         return Ok(parsed);
     }
@@ -144,6 +148,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
                 Some(DEFAULT_GPUI_COURSE_SLUG.to_string())
             },
             code_font_px: legacy.code_font_px,
+            app_zoom_percent: None,
             courses,
         });
     }
@@ -267,6 +272,7 @@ mod tests {
             Some(DEFAULT_GPUI_COURSE_SLUG)
         );
         assert_eq!(parsed.code_font_px, 16.0);
+        assert_eq!(parsed.app_zoom_percent, None);
         let gpui = parsed.courses.get(DEFAULT_GPUI_COURSE_SLUG).unwrap();
         assert_eq!(gpui.selected_chapter, 1);
         assert_eq!(gpui.selected_lesson, 2);
@@ -324,6 +330,7 @@ mod tests {
         let saved = SavedProgress {
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
+            app_zoom_percent: Some(115),
             courses,
         };
         let raw = serde_json::to_string(&saved).unwrap();
@@ -371,6 +378,18 @@ mod tests {
     }
 
     #[test]
+    fn app_zoom_round_trips_before_the_first_course_is_opened() {
+        let saved = SavedProgress {
+            app_zoom_percent: Some(125),
+            ..Default::default()
+        };
+        let raw = serde_json::to_string(&saved).unwrap();
+        let restored = parse_progress_json_strict(&raw).unwrap();
+        assert_eq!(restored.app_zoom_percent, Some(125));
+        assert!(restored.courses.is_empty());
+    }
+
+    #[test]
     fn atomic_save_and_reload_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("codestep-storage-save-test-{}", std::process::id()));
@@ -379,6 +398,7 @@ mod tests {
         let saved = SavedProgress {
             last_course: Some("rust-the-book".to_string()),
             code_font_px: 16.0,
+            app_zoom_percent: Some(90),
             courses: HashMap::new(),
         };
         save_progress_to_path(&path, &saved).unwrap();
@@ -386,6 +406,7 @@ mod tests {
         assert!(warn.is_none());
         assert_eq!(reloaded.last_course.as_deref(), Some("rust-the-book"));
         assert_eq!(reloaded.code_font_px, 16.0);
+        assert_eq!(reloaded.app_zoom_percent, Some(90));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

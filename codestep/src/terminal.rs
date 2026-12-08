@@ -35,6 +35,21 @@ impl CodeStepApp {
         self.terminal_scroll.max_offset().y + self.terminal_scroll.offset().y <= px(8.0)
     }
 
+    pub(crate) fn sync_terminal_zoom(&self, window: &Window, cx: &mut Context<Self>) {
+        let Some(view) = &self.terminal_view else {
+            return;
+        };
+        let font_size = window.rem_size() * 0.75;
+        let padding = Edges::all(px(12.0 * self.app_scale()));
+        let config = view.read(cx).config();
+        if config.font_size != font_size || config.padding != padding {
+            let mut config = config.clone();
+            config.font_size = font_size;
+            config.padding = padding;
+            view.update(cx, |view, cx| view.update_config(config, cx));
+        }
+    }
+
     pub(crate) fn open_terminal_view(
         &mut self,
         prefix: &str,
@@ -51,7 +66,7 @@ impl CodeStepApp {
             cols: usize::from(cols),
             rows: 12,
             scrollback: 600,
-            padding: Edges::all(px(12.0)),
+            padding: Edges::all(px(12.0 * self.app_scale())),
             colors: ColorPalette::builder()
                 .background(0x19, 0x1a, 0x2e)
                 .foreground(0xf8, 0xf8, 0xf2)

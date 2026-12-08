@@ -19,14 +19,15 @@ impl CodeStepApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let content_w = (metrics.vp_w - metrics.root_pad * 2.0).max(320.0);
-        let cols: usize = if content_w >= 1260.0 {
+        let available_at_default_scale = content_w / self.app_scale();
+        let cols: usize = if available_at_default_scale >= 1260.0 {
             3
-        } else if content_w >= 760.0 {
+        } else if available_at_default_scale >= 760.0 {
             2
         } else {
             1
         };
-        let gap = 14.0_f32;
+        let gap = 14.0 * self.app_scale();
         let card_w = ((content_w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
 
         let status_tag = if self.catalog_loading {

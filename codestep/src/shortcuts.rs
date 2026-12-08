@@ -13,9 +13,11 @@ const LESSON: &[(&str, &str)] = &[
     ("Ctrl+`", "Toggle terminal"),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
-    ("Ctrl+= / Ctrl++", "Zoom in"),
-    ("Ctrl+-", "Zoom out"),
-    ("Ctrl+0", "Reset zoom"),
+];
+const WINDOW: &[(&str, &str)] = &[
+    ("Ctrl+scroll", "Zoom the whole app"),
+    ("Ctrl+= / Ctrl+-", "Zoom in / out"),
+    ("Ctrl+0", "Reset app zoom"),
 ];
 const EDITING: &[(&str, &str)] = &[
     ("Tab", "Insert suggested text / indent"),
@@ -54,10 +56,11 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
         return;
     }
     let font = chrome::workspace_font(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
+        let width = (window.rem_size() * 44.0).min(window.viewport_size().width - px(32.0));
         dialog
             .title("Keyboard shortcuts")
-            .width(px(670.0))
+            .width(width)
             .font_family(font)
             .centered()
             .rounded_none()
@@ -65,9 +68,14 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
             .border_1()
             .border_color(rgb(chrome::LINE))
             .text_color(rgb(chrome::TEXT))
-            .child(div().text_xs().text_color(rgb(chrome::MUTED)).mb_3().child(
-                "Ctrl+/ opens this guide from any screen. These keys apply in guided lessons.",
-            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(chrome::MUTED))
+                    .mb_3()
+                    .child("Ctrl+/ opens this guide from any screen."),
+            )
+            .child(div().mb_4().child(shortcut_section("APP ZOOM", WINDOW)))
             .child(
                 div()
                     .flex()
