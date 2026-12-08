@@ -1,6 +1,6 @@
 # Maintainer: Saeed Hosam <saeed@codestep.dev>
 pkgname=codestep-bin
-pkgver=0.1.12
+pkgver=0.1.13
 pkgrel=1
 pkgdesc="Interactive step-by-step coding courses built with Rust and GPUI"
 arch=('x86_64')
@@ -21,7 +21,7 @@ optdepends=(
 provides=('codestep')
 conflicts=('codestep')
 source=("codestep-v${pkgver}-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v${pkgver}/codestep-v${pkgver}-x86_64-linux.tar.gz")
-sha256sums=('90682e2b882dc7ee444a83dee8c2f4f838a2521a958c9b7609c8e52d029e0670')
+sha256sums=('cb4c6933aae7bedcdb05caacb1a47164970f0d8ba4cdf5289d8d4eb910ecbf4b')
 
 package() {
     cd "${srcdir}/codestep-v${pkgver}-x86_64-linux"

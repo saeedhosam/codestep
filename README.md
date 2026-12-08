@@ -60,10 +60,10 @@ scoop install codestep
 Use this same block to install or upgrade. Download first, then use a capital `-U` on the local package.
 
 ```bash
-curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.12/codestep-0.1.12-1-x86_64.pkg.tar.zst && \
-curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.12/codestep-0.1.12-1-x86_64.pkg.tar.zst.sha256 && \
-sha256sum -c codestep-0.1.12-1-x86_64.pkg.tar.zst.sha256 && \
-sudo pacman -U ./codestep-0.1.12-1-x86_64.pkg.tar.zst
+curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.13/codestep-0.1.13-1-x86_64.pkg.tar.zst && \
+curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.13/codestep-0.1.13-1-x86_64.pkg.tar.zst.sha256 && \
+sha256sum -c codestep-0.1.13-1-x86_64.pkg.tar.zst.sha256 && \
+sudo pacman -U ./codestep-0.1.13-1-x86_64.pkg.tar.zst
 ```
 
 ### macOS and other Linux distributions
