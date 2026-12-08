@@ -44,33 +44,26 @@ use workspace_chrome as chrome;
 
 type LessonNote = (usize, u32, TokenNote);
 
-/// Find the last annotation the learner actually typed into, including text inserted by Tab.
+/// Resolve the expected token directly under the caret, even before it is typed.
 /// Columns are character offsets (like the editor cursor), not UTF-8 byte offsets.
-fn note_for_typed_range(session: &TypingSession, start_col: usize) -> Option<LessonNote> {
+fn note_at_cursor(session: &TypingSession) -> Option<LessonNote> {
     let line_idx = session.cursor_line;
     let line = session.lines.get(line_idx)?;
-    if !line.is_editable() || start_col >= session.cursor_col {
+    if !line.is_editable() {
         return None;
     }
-    let mut typed = session.line_buffers.get(line_idx)?.chars().skip(start_col);
-    let mut col = 0;
-    let mut latest = None;
+    let mut col = session.cursor_col;
     for span in &line.spans {
-        for expected in span.text.chars() {
-            if col >= session.cursor_col {
-                return latest;
+        let len = span.text.chars().count();
+        if col < len {
+            if span.text.chars().nth(col)?.is_whitespace() {
+                return None;
             }
-            if col >= start_col
-                && typed.next() == Some(expected)
-                && let (Some(group), Some(note)) = (span.note_group, &span.note)
-                && latest.as_ref().is_none_or(|(_, id, _)| *id != group)
-            {
-                latest = Some((line_idx, group, note.clone()));
-            }
-            col += 1;
+            return Some((line_idx, span.note_group?, span.note.clone()?));
         }
+        col -= len;
     }
-    latest
+    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,8 +114,8 @@ pub(crate) struct CodeStepApp {
     lesson_target_lens: HashMap<String, usize>,
     hovered_note: Option<LessonNote>,
     pinned_note: Option<LessonNote>,
-    typing_note: Option<LessonNote>,
-    typing_note_scroll: ScrollHandle,
+    cursor_note: Option<LessonNote>,
+    cursor_note_scroll: ScrollHandle,
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
@@ -350,8 +343,8 @@ impl CodeStepApp {
             lesson_target_lens: HashMap::new(),
             hovered_note: None,
             pinned_note: None,
-            typing_note: None,
-            typing_note_scroll: ScrollHandle::new(),
+            cursor_note: None,
+            cursor_note_scroll: ScrollHandle::new(),
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
             readonly_editor: None,
@@ -625,24 +618,27 @@ impl CodeStepApp {
     fn clear_lesson_notes(&mut self) {
         self.hovered_note = None;
         self.pinned_note = None;
-        self.typing_note = None;
-        self.typing_note_scroll.set_offset(point(px(0.0), px(0.0)));
+        self.cursor_note = None;
+        self.cursor_note_scroll.set_offset(point(px(0.0), px(0.0)));
     }
 
     fn edit_with_lesson_notes(&mut self, edit: impl FnOnce(&mut TypingSession)) {
-        let note = self.active_session_mut().and_then(|session| {
-            let start_col = session.cursor_col;
+        if let Some(session) = self.active_session_mut() {
             edit(session);
-            note_for_typed_range(session, start_col)
-        });
-
+        }
         self.hovered_note = None;
         self.pinned_note = None;
-        if let Some(note) = note
-            && self.typing_note.as_ref() != Some(&note)
-        {
-            self.typing_note = Some(note);
-            self.typing_note_scroll.set_offset(point(px(0.0), px(0.0)));
+    }
+
+    fn sync_cursor_note(&mut self) {
+        let note = if self.viewing_file.is_none() {
+            self.active_session().and_then(note_at_cursor)
+        } else {
+            None
+        };
+        if self.cursor_note != note {
+            self.cursor_note = note;
+            self.cursor_note_scroll.set_offset(point(px(0.0), px(0.0)));
         }
     }
 
@@ -1848,11 +1844,11 @@ impl CodeStepApp {
                     .is_some_and(|(p_line, p_group, _)| {
                         *p_line == line_idx && *p_group == note_group
                     });
-                let is_typing_note = self
-                    .typing_note
+                let is_cursor_note = self
+                    .cursor_note
                     .as_ref()
                     .is_some_and(|(line, group, _)| *line == line_idx && *group == note_group);
-                let is_active = is_hovered || is_pinned || is_typing_note;
+                let is_active = is_hovered || is_pinned || is_cursor_note;
                 // Hovering a different annotation temporarily takes priority over the pinned one.
                 let show_popover = is_hovered || (self.hovered_note.is_none() && is_pinned);
                 let hover_note = note.clone();
@@ -2129,13 +2125,9 @@ impl CodeStepApp {
             )
     }
 
-    fn render_typing_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
-        let note = self.typing_note.as_ref().map(|(_, _, note)| note);
+    fn render_cursor_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
+        let note = self.cursor_note.as_ref().map(|(_, _, note)| note);
         let accent = chrome::ACCENT;
-        let body = note.map_or("Type the underlined code to see its note here.", |note| {
-            note.body.as_str()
-        });
-
         div()
             .flex()
             .flex_col()
@@ -2185,15 +2177,17 @@ impl CodeStepApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_scroll()
-                    .track_scroll(&self.typing_note_scroll)
+                    .track_scroll(&self.cursor_note_scroll)
                     .text_xs()
                     .text_color(rgb(chrome::MUTED))
                     .whitespace_normal()
-                    .child(
-                        self.note_markdown("typing-note-markdown", body, accent)
-                            .text_xs()
-                            .text_color(rgb(chrome::MUTED)),
-                    ),
+                    .when_some(note, |body, note| {
+                        body.child(
+                            self.note_markdown("cursor-note-markdown", &note.body, accent)
+                                .text_xs()
+                                .text_color(rgb(chrome::MUTED)),
+                        )
+                    }),
             )
     }
 
@@ -2363,6 +2357,7 @@ impl Render for CodeStepApp {
             .viewing_file
             .clone()
             .unwrap_or_else(|| active_typing_file.clone());
+        self.sync_cursor_note();
         let mut line_elements = Vec::new();
         let mut has_notes = false;
         if !is_readonly && let Some(session) = self.active_session() {
@@ -2545,7 +2540,7 @@ impl Render for CodeStepApp {
                     .into_any_element()
             })
             .when(has_notes, |card| {
-                card.child(self.render_typing_note_panel(&metrics))
+                card.child(self.render_cursor_note_panel(&metrics))
             })
             .when(done && errors == 0 && !is_readonly, |card| {
                 card.child(
@@ -2846,61 +2841,70 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CodeStepApp, aggregate_sessions_stats, build_lesson_sessions, note_for_typed_range,
-    };
+    use super::{CodeStepApp, aggregate_sessions_stats, build_lesson_sessions, note_at_cursor};
     use codestep::syntax::parse_lesson_source;
     use codestep::typing::TypingSession;
     use std::collections::BTreeMap;
 
     #[test]
-    fn reveals_notes_as_the_learner_types_each_annotated_range() {
+    fn note_follows_the_caret_before_typing_and_clears_between_tokens() {
         let lines = parse_lesson_source(
             "/*@note[First]: A binding*/let/*@endnote*/ /*@note[Second]: The name*/score/*@endnote*/ = 1;",
         );
         let mut session = TypingSession::new(lines);
-        assert!(note_for_typed_range(&session, 0).is_none());
-
-        session.handle_char('l');
-        let first = note_for_typed_range(&session, 0).unwrap();
+        let first = note_at_cursor(&session).unwrap();
         assert_eq!(first.2.title.as_deref(), Some("First"));
-        for ch in "et ".chars() {
+        for ch in "let".chars() {
             session.handle_char(ch);
         }
-        assert!(note_for_typed_range(&session, 3).is_none());
-        session.handle_char('s');
-        let second = note_for_typed_range(&session, 4).unwrap();
+        assert!(note_at_cursor(&session).is_none());
+        session.handle_char(' ');
+        let second = note_at_cursor(&session).unwrap();
         assert_eq!(second.2.title.as_deref(), Some("Second"));
         assert_ne!(first.1, second.1);
+
+        session.move_left();
+        assert!(note_at_cursor(&session).is_none());
+        session.move_right();
+        assert_eq!(note_at_cursor(&session).unwrap(), second);
+        for ch in "score = 1;".chars() {
+            session.handle_char(ch);
+        }
+        assert!(note_at_cursor(&session).is_none());
+        session.move_home();
+        assert_eq!(note_at_cursor(&session).unwrap(), first);
     }
 
     #[test]
-    fn ignores_wrong_keys_and_uses_character_columns() {
+    fn caret_notes_use_character_columns_even_after_a_wrong_key() {
         let lines =
             parse_lesson_source(r#"let café = /*@note[Value]: A string*/"tea"/*@endnote*/;"#);
         let mut session = TypingSession::new(lines);
         for ch in "let café = ".chars() {
             session.handle_char(ch);
         }
-        let start = session.cursor_col;
-        session.handle_char('x');
-        assert!(note_for_typed_range(&session, start).is_none());
-        session.handle_backspace();
-        session.handle_char('"');
-        let note = note_for_typed_range(&session, start).unwrap();
+        let note = note_at_cursor(&session).unwrap();
         assert_eq!(note.2.title.as_deref(), Some("Value"));
+        session.handle_char('x');
+        assert_eq!(note_at_cursor(&session).unwrap(), note);
     }
 
     #[test]
-    fn reveals_annotations_in_text_tab_inserts() {
+    fn tab_updates_the_note_to_the_token_it_lands_on() {
         let lines = parse_lesson_source(
-            "/*@note[Skip]: Tab fills this in*//*@skip*/hello/*@endskip*//*@endnote*/",
+            "/*@note[Skip]: Tab fills this in*//*@skip*/let /*@endskip*//*@endnote*//*@note[Next]: Name*/score/*@endnote*/",
         );
         let mut session = TypingSession::new(lines);
+        assert_eq!(
+            note_at_cursor(&session).unwrap().2.title.as_deref(),
+            Some("Skip")
+        );
         session.handle_tab();
-        assert_eq!(session.line_buffers[0], "hello");
-        let note = note_for_typed_range(&session, 0).unwrap();
-        assert_eq!(note.2.title.as_deref(), Some("Skip"));
+        assert_eq!(session.line_buffers[0], "let ");
+        assert_eq!(
+            note_at_cursor(&session).unwrap().2.title.as_deref(),
+            Some("Next")
+        );
     }
 
     #[test]

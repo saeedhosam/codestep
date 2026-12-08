@@ -378,6 +378,8 @@ impl CodeStepApp {
         div()
             .id("lore-sidebar")
             .size_full()
+            .min_h_0()
+            .min_w_0()
             .p(lore_pad)
             .bg(rgb(chrome::PANEL))
             .border_1()
@@ -385,9 +387,10 @@ impl CodeStepApp {
             .flex()
             .flex_col()
             .gap_3()
-            .overflow_y_scrollbar()
+            .overflow_hidden()
             .child(
                 div()
+                    .flex_shrink_0()
                     .pb_2()
                     .border_b_1()
                     .border_color(rgb(chrome::LINE))
@@ -419,20 +422,31 @@ impl CodeStepApp {
                             ),
                     ),
             )
-            .child(crate::lore::render_lore_with_style(
-                "lore-sidebar",
-                &lesson.lore,
-                false,
-                crate::lore::LoreStyle {
-                    text: chrome::TEXT,
-                    muted: chrome::MUTED,
-                    dim: chrome::MUTED,
-                    code: chrome::INFO,
-                    quote: chrome::ACCENT,
-                    warm: chrome::WARNING,
-                    mono: self.code_font_family,
-                    radius: 0.0,
-                },
-            ))
+            // Keep the panel chrome outside the scrollable Markdown viewport.
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .w_full()
+                    .pr_3()
+                    .overflow_y_scrollbar()
+                    .id("book-notes-scroll")
+                    .child(crate::lore::render_lore_with_style(
+                        "lore-sidebar",
+                        &lesson.lore,
+                        false,
+                        crate::lore::LoreStyle {
+                            text: chrome::TEXT,
+                            muted: chrome::MUTED,
+                            dim: chrome::MUTED,
+                            code: chrome::INFO,
+                            quote: chrome::ACCENT,
+                            warm: chrome::WARNING,
+                            mono: self.code_font_family,
+                            radius: 0.0,
+                        },
+                    )),
+            )
     }
 }
