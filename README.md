@@ -107,3 +107,7 @@ For the Studio app, see the [CodeStep Studio install instructions](docs/install.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local dev commands, testing, and how to propose new courses. Licensed under [MIT](LICENSE).
+
+## Support CodeStep
+
+If CodeStep has been useful, you can support it on [Ko-fi](https://ko-fi.com/shossam) or [GitHub Sponsors](https://github.com/sponsors/saeedhosam).
