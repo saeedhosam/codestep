@@ -181,8 +181,13 @@ pub fn render_lore_with_style(
                 theme.code
             };
 
+            // Match the surrounding type size instead of Markdown's smaller
+            // code default. Explicit vertical padding makes GPUI paint the
+            // tint over the full font ascent and descent.
             let inline_code = StyleRefinement::default()
                 .font_family(theme.mono)
+                .text_size(gpui::rems(if compact { 0.75 } else { 0.875 }))
+                .py(px(1.0))
                 .bg(rgba((theme.code << 8) | 0x1c))
                 .border_1()
                 .border_color(rgba((theme.code << 8) | 0x30))
