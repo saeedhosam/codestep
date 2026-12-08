@@ -71,7 +71,7 @@ Annotate specific tokens or expressions inline using single-line valid Rust bloc
 - **Escaping inside header/body:** `*\/` → `*/`, `\n` → newline (use `\\n` in raw JSON strings for multi-paragraph notes), `\\` → `\`.
 - **Composition:** Composes cleanly with `/// @static` and `/*@skip*/.../*@endskip*/` in either nesting order.
 - **Validation rules:** Every note must stay on a single physical line, have a non-empty body, wrap a non-empty target code span, and use a valid `#rrggbb` hex color if specified.
-- **UI behavior:** Annotated tokens are underlined in the learner editor. Move the cursor onto an editable annotated token to show its explanation below the editor, even before typing it. Hover to preview a note; click to pin or unpin it.
+- **UI behavior:** Annotated tokens are underlined in the learner editor. Hover over an annotated token to show its explanation. The note closes when you move away and doesn’t take up space in the editor.
 - **Authoring in CodeStep Studio:** Select any token or expression in the Edit tab (or place the cursor inside an existing note) and click **`Add / Edit Note` (`⌃M`)**, or click an entry in the **Notes (`N`)** pill bar to edit or remove it.
 - **Curating great notes:** Explain a concept once when first introduced—or with a fresh angle when used in a new context—rather than repeating dictionary definitions. Aim for ~3–6 crisp, conversational notes per lesson tied directly to what the code is doing right there.
 

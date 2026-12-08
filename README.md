@@ -14,12 +14,12 @@
 > **Pre-Alpha Software:** CodeStep is in very early development. Expect rough edges, breaking changes to course schemas and local progress, and incomplete polish. Bug reports and course ideas are very welcome!
 
 <p align="center">
-  <img src="assets/guided-editor.png" alt="The guessing-game lesson with an automatic checkpoint cue, short Book notes, and an inline code explanation" width="880" />
+  <img src="assets/guided-editor.png" alt="The guessing-game lesson with an automatic checkpoint cue and short Book notes" width="880" />
 </p>
 
 ## Why CodeStep?
 
-- **Hands-on, not passive reading:** Type real code with guided notes. Move the cursor onto underlined code to see its explanation below the editor, even before you type. Hover to preview it or click to pin it.
+- **Hands-on, not passive reading:** Type real code with guided notes. Hover over underlined code for a short explanation when you want one.
 - **Chapter 2 checkpoint tutor:** Build the guessing game one step at a time. The cue advances as you finish each checkpoint, and the Book pane shows just the notes for that step. The full chapter is there when you want more detail.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
