@@ -1495,7 +1495,143 @@ impl CodeStepApp {
                 }
                 self.sync_active_compiler_errors();
                 self.clear_note_hover();
-                self.request_scroll_sync()…1372 tokens truncated…                                           .text_sm()
+                self.request_scroll_sync();
+                self.persist_progress();
+                cx.notify();
+                return;
+            }
+            "delete" => {
+                if let Some(session) = self.active_session_mut() {
+                    session.handle_delete();
+                }
+                self.sync_active_compiler_errors();
+                self.clear_note_hover();
+                self.request_scroll_sync();
+                self.persist_progress();
+                cx.notify();
+                return;
+            }
+            "enter" => {
+                if let Some(session) = self.active_session_mut() {
+                    session.handle_enter();
+                }
+                self.clear_note_hover();
+                self.request_scroll_sync();
+                self.persist_progress();
+                cx.notify();
+                return;
+            }
+            _ => {}
+        }
+
+        if let Some(ch_str) = event.keystroke.key_char.as_deref() {
+            self.edit_with_lesson_notes(|session| {
+                for ch in ch_str.chars().filter(|ch| !ch.is_control()) {
+                    session.handle_char(ch);
+                }
+            });
+            self.sync_active_compiler_errors();
+            self.request_scroll_sync();
+            self.persist_progress();
+            cx.notify();
+        } else if event.keystroke.key.as_str() == "space" {
+            self.edit_with_lesson_notes(|session| session.handle_char(' '));
+            self.sync_active_compiler_errors();
+            self.request_scroll_sync();
+            self.persist_progress();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn stats(&self) -> (usize, usize, usize, usize, bool) {
+        let (typed, total, _matched, errors, accuracy, done) =
+            aggregate_sessions_stats(&self.file_sessions);
+        (typed, total, errors, accuracy, done)
+    }
+
+    fn render_preview_overlay(
+        &self,
+        metrics: &LayoutMetrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let lesson = self.current_lesson();
+        let backdrop_pad = if metrics.tier == ScreenTier::Compact {
+            px(12.0)
+        } else {
+            px(24.0)
+        };
+        let card_pad = if metrics.tier == ScreenTier::Compact {
+            px(12.0)
+        } else {
+            px(16.0)
+        };
+
+        div().absolute().inset_0().child(
+            deferred(
+                div()
+                    .id("preview-backdrop")
+                    .occlude()
+                    .size_full()
+                    .bg(rgba(0x05070bcc))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(backdrop_pad)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.preview_open = false;
+                            window.focus(&this.focus_handle, cx);
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .id("preview-modal-card")
+                            .occlude()
+                            .w(px(metrics.preview_modal_w))
+                            .h(px(metrics.preview_modal_h))
+                            .p(card_pad)
+                            .bg(rgb(chrome::CANVAS))
+                            .border_1()
+                            .border_color(rgb(chrome::LINE))
+                            .shadow_lg()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|_, _, _, cx| {
+                                    cx.stop_propagation();
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .pb_2()
+                                    .border_b_1()
+                                    .border_color(rgb(chrome::LINE))
+                                    .flex_shrink_0()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .gap_2()
+                                            .child(
+                                                Tag::success().outline().small().child("RUNNING"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_sm()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(chrome::TEXT))
                                                     .child(format!(
