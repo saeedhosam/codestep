@@ -9,7 +9,7 @@ pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
 pub const GUIDE_HINT: &str = "Keyboard shortcuts (Ctrl+/)";
 
 const LESSON: &[(&str, &str)] = &[
-    ("Ctrl+Enter", "Run lesson"),
+    ("Ctrl+Enter", "Run / restart lesson (also in terminal)"),
     ("Ctrl+`", "Toggle terminal"),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
@@ -26,6 +26,11 @@ const EDITING: &[(&str, &str)] = &[
     ("Ctrl+W", "Delete previous word"),
     ("Esc", "Close the current overlay"),
 ];
+
+pub fn is_run_key(keystroke: &Keystroke) -> bool {
+    let mods = &keystroke.modifiers;
+    (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key == "enter"
+}
 
 fn is_guide_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
@@ -115,6 +120,23 @@ fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> im
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_chord_does_not_capture_terminal_input() {
+        for input in ["ctrl-enter", "cmd-enter"] {
+            assert!(is_run_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+        for input in [
+            "enter",
+            "shift-enter",
+            "alt-enter",
+            "ctrl-alt-enter",
+            "ctrl-shift-enter",
+            "ctrl-/",
+        ] {
+            assert!(!is_run_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
 
     #[test]
     fn help_key_requires_ctrl_slash_without_conflicting_modifiers() {

@@ -39,8 +39,8 @@ use layout::{
 };
 use preview::PreviewView;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 use typing::TypingSession;
 use workspace_chrome as chrome;
@@ -76,6 +76,7 @@ pub(crate) struct CodeStepApp {
     tutor_run: tutor::Run,
     tutor_feedback: tutor::CheckpointFeedback,
     run_task: Option<Task<()>>,
+    run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
     catalog_task: Option<Task<()>>,
     download_tasks: HashMap<String, Task<()>>,
@@ -304,6 +305,7 @@ impl CodeStepApp {
             tutor_run: tutor::Run::Idle,
             tutor_feedback: tutor::CheckpointFeedback::default(),
             run_task: None,
+            run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
             catalog_task: None,
             download_tasks: HashMap::new(),
@@ -992,15 +994,6 @@ impl CodeStepApp {
     }
 
     pub(crate) fn trigger_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.terminal_running {
-            self.terminal_open = true;
-            if self.live_terminal.is_some() {
-                window.focus(&self.terminal_focus, cx);
-            }
-            cx.notify();
-            return;
-        }
-
         let course = self.active_course();
         let course_slug = course.slug.clone();
         let runner_kind = course.runner_kind;
@@ -1115,11 +1108,18 @@ impl CodeStepApp {
         cx.notify();
 
         let course_slug_check = course_slug.clone();
+        let run_lock = self.run_lock.clone();
         let task = cx.spawn(async move |this, cx| {
             let lesson_title_bg = lesson_title.clone();
-            let result = cx
+            let Some(result) = cx
                 .background_spawn(async move {
-                    if let Some(terminal) = live_terminal.as_ref() {
+                    // A restart must let the cancelled worker release the shared
+                    // Cargo project before writing the next run's source files.
+                    let _guard = run_lock.lock().unwrap_or_else(|err| err.into_inner());
+                    if cancel.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    Some(if let Some(terminal) = live_terminal.as_ref() {
                         sandbox::run_course_interactive(
                             &course_slug, &runner_config, &files_to_compile, &lesson_title_bg,
                             cancel, terminal,
@@ -1129,9 +1129,12 @@ impl CodeStepApp {
                             &course_slug, runner_kind, &runner_config, &files_to_compile, is_bin,
                             &lesson_title_bg, cancel,
                         )
-                    }
+                    })
                 })
-                .await;
+                .await
+            else {
+                return;
+            };
 
             let _ = this.update(cx, |view, cx| {
                 if view.run_generation != my_gen || result.cancelled {
@@ -1359,10 +1362,6 @@ impl CodeStepApp {
         let mods = &event.keystroke.modifiers;
         if (mods.control || mods.platform) && !mods.alt {
             match event.keystroke.key.as_str() {
-                "enter" => {
-                    self.trigger_run(window, cx);
-                    return;
-                }
                 "`" | "~" => {
                     self.terminal_open = !self.terminal_open;
                     self.pending_scroll_sync = true;
@@ -2565,6 +2564,16 @@ impl Render for CodeStepApp {
             .id("ghost-proto-root")
             .relative()
             .track_focus(&self.focus_handle)
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                // The terminal handles Enter itself in the bubble phase. Claim
+                // only the Run chord here, before it can send a newline to stdin.
+                if shortcuts::is_run_key(&event.keystroke) {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        this.trigger_run(window, cx);
+                    }
+                }
+            }))
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_down(
                 MouseButton::Left,
