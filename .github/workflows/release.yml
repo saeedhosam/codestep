@@ -1,16 +1,15 @@
-name: Release CodeStep
+name: Release CodeStep v0.1.14
 
 on:
   push:
-    tags:
-      - "v*.*.*"
-  workflow_dispatch:
+    branches: ["release/v0.1.14"]
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  RELEASE_TAG: v0.1.14
 
 jobs:
   verify:
@@ -84,7 +83,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${RELEASE_TAG}"
           RAW_VERSION="${TAG#v}"
           if [[ "$RAW_VERSION" =~ ^[0-9] ]]; then
             VERSION="$RAW_VERSION"
@@ -220,7 +219,7 @@ jobs:
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${RELEASE_TAG}"
           RAW_VERSION="${TAG#v}"
           VERSION="${RAW_VERSION:-0.1.0}"
 
@@ -298,7 +297,7 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
 
           # --- codestep ---
           $stage = "codestep-$tag-x86_64-windows"
@@ -338,7 +337,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'saeedhosam/codestep' && github.ref == 'refs/heads/release/v0.1.14'
     permissions:
       contents: write
     steps:
@@ -351,10 +350,30 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Refuse to replace an existing tag
+        shell: bash
+        run: |
+          set +e
+          git ls-remote --exit-code --refs origin "refs/tags/${RELEASE_TAG}"
+          result=$?
+          set -e
+          if [ "$result" -ne 2 ]; then
+            echo "Tag already exists or the tag query failed (code $result)."
+            exit 1
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: "CodeStep v0.1.14: Guided Rust Book"
+          tag_name: v0.1.14
+          target_commitish: a3a7ff4542482c4cb734e2a293db1e6e8dc7a4fa
+          prerelease: false
+          body: |
+            - Practice with automatic checkpoints and short Book notes in all 21 Rust Book chapters and 87 lessons. Open Full notes for the original reading.
+            - Spot the tutor cue as a checkpoint advances; underlined token explanations appear only on hover.
+            - Run or restart a lesson with Ctrl+Enter from the editor or terminal. Plain Enter still submits program input.
+            - Older catalog downloads no longer replace a newer bundled course or remove your progress.
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/*
