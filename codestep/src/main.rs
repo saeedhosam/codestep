@@ -10,6 +10,7 @@ mod shortcuts;
 mod sidebar;
 mod terminal;
 mod topbar;
+mod tutor;
 mod workspace_chrome;
 
 use courses::{
@@ -94,6 +95,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) terminal_open: bool,
     pub(crate) terminal_running: bool,
     run_generation: u64,
+    tutor_run: tutor::Run,
     run_task: Option<Task<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
     catalog_task: Option<Task<()>>,
@@ -323,6 +325,7 @@ impl CodeStepApp {
             terminal_open: false,
             terminal_running: false,
             run_generation: 0,
+            tutor_run: tutor::Run::Idle,
             run_task: None,
             run_cancel: None,
             catalog_task: None,
@@ -368,6 +371,7 @@ impl CodeStepApp {
         self.live_terminal = None;
         self.terminal_view = None;
         self.run_generation = self.run_generation.wrapping_add(1);
+        self.tutor_run = tutor::Run::Idle;
         self.terminal_running = false;
     }
 
@@ -1075,6 +1079,11 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.terminal_open = true;
         self.terminal_running = true;
+        let (_, _, errors, _, done) = self.stats();
+        let learner_run = !previewing && done && errors == 0 && self.tutor_guidance(done).is_some();
+        if learner_run {
+            self.tutor_run = tutor::Run::Running;
+        }
         let my_gen = self.run_generation;
         let cancel = Arc::new(AtomicBool::new(false));
         self.run_cancel = Some(cancel.clone());
@@ -1197,6 +1206,14 @@ impl CodeStepApp {
                 view.sync_active_compiler_errors();
 
                 let (_, _, errors, _, done) = view.stats();
+                view.tutor_run = if learner_run
+                    && result.ok
+                    && tutor::saw_expected_output(&lesson_id, &result.output)
+                {
+                    tutor::Run::Passed
+                } else {
+                    tutor::Run::Idle
+                };
                 let output = if preview_note.is_empty() {
                     result.output
                 } else {
@@ -2125,6 +2142,67 @@ impl CodeStepApp {
             )
     }
 
+    fn tutor_guidance(&self, code_complete: bool) -> Option<tutor::Guidance> {
+        let lesson = self.current_lesson();
+        tutor::guidance(
+            &self.active_course().slug,
+            &lesson.id,
+            self.file_sessions.get(&lesson.active_file)?,
+            code_complete,
+            self.tutor_run,
+        )
+    }
+
+    fn render_tutor(&self, guidance: &tutor::Guidance) -> impl IntoElement {
+        div()
+            .id("lesson-tutor")
+            .flex()
+            .justify_end()
+            .mb_2()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .min_w_0()
+                    .max_w(px(364.0))
+                    .bg(rgb(chrome::NOTE))
+                    .border_1()
+                    .border_color(rgb(chrome::LINE))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .font_family(self.code_font_family)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(chrome::ACCENT))
+                            .child(">_"),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .whitespace_normal()
+                            .text_color(rgb(chrome::TEXT))
+                            .child(guidance.cue),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(rgb(chrome::MUTED))
+                            .child(if guidance.complete {
+                                "done".to_string()
+                            } else {
+                                format!("{}/{}", guidance.step, guidance.total)
+                            }),
+                    ),
+            )
+    }
+
     fn render_cursor_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
         let note = self.cursor_note.as_ref().map(|(_, _, note)| note);
         let accent = chrome::ACCENT;
@@ -2370,6 +2448,7 @@ impl Render for CodeStepApp {
             }
         }
 
+        let tutor = self.tutor_guidance(done);
         let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
 
         let code_card = div()
@@ -2487,6 +2566,9 @@ impl Render for CodeStepApp {
                             }),
                     ),
             )
+            .when_some(tutor.as_ref().filter(|_| !is_readonly), |card, guidance| {
+                card.child(self.render_tutor(guidance))
+            })
             .when(self.can_open_challenge(), |card| {
                 card.child(
                     div().pb_2().child(
@@ -2629,8 +2711,11 @@ impl Render for CodeStepApp {
                     .size(px(metrics.lore_sidebar_w))
                     .size_range(px(LORE_MIN_WIDTH)..px(metrics.lore_sidebar_w))
                     .when(self.lore_open, |p| {
-                        p.pl(half_gutter)
-                            .child(self.render_lore_sidebar(self.current_lesson(), &metrics))
+                        p.pl(half_gutter).child(self.render_lore_sidebar(
+                            self.current_lesson(),
+                            &metrics,
+                            tutor.as_ref(),
+                        ))
                     }),
             );
 

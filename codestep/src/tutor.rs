@@ -1,0 +1,316 @@
+//! Checkpoint guidance for the Rust Book's guessing game.
+use crate::typing::TypingSession;
+
+struct Step {
+    /// Exact authored lines that end this checkpoint, ignoring indentation.
+    through: &'static str,
+    cue: &'static str,
+    note: &'static str,
+}
+
+struct Lesson {
+    steps: &'static [Step],
+    run: &'static str,
+    run_note: &'static str,
+    done_note: &'static str,
+    output_prefix: &'static str,
+}
+
+const CHAPTER: &str = "https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html";
+
+fn lesson(id: &str) -> Option<Lesson> {
+    Some(match id {
+        "rb_s2g00" => Lesson {
+            steps: &[Step {
+                through: r#"println!("Guessing game ready!");"#,
+                cue: "Change the starter greeting.",
+                note: "CodeStep has already created a Cargo project. Edit the greeting in `src/main.rs`, the entry point for the game. Outside CodeStep, `cargo new guessing_game` creates the project and its `Cargo.toml` manifest.",
+            }],
+            run: "Run the game and check the greeting.",
+            run_note: "Run builds and starts the program, like `cargo run` in your own project. Look for **Guessing game ready!** in the terminal.",
+            done_note: "Your project builds and runs. Next, let the player type a guess.",
+            output_prefix: "Guessing game ready!",
+        },
+        "rb_s2g01" => Lesson {
+            steps: &[
+                Step {
+                    through: r#"println!("Please input your guess.");"#,
+                    cue: "Ask the player for a guess.",
+                    note: "`println!` writes a line to the terminal. The `!` means it's a macro. CodeStep has already imported `std::io`, the standard input/output module.",
+                },
+                Step {
+                    through: "let mut guess = String::new();",
+                    cue: "Create a mutable string for the guess.",
+                    note: "`let` creates a binding. Rust bindings are immutable by default, so add `mut` to let input change `guess`. `String::new()` makes an empty, growable string.",
+                },
+                Step {
+                    through: r#".expect("Failed to read line");"#,
+                    cue: "Read one line into the string.",
+                    note: "`stdin().read_line(&mut guess)` borrows the string mutably and appends the input, including Enter's newline. It returns `Result`: `Ok` holds the byte count; `Err` holds the I/O error. `expect` stops the program with a message on `Err`.",
+                },
+                Step {
+                    through: r#"println!("You guessed: {guess}");"#,
+                    cue: "Print the guess back to the player.",
+                    note: r#"`{guess}` inserts the variable into the output. For expressions, use a separate argument, e.g. `println!("{}", 2 + 3)`."#,
+                },
+            ],
+            run: "Run, enter 42, and check the echo.",
+            run_note: "Enter **42** in the terminal. The game should show **You guessed: 42**. It still treats the guess as text.",
+            done_note: "The game reads and echoes input. Next, give it a secret number.",
+            output_prefix: "You guessed:",
+        },
+        "rb_s2g02" => Lesson {
+            steps: &[
+                Step {
+                    through: "let secret_number = rand::rng().random_range(1..=100);",
+                    cue: "Generate a secret from 1 to 100.",
+                    note: "CodeStep already added the `rand` library crate and imported its prelude, which makes the `RngExt` methods available. No manifest edit is needed. `rand::rng()` gives you a thread-local generator; `1..=100` includes both endpoints.",
+                },
+                Step {
+                    through: r#"println!("The secret number is: {secret_number}");"#,
+                    cue: "Print the secret for debugging.",
+                    note: "Print the secret temporarily to check the game. You’ll remove it when you add repeated guesses. Each run samples independently, so getting the same number twice is fine.",
+                },
+            ],
+            run: "Run, enter a guess, and check the secret.",
+            run_note: "Look for a secret between **1** and **100**, then enter a guess to finish the run. In your own project, `Cargo.toml` declares dependency requirements; `Cargo.lock` pins the resolved versions for repeatable builds. `cargo update` refreshes them within the manifest’s requirements.",
+            done_note: "The game generates a secret and reads a guess. Next, compare them.",
+            output_prefix: "The secret number is:",
+        },
+        "rb_s2g03" => Lesson {
+            steps: &[
+                Step {
+                    through: r#"let guess: u32 = guess.trim().parse().expect("Please type a number!");"#,
+                    cue: "Turn the input text into a number.",
+                    note: "`trim()` removes whitespace, including the newline. Rust can’t compare input text with a number directly. The `u32` annotation tells `parse()` to expect an unsigned 32-bit integer. The new `guess` shadows the string binding; Rust infers the secret’s type from the comparison. `expect` still stops the game on invalid input; you'll fix that next.",
+                },
+                Step {
+                    through: concat!(r#"Ordering::Equal => println!("You win!"),"#, "\n}"),
+                    cue: "Compare the guess and handle all three outcomes.",
+                    note: "`guess.cmp(&secret_number)` returns `Ordering::Less`, `Greater`, or `Equal`. `match` checks the arms and runs the matching one. Rust requires every possible outcome to be covered.",
+                },
+            ],
+            run: "Run and try guessing the printed secret.",
+            run_note: "Enter the printed secret to see **You win!**. Try another run with a smaller or larger guess to check the other arms.",
+            done_note: "The game can compare a guess. Next, keep it running until the player wins.",
+            output_prefix: "You win!",
+        },
+        "rb_s2g04" => Lesson {
+            steps: &[
+                Step {
+                    through: r#"let mut guess = String::new();"#,
+                    cue: "Start the loop and ask for a fresh guess.",
+                    note: "`loop` repeats until you leave it with `break`. Create a fresh string inside the loop so each line starts empty. The secret stays outside the loop, so it doesn't change on each guess.",
+                },
+                Step {
+                    through: "if bytes_read == 0 {\nbreak;\n}",
+                    cue: "Read a line and check for end of input.",
+                    note: "A successful read returns a byte count. **Zero** means end of input, not a blank line. Break out of the loop in that case instead of repeatedly asking for input that will never arrive.",
+                },
+                Step {
+                    through: "Err(_) => continue,\n};",
+                    cue: "Skip invalid input and ask again.",
+                    note: "Replace `expect` on the parse with a `match`. `Ok(num)` gives you the number. `Err(_)` ignores the error value and `continue` restarts the loop.",
+                },
+                Step {
+                    through: concat!(r#"println!("You win!");"#, "\nbreak;\n}"),
+                    cue: "Keep comparing until a guess wins.",
+                    note: "Small and large guesses stay in the loop. In the equal arm, print the win message and `break`. The debug print of the secret is gone, so the player has to find it.",
+                },
+            ],
+            run: "Run and try text, then narrow down the secret.",
+            run_note: "Try **abc** to check that bad input doesn't stop the game. Then start at **50** and halve the remaining range after each hint. A correct guess should end the loop.",
+            done_note: "You built a guessing game with input, randomness, comparisons, and retries.",
+            output_prefix: "You win!",
+        },
+        _ => return None,
+    })
+}
+
+pub(crate) fn saw_expected_output(lesson_id: &str, output: &str) -> bool {
+    lesson(lesson_id).is_some_and(|lesson| {
+        output
+            .lines()
+            .any(|line| line.starts_with(lesson.output_prefix))
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Run {
+    Idle,
+    Running,
+    Passed,
+}
+
+pub(crate) struct Guidance {
+    pub cue: &'static str,
+    pub note: &'static str,
+    pub step: usize,
+    pub total: usize,
+    pub complete: bool,
+}
+
+impl Guidance {
+    pub fn book_note(&self) -> String {
+        format!(
+            "**Checkpoint {}/{}**\n\n{}\n\n[Read the full Rust Book chapter]({CHAPTER})",
+            self.step, self.total, self.note
+        )
+    }
+}
+
+// Fail closed if an older or modified course doesn't have these authored lines.
+fn boundary(session: &TypingSession, through: &str) -> Option<usize> {
+    let line_count = through.lines().count();
+    let mut matches = session
+        .target_lines
+        .windows(line_count)
+        .enumerate()
+        .filter(|(_, lines)| lines.iter().map(|line| line.trim()).eq(through.lines()));
+    let (start, _) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    (start..start + line_count)
+        .rev()
+        .find(|&index| session.lines[index].is_editable())
+}
+
+pub(crate) fn guidance(
+    course_slug: &str,
+    lesson_id: &str,
+    session: &TypingSession,
+    code_complete: bool,
+    run: Run,
+) -> Option<Guidance> {
+    if course_slug != "rust-the-book" {
+        return None;
+    }
+    let plan = lesson(lesson_id)?;
+    let total = plan.steps.len() + 1;
+    let mut next = None;
+    let mut previous_end = None;
+    for (step, task) in plan.steps.iter().enumerate() {
+        let end = boundary(session, task.through)?;
+        if previous_end.is_some_and(|prev| prev >= end) {
+            return None;
+        }
+        // Check only editable rows. Inherited context cannot earn a checkpoint.
+        let begin = previous_end.map_or(0, |prev| prev + 1);
+        if next.is_none()
+            && (begin..=end).any(|i| {
+                session.lines[i].is_editable() && session.line_buffers[i] != session.target_lines[i]
+            })
+        {
+            next = Some(Guidance {
+                cue: task.cue,
+                note: task.note,
+                step: step + 1,
+                total,
+                complete: false,
+            });
+        }
+        previous_end = Some(end);
+    }
+    if next.is_some() {
+        return next;
+    }
+    let complete = code_complete && run == Run::Passed;
+    let (cue, note) = if !code_complete {
+        (
+            "Finish the remaining lines.",
+            "Complete the editable lines and closing braces before running the game.",
+        )
+    } else if complete {
+        ("Checkpoint complete.", plan.done_note)
+    } else if run == Run::Running {
+        ("Check the game in the terminal.", plan.run_note)
+    } else {
+        (plan.run, plan.run_note)
+    };
+    Some(Guidance {
+        cue,
+        note,
+        step: total,
+        total,
+        complete,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chapter_two_guides_each_real_checkpoint_without_skipping_missing_code() {
+        let course = codestep::courses::bundled_courses()
+            .into_iter()
+            .find(|c| c.slug == "rust-the-book")
+            .unwrap();
+        let chapter = &course.chapters[1];
+        assert_eq!(chapter.lessons.len(), 5);
+        for (i, data) in chapter.lessons.iter().enumerate() {
+            let plan = lesson(&data.id).unwrap();
+            let (files, _) = crate::build_lesson_sessions(&course, 1, i, None, None);
+            let mut session = files[&data.active_file].clone();
+            for (step, task) in plan.steps.iter().enumerate() {
+                let guide = guidance(&course.slug, &data.id, &session, false, Run::Idle)
+                    .unwrap_or_else(|| panic!("missing checkpoint for {}", data.id));
+                assert_eq!(guide.step, step + 1, "{}", data.id);
+                assert_eq!(guide.cue, task.cue);
+                let end = boundary(&session, task.through).unwrap();
+                // A partial or wrong final line should not advance the tutor.
+                session.line_buffers[end] = session.target_lines[end]
+                    .strip_suffix(session.target_lines[end].chars().last().unwrap())
+                    .unwrap()
+                    .to_string();
+                assert_eq!(
+                    guidance(&course.slug, &data.id, &session, false, Run::Idle)
+                        .unwrap()
+                        .cue,
+                    task.cue
+                );
+                session.line_buffers[..=end].clone_from_slice(&session.target_lines[..=end]);
+            }
+
+            session.auto_complete();
+            assert!(session.stats().is_complete);
+            let restored = session.serialize_progress();
+            let mut fresh = files[&data.active_file].clone();
+            fresh.restore(&restored);
+            let guide = |s, run| guidance(&course.slug, &data.id, s, true, run).unwrap();
+            assert_eq!(guide(&fresh, Run::Idle).cue, plan.run);
+            assert!(!guide(&fresh, Run::Running).complete);
+            assert!(guide(&fresh, Run::Passed).complete);
+
+            fresh.reset();
+            assert_eq!(
+                guidance(&course.slug, &data.id, &fresh, false, Run::Idle)
+                    .unwrap()
+                    .step,
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn tutor_is_absent_for_unrelated_courses_or_mismatched_lessons() {
+        let session = TypingSession::new(crate::syntax::parse_lesson_source("fn main() {}"));
+        assert!(guidance("other", "rb_s2g00", &session, false, Run::Idle).is_none());
+        assert!(guidance("rust-the-book", "rb_s2g00", &session, false, Run::Idle).is_none());
+        assert!(guidance("rust-the-book", "rb_s1g00", &session, false, Run::Idle).is_none());
+    }
+
+    #[test]
+    fn ending_a_run_without_the_expected_result_does_not_pass() {
+        assert!(!saw_expected_output(
+            "rb_s2g04",
+            "You guessed: 50\nToo big!\n"
+        ));
+        assert!(saw_expected_output(
+            "rb_s2g04",
+            "You guessed: 42\r\nYou win!\r\n"
+        ));
+        assert!(saw_expected_output("rb_s2g01", "You guessed: 42\n"));
+    }
+}

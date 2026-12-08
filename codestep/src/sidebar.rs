@@ -369,7 +369,9 @@ impl CodeStepApp {
         &self,
         lesson: &LessonData,
         metrics: &LayoutMetrics,
+        tutor: Option<&crate::tutor::Guidance>,
     ) -> impl IntoElement {
+        let checkpoint_note = tutor.map(crate::tutor::Guidance::book_note);
         let lore_pad = if metrics.tier == ScreenTier::Compact {
             px(12.0)
         } else {
@@ -431,10 +433,16 @@ impl CodeStepApp {
                     .w_full()
                     .pr_3()
                     .overflow_y_scrollbar()
-                    .id("book-notes-scroll")
+                    .id(match &tutor {
+                        Some(guide) => gpui::ElementId::Name(
+                            format!("book-notes-{}-{}-{}", lesson.id, guide.step, guide.complete)
+                                .into(),
+                        ),
+                        None => "book-notes-scroll".into(),
+                    })
                     .child(crate::lore::render_lore_with_style(
                         "lore-sidebar",
-                        &lesson.lore,
+                        checkpoint_note.as_deref().unwrap_or(&lesson.lore),
                         false,
                         crate::lore::LoreStyle {
                             text: chrome::TEXT,
