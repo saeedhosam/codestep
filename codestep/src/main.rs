@@ -20,9 +20,10 @@ use courses::{
 use curriculum::*;
 use diff::{FileDiffStatus, diff_file_statuses, parse_lesson_file_with_diff};
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable as _, FontWeight, ImageSource, KeyDownEvent,
-    MouseButton, ScrollHandle, SharedString, StyleRefinement, Task, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, deferred, div, point, prelude::*, px, rgb, rgba,
+    Animation, AnimationExt as _, App, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    ImageSource, KeyDownEvent, MouseButton, ScrollHandle, SharedString, StyleRefinement, Task,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, deferred, div, point, prelude::*, px,
+    rgb, rgba,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
@@ -43,30 +44,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 use typing::TypingSession;
 use workspace_chrome as chrome;
-
-type LessonNote = (usize, u32, TokenNote);
-
-/// Resolve the expected token directly under the caret, even before it is typed.
-/// Columns are character offsets (like the editor cursor), not UTF-8 byte offsets.
-fn note_at_cursor(session: &TypingSession) -> Option<LessonNote> {
-    let line_idx = session.cursor_line;
-    let line = session.lines.get(line_idx)?;
-    if !line.is_editable() {
-        return None;
-    }
-    let mut col = session.cursor_col;
-    for span in &line.spans {
-        let len = span.text.chars().count();
-        if col < len {
-            if span.text.chars().nth(col)?.is_whitespace() {
-                return None;
-            }
-            return Some((line_idx, span.note_group?, span.note.clone()?));
-        }
-        col -= len;
-    }
-    None
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppScreen {
@@ -97,6 +74,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) terminal_running: bool,
     run_generation: u64,
     tutor_run: tutor::Run,
+    tutor_feedback: tutor::CheckpointFeedback,
     run_task: Option<Task<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
     catalog_task: Option<Task<()>>,
@@ -115,10 +93,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) file_sessions: BTreeMap<String, TypingSession>,
     saved_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
     lesson_target_lens: HashMap<String, usize>,
-    hovered_note: Option<LessonNote>,
-    pinned_note: Option<LessonNote>,
-    cursor_note: Option<LessonNote>,
-    cursor_note_scroll: ScrollHandle,
+    hovered_note: Option<(usize, u32)>,
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
@@ -327,6 +302,7 @@ impl CodeStepApp {
             terminal_running: false,
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
+            tutor_feedback: tutor::CheckpointFeedback::default(),
             run_task: None,
             run_cancel: None,
             catalog_task: None,
@@ -346,9 +322,6 @@ impl CodeStepApp {
             saved_files_by_lesson: HashMap::new(),
             lesson_target_lens: HashMap::new(),
             hovered_note: None,
-            pinned_note: None,
-            cursor_note: None,
-            cursor_note_scroll: ScrollHandle::new(),
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
             readonly_editor: None,
@@ -573,6 +546,7 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
+        self.tutor_feedback.reset();
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -589,7 +563,7 @@ impl CodeStepApp {
         self.saved_files_by_lesson = saved_files_by_lesson;
         self.lesson_target_lens = lesson_target_lens;
         self.lesson_matched_cache = lesson_matched_cache;
-        self.clear_lesson_notes();
+        self.clear_note_hover();
         self.collapsed_dirs.clear();
         self.viewing_file = None;
         self.readonly_editor = None;
@@ -604,7 +578,7 @@ impl CodeStepApp {
         self.persist_progress();
         self.selector_open = false;
         self.preview_open = false;
-        self.clear_lesson_notes();
+        self.clear_note_hover();
         self.viewing_file = None;
         self.readonly_editor = None;
         self.cancel_active_run();
@@ -628,31 +602,15 @@ impl CodeStepApp {
         self.file_sessions.get_mut(&self.active_typing_file)
     }
 
-    fn clear_lesson_notes(&mut self) {
+    fn clear_note_hover(&mut self) {
         self.hovered_note = None;
-        self.pinned_note = None;
-        self.cursor_note = None;
-        self.cursor_note_scroll.set_offset(point(px(0.0), px(0.0)));
     }
 
     fn edit_with_lesson_notes(&mut self, edit: impl FnOnce(&mut TypingSession)) {
         if let Some(session) = self.active_session_mut() {
             edit(session);
         }
-        self.hovered_note = None;
-        self.pinned_note = None;
-    }
-
-    fn sync_cursor_note(&mut self) {
-        let note = if self.viewing_file.is_none() {
-            self.active_session().and_then(note_at_cursor)
-        } else {
-            None
-        };
-        if self.cursor_note != note {
-            self.cursor_note = note;
-            self.cursor_note_scroll.set_offset(point(px(0.0), px(0.0)));
-        }
+        self.clear_note_hover();
     }
 
     fn sync_active_compiler_errors(&mut self) {
@@ -834,7 +792,7 @@ impl CodeStepApp {
             self.code_scroll.set_offset(point(px(0.0), px(0.0)));
             window.focus(&editor_focus, cx);
         }
-        self.clear_lesson_notes();
+        self.clear_note_hover();
         cx.notify();
     }
 
@@ -986,6 +944,7 @@ impl CodeStepApp {
         }
 
         self.selected_chapter = chapter_idx;
+        self.tutor_feedback.reset();
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -998,7 +957,7 @@ impl CodeStepApp {
         self.compiler_error_lines.clear();
         self.compiler_error_map.clear();
 
-        self.clear_lesson_notes();
+        self.clear_note_hover();
         self.viewing_file = None;
         self.readonly_editor = None;
         self.preview_open = false;
@@ -1274,7 +1233,6 @@ impl CodeStepApp {
             return;
         }
         session.move_cursor(line_idx, col);
-        self.pinned_note = None;
         self.request_scroll_sync();
     }
 
@@ -1446,7 +1404,7 @@ impl CodeStepApp {
                 session.handle_ctrl_w();
             }
             self.sync_active_compiler_errors();
-            self.pinned_note = None;
+            self.clear_note_hover();
             self.request_scroll_sync();
             self.persist_progress();
             cx.notify();
@@ -1463,10 +1421,6 @@ impl CodeStepApp {
                 cx.notify();
             } else if self.selector_open {
                 self.selector_open = false;
-                window.focus(&self.focus_handle, cx);
-                cx.notify();
-            } else if self.pinned_note.is_some() {
-                self.pinned_note = None;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
             } else if self.viewing_file.is_some() {
@@ -1537,7 +1491,7 @@ impl CodeStepApp {
                     session.handle_backspace();
                 }
                 self.sync_active_compiler_errors();
-                self.pinned_note = None;
+                self.clear_note_hover();
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1548,7 +1502,7 @@ impl CodeStepApp {
                     session.handle_delete();
                 }
                 self.sync_active_compiler_errors();
-                self.pinned_note = None;
+                self.clear_note_hover();
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1558,7 +1512,7 @@ impl CodeStepApp {
                 if let Some(session) = self.active_session_mut() {
                     session.handle_enter();
                 }
-                self.pinned_note = None;
+                self.clear_note_hover();
                 self.request_scroll_sync();
                 self.persist_progress();
                 cx.notify();
@@ -1804,7 +1758,6 @@ impl CodeStepApp {
                             (target_ch, chrome::DIM, false)
                         };
 
-                    let char_pin_note = group_info.as_ref().map(|(gid, note)| (*gid, note.clone()));
                     let mut ch_el = div()
                         .border_b_2()
                         .border_color(if is_err {
@@ -1813,15 +1766,12 @@ impl CodeStepApp {
                             rgba(0x00000000)
                         })
                         .when(is_err, |el| el.bg(rgba((chrome::ERROR << 8) | 0x33)))
-                        .when(char_pin_note.is_none(), |el| el.cursor_text())
+                        .cursor_text()
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.move_cursor(line_idx, c);
-                                if let Some((gid, note)) = &char_pin_note {
-                                    this.pinned_note = Some((line_idx, *gid, note.clone()));
-                                }
                                 window.focus(&this.focus_handle, cx);
                                 cx.notify();
                             }),
@@ -1858,69 +1808,32 @@ impl CodeStepApp {
                 // Notes are not diagnostics. Keep their visual cues separate
                 // from error and warning colors, even for imported courses.
                 let accent = chrome::ACCENT;
-                let is_hovered = self
-                    .hovered_note
-                    .as_ref()
-                    .is_some_and(|(h_line, h_group, _)| {
-                        *h_line == line_idx && *h_group == note_group
-                    });
-                let is_pinned = self
-                    .pinned_note
-                    .as_ref()
-                    .is_some_and(|(p_line, p_group, _)| {
-                        *p_line == line_idx && *p_group == note_group
-                    });
-                let is_cursor_note = self
-                    .cursor_note
-                    .as_ref()
-                    .is_some_and(|(line, group, _)| *line == line_idx && *group == note_group);
-                let is_active = is_hovered || is_pinned || is_cursor_note;
-                // Hovering a different annotation temporarily takes priority over the pinned one.
-                let show_popover = is_hovered || (self.hovered_note.is_none() && is_pinned);
-                let hover_note = note.clone();
-                let pin_note = note.clone();
-
+                let key = (line_idx, note_group);
+                let is_hovered = self.hovered_note == Some(key);
                 let token_el = div()
                     .id(group_id)
                     .relative()
                     .flex()
                     .flex_row()
-                    .cursor_pointer()
                     .border_b_1()
-                    .border_color(rgba(if is_active {
+                    .border_color(rgba(if is_hovered {
                         (accent << 8) | 0xa8
                     } else {
                         (chrome::MUTED << 8) | 0x86
                     }))
-                    .when(is_active, |el| el.bg(rgba((accent << 8) | 0x0d)))
+                    .when(is_hovered, |el| el.bg(rgba((accent << 8) | 0x0d)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
                         if *hovered {
-                            this.hovered_note = Some((line_idx, note_group, hover_note.clone()));
-                        } else if this
-                            .hovered_note
-                            .as_ref()
-                            .is_some_and(|(h_line, h_group, _)| {
-                                *h_line == line_idx && *h_group == note_group
-                            })
-                        {
-                            this.hovered_note = None;
-                        }
-                        cx.notify();
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.pinned_note = Some((line_idx, note_group, pin_note.clone()));
-                            window.focus(&this.focus_handle, cx);
+                            this.hovered_note = Some(key);
                             cx.notify();
-                        }),
-                    )
+                        } else if this.hovered_note == Some(key) {
+                            this.clear_note_hover();
+                            cx.notify();
+                        }
+                    }))
                     .children(char_elements)
-                    .when(show_popover, |el| {
-                        el.child(self.render_note_popover(
-                            line_idx, note_group, &note, is_pinned, metrics, cx,
-                        ))
+                    .when(is_hovered, |el| {
+                        el.child(self.render_note_popover(line_idx, note_group, &note, metrics, cx))
                     });
 
                 span_elements.push(token_el.into_any_element());
@@ -2162,145 +2075,82 @@ impl CodeStepApp {
         )
     }
 
-    fn render_tutor(&self, guidance: &tutor::Guidance) -> impl IntoElement {
+    fn render_tutor(&self, guidance: &tutor::Guidance, pulse: Option<usize>) -> impl IntoElement {
+        let card = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .min_w_0()
+            .max_w(px(364.0))
+            .bg(rgb(chrome::NOTE))
+            .border_1()
+            .border_color(rgb(chrome::LINE))
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .font_family(self.code_font_family)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(chrome::ACCENT))
+                    .child(">_"),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .text_xs()
+                    .whitespace_normal()
+                    .text_color(rgb(chrome::TEXT))
+                    .child(guidance.cue),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(chrome::MUTED))
+                    .child(if guidance.complete {
+                        "done".to_string()
+                    } else {
+                        format!("{}/{}", guidance.step, guidance.total)
+                    }),
+            );
+        let card = if let Some(sequence) = pulse {
+            card.with_animation(
+                ("tutor-checkpoint", sequence),
+                Animation::new(std::time::Duration::from_millis(1200)),
+                |card, phase| {
+                    // A bright but brief cue. Nothing moves or changes size.
+                    let strength = (1.0 - phase).powi(2);
+                    let accent = rgb(chrome::ACCENT);
+                    card.bg(rgb(chrome::NOTE).blend(accent.opacity(0.40 * strength)))
+                        .border_color(rgb(chrome::LINE).blend(accent.opacity(0.95 * strength)))
+                },
+            )
+            .into_any_element()
+        } else {
+            card.into_any_element()
+        };
         div()
             .id("lesson-tutor")
             .flex()
             .justify_end()
             .mb_2()
             .flex_shrink_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .min_w_0()
-                    .max_w(px(364.0))
-                    .bg(rgb(chrome::NOTE))
-                    .border_1()
-                    .border_color(rgb(chrome::LINE))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_xs()
-                            .font_family(self.code_font_family)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::ACCENT))
-                            .child(">_"),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_xs()
-                            .whitespace_normal()
-                            .text_color(rgb(chrome::TEXT))
-                            .child(guidance.cue),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_xs()
-                            .text_color(rgb(chrome::MUTED))
-                            .child(if guidance.complete {
-                                "done".to_string()
-                            } else {
-                                format!("{}/{}", guidance.step, guidance.total)
-                            }),
-                    ),
-            )
+            .child(card)
     }
 
-    fn render_cursor_note_panel(&self, metrics: &LayoutMetrics) -> impl IntoElement {
-        let note = self.cursor_note.as_ref().map(|(_, _, note)| note);
-        let accent = chrome::ACCENT;
-        div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .min_w_0()
-            .mt_2()
-            .px_2p5()
-            .py_1p5()
-            .h(px(
-                if self.terminal_open || matches!(metrics.tier, ScreenTier::Compact) {
-                    66.0
-                } else {
-                    86.0
-                },
-            ))
-            .bg(rgb(chrome::NOTE))
-            .border_l_1()
-            .border_color(rgba(
-                (accent << 8) | if note.is_some() { 0x80 } else { 0x44 },
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pb_0p5()
-                    .min_w_0()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(accent))
-                    .child(div().flex_shrink_0().child("// lesson note"))
-                    .when_some(note.and_then(|note| note.title.as_ref()), |row, title| {
-                        row.child(
-                            div().min_w_0().max_h(px(18.0)).overflow_hidden().child(
-                                self.note_markdown("typing-note-title", title, accent)
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(chrome::TEXT)),
-                            ),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .id("typing-note-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_scroll()
-                    .track_scroll(&self.cursor_note_scroll)
-                    .text_xs()
-                    .text_color(rgb(chrome::MUTED))
-                    .whitespace_normal()
-                    .when_some(note, |body, note| {
-                        body.child(
-                            self.note_markdown("cursor-note-markdown", &note.body, accent)
-                                .text_xs()
-                                .text_color(rgb(chrome::MUTED)),
-                        )
-                    }),
-            )
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn render_note_popover(
         &self,
         line_idx: usize,
         note_group: u32,
         note: &TokenNote,
-        is_pinned: bool,
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let accent = chrome::ACCENT;
         let open_below = line_idx < 3;
-        let priority = if is_pinned { 5 } else { 3 };
-        let card_id: SharedString = format!("note-{line_idx}-{note_group}-{priority}").into();
-        let close_id: SharedString = format!("note-close-{line_idx}-{note_group}").into();
-        let has_header = note.title.is_some() || is_pinned;
-
-        let body_col = div().flex_1().min_w_0().child(
-            self.note_markdown("popover-note-markdown", &note.body, accent)
-                .text_xs()
-                .text_color(rgb(chrome::MUTED)),
-        );
-
+        let card_id: SharedString = format!("note-{line_idx}-{note_group}").into();
         let card = div()
             .id(card_id)
             .occlude()
@@ -2320,62 +2170,27 @@ impl CodeStepApp {
             .shadow_lg()
             .flex()
             .flex_col()
-            .gap_1p5();
-
-        let card = if has_header {
-            card.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1p5()
-                            .min_w_0()
-                            .flex_1()
-                            .when_some(note.title.as_ref(), |row, title| {
-                                row.child(
-                                    div().min_w_0().child(
-                                        self.note_markdown("popover-note-title", title, accent)
-                                            .text_sm()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(chrome::TEXT)),
-                                    ),
-                                )
-                            }),
-                    )
-                    .when(is_pinned, |row| {
-                        row.child(
-                            Button::new(close_id)
-                                .rounded(px(0.0))
-                                .ghost()
-                                .xsmall()
-                                .label("×")
-                                .tooltip("Close note (Esc)")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.pinned_note = None;
-                                    window.focus(&this.focus_handle, cx);
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            )
-            .child(body_col)
-        } else {
-            card.child(body_col)
-        };
+            .gap_1p5()
+            .when_some(note.title.as_ref(), |el, title| {
+                el.child(
+                    self.note_markdown("popover-note-title", title, accent)
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(chrome::TEXT)),
+                )
+            })
+            .child(
+                self.note_markdown("popover-note-markdown", &note.body, accent)
+                    .text_xs()
+                    .text_color(rgb(chrome::MUTED)),
+            );
 
         div()
             .absolute()
             .left_0()
             .when(open_below, |el| el.top_full().mt_1p5())
             .when(!open_below, |el| el.bottom_full().mb_1p5())
-            .child(deferred(card).with_priority(priority))
+            .child(deferred(card).with_priority(3))
     }
 }
 
@@ -2444,20 +2259,15 @@ impl Render for CodeStepApp {
             .viewing_file
             .clone()
             .unwrap_or_else(|| active_typing_file.clone());
-        self.sync_cursor_note();
         let mut line_elements = Vec::new();
-        let mut has_notes = false;
         if !is_readonly && let Some(session) = self.active_session() {
             for (line_idx, line) in session.lines.iter().enumerate() {
-                has_notes |= line
-                    .spans
-                    .iter()
-                    .any(|span| span.note.is_some() && span.note_group.is_some());
                 line_elements.push(self.render_line(session, line_idx, line, false, &metrics, cx));
             }
         }
 
         let tutor = self.tutor_guidance(done);
+        let tutor_pulse = self.tutor_feedback.observe(tutor.as_ref());
         let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
 
         let code_card = div()
@@ -2576,7 +2386,7 @@ impl Render for CodeStepApp {
                     ),
             )
             .when_some(tutor.as_ref().filter(|_| !is_readonly), |card, guidance| {
-                card.child(self.render_tutor(guidance))
+                card.child(self.render_tutor(guidance, tutor_pulse))
             })
             .when(self.can_open_challenge(), |card| {
                 card.child(
@@ -2629,9 +2439,6 @@ impl Render for CodeStepApp {
                     )
                     .vertical_scrollbar(&self.code_scroll)
                     .into_any_element()
-            })
-            .when(has_notes, |card| {
-                card.child(self.render_cursor_note_panel(&metrics))
             })
             .when(done && errors == 0 && !is_readonly, |card| {
                 card.child(
@@ -2724,6 +2531,7 @@ impl Render for CodeStepApp {
                             self.current_lesson(),
                             &metrics,
                             tutor.as_ref(),
+                            tutor_pulse,
                         ))
                     }),
             );
@@ -2761,15 +2569,8 @@ impl Render for CodeStepApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    let mut changed = false;
-                    if this.pinned_note.take().is_some() {
-                        changed = true;
-                    }
                     if this.selector_open {
                         this.selector_open = false;
-                        changed = true;
-                    }
-                    if changed {
                         cx.notify();
                     }
                 }),
@@ -2936,71 +2737,8 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeStepApp, aggregate_sessions_stats, build_lesson_sessions, note_at_cursor};
-    use codestep::syntax::parse_lesson_source;
-    use codestep::typing::TypingSession;
+    use super::{CodeStepApp, aggregate_sessions_stats, build_lesson_sessions};
     use std::collections::BTreeMap;
-
-    #[test]
-    fn note_follows_the_caret_before_typing_and_clears_between_tokens() {
-        let lines = parse_lesson_source(
-            "/*@note[First]: A binding*/let/*@endnote*/ /*@note[Second]: The name*/score/*@endnote*/ = 1;",
-        );
-        let mut session = TypingSession::new(lines);
-        let first = note_at_cursor(&session).unwrap();
-        assert_eq!(first.2.title.as_deref(), Some("First"));
-        for ch in "let".chars() {
-            session.handle_char(ch);
-        }
-        assert!(note_at_cursor(&session).is_none());
-        session.handle_char(' ');
-        let second = note_at_cursor(&session).unwrap();
-        assert_eq!(second.2.title.as_deref(), Some("Second"));
-        assert_ne!(first.1, second.1);
-
-        session.move_left();
-        assert!(note_at_cursor(&session).is_none());
-        session.move_right();
-        assert_eq!(note_at_cursor(&session).unwrap(), second);
-        for ch in "score = 1;".chars() {
-            session.handle_char(ch);
-        }
-        assert!(note_at_cursor(&session).is_none());
-        session.move_home();
-        assert_eq!(note_at_cursor(&session).unwrap(), first);
-    }
-
-    #[test]
-    fn caret_notes_use_character_columns_even_after_a_wrong_key() {
-        let lines =
-            parse_lesson_source(r#"let café = /*@note[Value]: A string*/"tea"/*@endnote*/;"#);
-        let mut session = TypingSession::new(lines);
-        for ch in "let café = ".chars() {
-            session.handle_char(ch);
-        }
-        let note = note_at_cursor(&session).unwrap();
-        assert_eq!(note.2.title.as_deref(), Some("Value"));
-        session.handle_char('x');
-        assert_eq!(note_at_cursor(&session).unwrap(), note);
-    }
-
-    #[test]
-    fn tab_updates_the_note_to_the_token_it_lands_on() {
-        let lines = parse_lesson_source(
-            "/*@note[Skip]: Tab fills this in*//*@skip*/let /*@endskip*//*@endnote*//*@note[Next]: Name*/score/*@endnote*/",
-        );
-        let mut session = TypingSession::new(lines);
-        assert_eq!(
-            note_at_cursor(&session).unwrap().2.title.as_deref(),
-            Some("Skip")
-        );
-        session.handle_tab();
-        assert_eq!(session.line_buffers[0], "let ");
-        assert_eq!(
-            note_at_cursor(&session).unwrap().2.title.as_deref(),
-            Some("Next")
-        );
-    }
 
     #[test]
     fn guessing_game_diff_keeps_only_the_current_file_with_saved_progress_and_line_numbers() {

@@ -2,7 +2,10 @@ use crate::CodeStepApp;
 use crate::curriculum::LessonData;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use crate::workspace_chrome as chrome;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, rgba};
+use gpui::{
+    Animation, AnimationExt as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*,
+    px, rgb, rgba,
+};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
 use std::collections::BTreeSet;
@@ -370,8 +373,36 @@ impl CodeStepApp {
         lesson: &LessonData,
         metrics: &LayoutMetrics,
         tutor: Option<&crate::tutor::Guidance>,
+        pulse: Option<usize>,
     ) -> impl IntoElement {
         let checkpoint_note = tutor.map(crate::tutor::Guidance::book_note);
+        let note = div().w_full().child(crate::lore::render_lore_with_style(
+            "lore-sidebar",
+            checkpoint_note.as_deref().unwrap_or(&lesson.lore),
+            false,
+            crate::lore::LoreStyle {
+                text: chrome::TEXT,
+                muted: chrome::MUTED,
+                dim: chrome::MUTED,
+                code: chrome::INFO,
+                quote: chrome::ACCENT,
+                warm: chrome::WARNING,
+                mono: self.code_font_family,
+                radius: 0.0,
+            },
+        ));
+        // Reveal only the new note. The whole Markdown tree is already laid
+        // out and readable; neither the scrollbar nor the heading animates.
+        let note = if let Some(sequence) = pulse {
+            note.with_animation(
+                ("book-checkpoint-note", sequence),
+                Animation::new(std::time::Duration::from_millis(220)),
+                |note, phase| note.opacity(0.7 + 0.3 * phase),
+            )
+            .into_any_element()
+        } else {
+            note.into_any_element()
+        };
         let lore_pad = if metrics.tier == ScreenTier::Compact {
             px(12.0)
         } else {
@@ -440,21 +471,7 @@ impl CodeStepApp {
                         ),
                         None => "book-notes-scroll".into(),
                     })
-                    .child(crate::lore::render_lore_with_style(
-                        "lore-sidebar",
-                        checkpoint_note.as_deref().unwrap_or(&lesson.lore),
-                        false,
-                        crate::lore::LoreStyle {
-                            text: chrome::TEXT,
-                            muted: chrome::MUTED,
-                            dim: chrome::MUTED,
-                            code: chrome::INFO,
-                            quote: chrome::ACCENT,
-                            warm: chrome::WARNING,
-                            mono: self.code_font_family,
-                            radius: 0.0,
-                        },
-                    )),
+                    .child(note),
             )
     }
 }

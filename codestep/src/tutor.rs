@@ -150,6 +150,38 @@ pub(crate) struct Guidance {
     pub complete: bool,
 }
 
+/// A short visual cue for forward progress, independent of render frequency.
+#[derive(Default)]
+pub(crate) struct CheckpointFeedback {
+    last: Option<(usize, bool)>,
+    pulse: Option<usize>,
+    sequence: usize,
+}
+
+impl CheckpointFeedback {
+    pub fn reset(&mut self) {
+        self.last = None;
+        self.pulse = None;
+    }
+
+    pub fn observe(&mut self, guidance: Option<&Guidance>) -> Option<usize> {
+        let next = guidance.map(|guide| (guide.step, guide.complete));
+        if self.last != next {
+            self.pulse = match (self.last, next) {
+                (Some((previous, was_complete)), Some((step, complete)))
+                    if step > previous || (step == previous && complete && !was_complete) =>
+                {
+                    self.sequence = self.sequence.wrapping_add(1);
+                    Some(self.sequence)
+                }
+                _ => None,
+            };
+            self.last = next;
+        }
+        self.pulse
+    }
+}
+
 impl Guidance {
     pub fn book_note(&self) -> String {
         format!(
@@ -240,6 +272,34 @@ pub(crate) fn guidance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_feedback_only_pulses_on_forward_progress() {
+        let mut feedback = CheckpointFeedback::default();
+        let mut guide = Guidance {
+            cue: "Write a line.",
+            note: "",
+            step: 1,
+            total: 2,
+            complete: false,
+        };
+        assert_eq!(feedback.observe(Some(&guide)), None);
+        guide.cue = "Keep typing.";
+        assert_eq!(feedback.observe(Some(&guide)), None);
+        guide.step = 2;
+        let first = feedback.observe(Some(&guide)).unwrap();
+        assert_eq!(feedback.observe(Some(&guide)), Some(first));
+        guide.step = 1;
+        assert_eq!(feedback.observe(Some(&guide)), None);
+        guide.step = 2;
+        let retry = feedback.observe(Some(&guide)).unwrap();
+        assert_ne!(first, retry);
+        guide.complete = true;
+        let finish = feedback.observe(Some(&guide)).unwrap();
+        assert_ne!(retry, finish);
+        feedback.reset();
+        assert_eq!(feedback.observe(Some(&guide)), None);
+    }
 
     #[test]
     fn chapter_two_guides_each_real_checkpoint_without_skipping_missing_code() {
