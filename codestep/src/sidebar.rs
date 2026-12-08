@@ -6,6 +6,7 @@ use gpui::{
     Animation, AnimationExt as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*,
     px, rgb, rgba,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
 use std::collections::BTreeSet;
@@ -374,8 +375,12 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         tutor: Option<&crate::tutor::Guidance>,
         pulse: Option<usize>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let checkpoint_note = tutor.map(crate::tutor::Guidance::book_note);
+        let showing_checkpoint = !self.book_full && tutor.is_some();
+        let checkpoint_note = tutor
+            .filter(|_| showing_checkpoint)
+            .map(crate::tutor::Guidance::book_note);
         let note = div().w_full().child(crate::lore::render_lore_with_style(
             "lore-sidebar",
             checkpoint_note.as_deref().unwrap_or(&lesson.lore),
@@ -393,7 +398,7 @@ impl CodeStepApp {
         ));
         // Reveal only the new note. The whole Markdown tree is already laid
         // out and readable; neither the scrollbar nor the heading animates.
-        let note = if let Some(sequence) = pulse {
+        let note = if let Some(sequence) = pulse.filter(|_| showing_checkpoint) {
             note.with_animation(
                 ("book-checkpoint-note", sequence),
                 Animation::new(std::time::Duration::from_millis(220)),
@@ -453,7 +458,30 @@ impl CodeStepApp {
                                     .text_color(rgb(chrome::MUTED))
                                     .child("Source: The Rust Book"),
                             ),
-                    ),
+                    )
+                    .when(tutor.is_some(), |heading| {
+                        heading.child(
+                            div().ml_auto().child(
+                                Button::new("toggle-full-book-notes")
+                                    .ghost()
+                                    .xsmall()
+                                    .tooltip(if self.book_full {
+                                        "Show checkpoint notes"
+                                    } else {
+                                        "Show the original full lesson notes"
+                                    })
+                                    .label(if self.book_full {
+                                        "Checkpoint"
+                                    } else {
+                                        "Full notes"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.book_full = !this.book_full;
+                                        cx.notify();
+                                    })),
+                            ),
+                        )
+                    }),
             )
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
@@ -464,12 +492,11 @@ impl CodeStepApp {
                     .w_full()
                     .pr_3()
                     .overflow_y_scrollbar()
-                    .id(match &tutor {
-                        Some(guide) => gpui::ElementId::Name(
+                    .id(match tutor.filter(|_| showing_checkpoint) {
+                        Some(guide) => {
                             format!("book-notes-{}-{}-{}", lesson.id, guide.step, guide.complete)
-                                .into(),
-                        ),
-                        None => "book-notes-scroll".into(),
+                        }
+                        None => format!("book-notes-{}-full", lesson.id),
                     })
                     .child(note),
             )

@@ -1,0 +1,342 @@
+//! Checkpoints for the rest of the bundled Rust Book. Use existing authored
+//! token annotations on editable lines so the Book and hover help stay in sync.
+use super::{Guidance, Run};
+use crate::{curriculum::TokenNote, typing::TypingSession};
+use std::{collections::BTreeMap, sync::LazyLock};
+
+static RUN_NOTES: LazyLock<BTreeMap<&'static str, &'static str>> = LazyLock::new(|| {
+    include_str!("run-notes.tsv")
+        .lines()
+        .map(|row| row.split_once('\t').expect("lesson ID and observation"))
+        .collect()
+});
+
+const CHAPTER_PAGES: &[&str] = &[
+    "ch01-00-getting-started.html",
+    "ch02-00-guessing-game-tutorial.html",
+    "ch03-00-common-programming-concepts.html",
+    "ch04-00-understanding-ownership.html",
+    "ch05-00-structs.html",
+    "ch06-00-enums.html",
+    "ch07-00-managing-growing-projects-with-packages-crates-and-modules.html",
+    "ch08-00-common-collections.html",
+    "ch09-00-error-handling.html",
+    "ch10-00-generics.html",
+    "ch11-00-testing.html",
+    "ch12-00-an-io-project.html",
+    "ch13-00-functional-features.html",
+    "ch14-00-more-about-cargo.html",
+    "ch15-00-smart-pointers.html",
+    "ch16-00-concurrency.html",
+    "ch17-00-async-await.html",
+    "ch18-00-oop.html",
+    "ch19-00-patterns.html",
+    "ch20-00-advanced-features.html",
+    "ch21-00-final-project-a-web-server.html",
+];
+
+pub(super) fn chapter_page(chapter: usize) -> Option<&'static str> {
+    CHAPTER_PAGES.get(chapter).copied()
+}
+
+pub(super) fn run_note(lesson_id: &str) -> Option<&'static str> {
+    RUN_NOTES.get(lesson_id).copied()
+}
+
+struct Checkpoint<'a> {
+    file: &'a str,
+    session: &'a TypingSession,
+    from: usize,
+    through: usize,
+    note: Option<&'a TokenNote>,
+}
+
+impl Checkpoint<'_> {
+    fn matched(&self) -> bool {
+        (self.from..=self.through).all(|i| {
+            !self.session.lines[i].is_editable()
+                || self.session.line_buffers[i] == self.session.target_lines[i]
+        })
+    }
+
+    fn note(&self) -> String {
+        let location = format!(
+            "In `{}`, type through line **{}**.",
+            self.file,
+            self.through + 1
+        );
+        match self.note {
+            Some(note) => match &note.title {
+                Some(title) => format!("{location}\n\n**{title}**\n\n{}", note.body),
+                None => format!("{location}\n\n{}", note.body),
+            },
+            None => {
+                location
+                    + "\n\nFinish the editable lines. Prefilled lines are already part of the program."
+            }
+        }
+    }
+}
+
+fn split_long_step<'a>(
+    file: &'a str,
+    session: &'a TypingSession,
+    mut from: usize,
+    through: usize,
+    steps: &mut Vec<Checkpoint<'a>>,
+) -> usize {
+    const MAX_TYPED_LINES: usize = 12;
+    loop {
+        let mut editable = (from..=through)
+            .filter(|&i| {
+                session.lines[i].is_editable() && !session.target_lines[i].trim().is_empty()
+            })
+            .peekable();
+        let chunk: Vec<_> = editable.by_ref().take(MAX_TYPED_LINES).collect();
+        if editable.peek().is_none() {
+            return from;
+        }
+        // Prefer a statement or block boundary toward the end of the chunk.
+        // This is pacing, not Rust parsing: a long expression can still span
+        // checkpoints, and only the final Run step checks the whole program.
+        let cut = chunk
+            .iter()
+            .rposition(|&i| session.target_lines[i].trim_end().ends_with([';', '}']))
+            .filter(|i| *i >= MAX_TYPED_LINES / 2)
+            .unwrap_or(MAX_TYPED_LINES - 1);
+        let end = chunk[cut];
+        steps.push(Checkpoint {
+            file,
+            session,
+            from,
+            through: end,
+            note: None,
+        });
+        from = end + 1;
+    }
+}
+
+fn walk_file<'a>(file: &'a str, session: &'a TypingSession, steps: &mut Vec<Checkpoint<'a>>) {
+    const MAX_NOTES_PER_FILE: usize = 5;
+    let Some(last) = session.lines.iter().rposition(|line| line.is_editable()) else {
+        return;
+    };
+
+    let notes = session
+        .lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            line.is_editable()
+                .then(|| {
+                    line.spans
+                        .iter()
+                        .find_map(|span| span.note.as_ref().filter(|n| !n.body.trim().is_empty()))
+                })
+                .flatten()
+                .map(|note| (i, note))
+        })
+        .collect::<Vec<_>>();
+
+    // Spread the notes across longer files. Non-selected annotations stay
+    // available on hover, along with the original full lesson notes.
+    let count = notes.len().min(MAX_NOTES_PER_FILE);
+    let mut from = 0;
+    for idx in 0..count {
+        let note_idx = if count == 1 {
+            0
+        } else {
+            idx * (notes.len() - 1) / (count - 1)
+        };
+        let (line, note) = notes[note_idx];
+        from = split_long_step(file, session, from, line, steps);
+        steps.push(Checkpoint {
+            file,
+            session,
+            from,
+            through: line,
+            note: Some(note),
+        });
+        from = line + 1;
+    }
+    if from <= last {
+        from = split_long_step(file, session, from, last, steps);
+        steps.push(Checkpoint {
+            file,
+            session,
+            from,
+            through: last,
+            note: None,
+        });
+    }
+}
+
+pub(super) fn guidance(
+    chapter: usize,
+    lesson_id: &str,
+    active_file: &str,
+    sessions: &BTreeMap<String, TypingSession>,
+    code_complete: bool,
+    run: Run,
+) -> Option<Guidance> {
+    let run_note = run_note(lesson_id)?;
+    let chapter_page = chapter_page(chapter)?;
+    let mut steps = Vec::new();
+    if let Some((file, session)) = sessions.get_key_value(active_file) {
+        walk_file(file, session, &mut steps);
+    }
+    for (file, session) in sessions {
+        if file != active_file {
+            walk_file(file, session, &mut steps);
+        }
+    }
+    let total = steps.len() + 1;
+    if let Some((step, checkpoint)) = steps.iter().enumerate().find(|(_, step)| !step.matched()) {
+        let line = checkpoint.through + 1;
+        let cue = if sessions.len() > 1 {
+            format!("Type through {}:{line}.", checkpoint.file)
+        } else {
+            format!("Type through line {line}.")
+        };
+        return Some(Guidance {
+            cue,
+            note: checkpoint.note(),
+            step: step + 1,
+            total,
+            complete: false,
+            chapter_page,
+        });
+    }
+    let complete = (code_complete || steps.is_empty()) && run == Run::Passed;
+    let cue = if complete {
+        "Checkpoint complete."
+    } else if run == Run::Running {
+        "Check the result in the terminal."
+    } else {
+        "Run and check the result."
+    };
+    Some(Guidance {
+        cue: cue.into(),
+        note: run_note.into(),
+        step: total,
+        total,
+        complete,
+        chapter_page,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_bundled_lesson_has_a_short_checkpoint_and_its_own_chapter_link() {
+        let course = codestep::courses::bundled_courses()
+            .into_iter()
+            .find(|course| course.slug == "rust-the-book")
+            .unwrap();
+        let mut covered = 0;
+        for (c, chapter) in course.chapters.iter().enumerate() {
+            for (l, lesson) in chapter.lessons.iter().enumerate() {
+                let (mut files, _) = crate::build_lesson_sessions(&course, c, l, None, None);
+                let guide = |files: &BTreeMap<String, TypingSession>, complete, run| {
+                    crate::tutor::guidance(
+                        &course.slug,
+                        c,
+                        &lesson.id,
+                        &lesson.active_file,
+                        files,
+                        complete,
+                        run,
+                    )
+                    .unwrap_or_else(|| panic!("No guide for {}", lesson.id))
+                };
+                for (path, file) in &files {
+                    let mut steps = Vec::new();
+                    walk_file(path, file, &mut steps);
+                    for step in steps {
+                        let typed = (step.from..=step.through)
+                            .filter(|&i| {
+                                file.lines[i].is_editable()
+                                    && !file.target_lines[i].trim().is_empty()
+                            })
+                            .count();
+                        assert!(typed <= 12, "{}: {path}", lesson.id);
+                        assert!(
+                            step.note().split_whitespace().count() <= 130,
+                            "{}",
+                            lesson.id
+                        );
+                    }
+                }
+                let first = guide(&files, false, Run::Idle);
+                assert_eq!(first.step, 1, "{}", lesson.id);
+                assert_eq!(
+                    first.chapter_page,
+                    chapter_page(c).unwrap(),
+                    "{}",
+                    lesson.id
+                );
+                assert!(
+                    first.note.split_whitespace().count() <= 130,
+                    "{}",
+                    lesson.id
+                );
+                assert!(!first.complete, "{}", lesson.id);
+                if c != 1 {
+                    assert!(run_note(&lesson.id).is_some(), "{}", lesson.id);
+                    covered += 1;
+                }
+
+                for file in files.values_mut() {
+                    file.auto_complete();
+                }
+                let ready = guide(&files, true, Run::Idle);
+                assert_eq!(ready.step, ready.total, "{}", lesson.id);
+                assert!(!ready.complete, "{}", lesson.id);
+                assert!(!guide(&files, true, Run::Running).complete, "{}", lesson.id);
+                assert!(guide(&files, true, Run::Passed).complete, "{}", lesson.id);
+            }
+        }
+        assert_eq!(
+            covered,
+            RUN_NOTES.len(),
+            "Run notes include unused lesson IDs"
+        );
+    }
+
+    #[test]
+    fn an_earlier_typo_and_a_missing_second_file_both_block_progress() {
+        let parse = |source| TypingSession::new(crate::syntax::parse_lesson_source(source));
+        let main = "src/main.rs";
+        let module = "src/garden.rs";
+        let mut files = BTreeMap::from([
+            (main.to_string(), parse("mod garden;\nfn main() {}")),
+            (
+                module.to_string(),
+                parse(
+                    "/*@note[Public function]: Expose it to the parent.*/pub fn grow() {}/*@endnote*/",
+                ),
+            ),
+        ]);
+        let guide = |files: &BTreeMap<String, TypingSession>| {
+            guidance(6, "rb_c7e02", main, files, false, Run::Idle).unwrap()
+        };
+        assert!(guide(&files).cue.contains(main));
+        let session = files.get_mut(main).unwrap();
+        session.line_buffers[1] = session.target_lines[1].clone();
+        assert!(
+            guide(&files).cue.contains(main),
+            "a later line must not skip the first one"
+        );
+        files.get_mut(main).unwrap().auto_complete();
+        let second = guide(&files);
+        assert_eq!(second.step, 2);
+        assert!(second.cue.contains(module));
+        assert!(second.note.contains("Public function"));
+        files.get_mut(module).unwrap().auto_complete();
+        assert_eq!(guide(&files).cue, "Run and check the result.");
+        files.get_mut(main).unwrap().reset();
+        assert_eq!(guide(&files).step, 1);
+    }
+}

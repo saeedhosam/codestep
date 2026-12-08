@@ -75,6 +75,7 @@ pub(crate) struct CodeStepApp {
     run_generation: u64,
     tutor_run: tutor::Run,
     tutor_feedback: tutor::CheckpointFeedback,
+    book_full: bool,
     run_task: Option<Task<()>>,
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
@@ -304,6 +305,7 @@ impl CodeStepApp {
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
             tutor_feedback: tutor::CheckpointFeedback::default(),
+            book_full: false,
             run_task: None,
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
@@ -549,6 +551,7 @@ impl CodeStepApp {
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
         self.tutor_feedback.reset();
+        self.book_full = false;
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -947,6 +950,7 @@ impl CodeStepApp {
 
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
+        self.book_full = false;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -1019,12 +1023,11 @@ impl CodeStepApp {
             .into_iter()
             .map(|(path, source)| (path, strip_source_annotations(&source)))
             .collect();
-        let typed_chars = self
-            .file_sessions
-            .get(&lesson.active_file)
-            .map(|session| session.stats().typed_chars)
-            .unwrap_or(0);
-        let previewing = Self::preview_empty_lesson(typed_chars);
+        let (typed_chars, target_chars, _, errors, _, done) =
+            aggregate_sessions_stats(&self.file_sessions);
+        let guide = self.tutor_guidance(done);
+        let no_typing_required = target_chars == 0 && guide.is_some();
+        let previewing = !no_typing_required && Self::preview_empty_lesson(typed_chars);
         let is_bin = Self::files_contain_main(&authored_files);
         let files_to_compile = if previewing {
             authored_files
@@ -1040,8 +1043,8 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.terminal_open = true;
         self.terminal_running = true;
-        let (_, _, errors, _, done) = self.stats();
-        let learner_run = !previewing && done && errors == 0 && self.tutor_guidance(done).is_some();
+        let learner_run =
+            !previewing && (done || no_typing_required) && errors == 0 && guide.is_some();
         if learner_run {
             self.tutor_run = tutor::Run::Running;
         }
@@ -1190,7 +1193,7 @@ impl CodeStepApp {
                 } else {
                     format!("{preview_note}{}", result.output)
                 };
-                if result.ok && done && errors == 0 && !previewing {
+                if result.ok && (done || no_typing_required) && errors == 0 && !previewing {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = output.into();
                     if runner_kind == RunnerKind::RustGpui
@@ -2067,8 +2070,10 @@ impl CodeStepApp {
         let lesson = self.current_lesson();
         tutor::guidance(
             &self.active_course().slug,
+            self.selected_chapter,
             &lesson.id,
-            self.file_sessions.get(&lesson.active_file)?,
+            &lesson.active_file,
+            &self.file_sessions,
             code_complete,
             self.tutor_run,
         )
@@ -2101,7 +2106,7 @@ impl CodeStepApp {
                     .text_xs()
                     .whitespace_normal()
                     .text_color(rgb(chrome::TEXT))
-                    .child(guidance.cue),
+                    .child(guidance.cue.clone()),
             )
             .child(
                 div()
@@ -2531,6 +2536,7 @@ impl Render for CodeStepApp {
                             &metrics,
                             tutor.as_ref(),
                             tutor_pulse,
+                            cx,
                         ))
                     }),
             );
