@@ -1,6 +1,6 @@
 pkgbase = codestep-studio-bin
 	pkgdesc = Course authoring studio for CodeStep built with Rust and GPUI
-	pkgver = 0.1.13
+	pkgver = 0.1.14
 	pkgrel = 1
 	url = https://github.com/saeedhosam/codestep
 	arch = x86_64
@@ -15,7 +15,7 @@ pkgbase = codestep-studio-bin
 	optdepends = ttf-jetbrains-mono-nerd: recommended monospace font for the editor
 	provides = codestep-studio
 	conflicts = codestep-studio
-	source = codestep-studio-v0.1.13-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.13/codestep-studio-v0.1.13-x86_64-linux.tar.gz
-	sha256sums = a89b78dde718d06c9de3af106b3b69388d7b40e408bc18524879a3ded46f70d0
+	source = codestep-studio-v0.1.14-x86_64-linux.tar.gz::https://github.com/saeedhosam/codestep/releases/download/v0.1.14/codestep-studio-v0.1.14-x86_64-linux.tar.gz
+	sha256sums = fc7bb76573b575cd018ee353e1bc7a4304adf735a5ede71c660f7323c25cc8bb
 
 pkgname = codestep-studio-bin
