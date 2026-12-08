@@ -33,8 +33,8 @@ fn char_to_byte_idx(s: &str, char_col: usize) -> usize {
         .map_or(s.len(), |(byte_idx, _)| byte_idx)
 }
 
-fn leading_spaces(s: &str) -> String {
-    s.chars().take_while(|&c| c == ' ').collect()
+fn leading_indent(s: &str) -> &str {
+    &s[..s.len() - s.trim_start_matches([' ', '\t']).len()]
 }
 
 fn line_text(line: &LineSpec) -> String {
@@ -100,15 +100,50 @@ impl TypingSession {
     pub fn new(lines: Vec<LineSpec>) -> Self {
         let target_lines: Vec<String> = lines.iter().map(line_text).collect();
         let line_buffers = build_empty_buffers(&lines, &target_lines);
-        let cursor_line = first_editable_line(&lines);
-        Self {
+        let mut session = Self {
             lines,
             target_lines,
             line_buffers,
-            cursor_line,
+            cursor_line: 0,
             cursor_col: 0,
             compiler_error_lines: HashSet::new(),
+        };
+        session.start_at_first_token();
+        session
+    }
+
+    fn starting_position(&self) -> (usize, &str) {
+        self.lines
+            .iter()
+            .zip(&self.target_lines)
+            .position(|(line, target)| line.is_editable() && !target.trim().is_empty())
+            .map_or_else(
+                || (first_editable_line(&self.lines), ""),
+                |i| (i, leading_indent(&self.target_lines[i])),
+            )
+    }
+
+    fn start_at_first_token(&mut self) {
+        let (line, indent) = self.starting_position();
+        let indent = indent.to_owned();
+        self.cursor_line = line;
+        self.cursor_col = indent.chars().count();
+        if self.lines.get(line).is_some_and(LineSpec::is_editable) {
+            self.line_buffers[line] = indent;
         }
+    }
+
+    // The indent supplied by the editor is not learner progress. Keep an
+    // untouched lesson eligible for preview and don't persist it as worked on.
+    fn is_pristine(&self) -> bool {
+        let (start, indent) = self.starting_position();
+        self.lines
+            .iter()
+            .zip(&self.line_buffers)
+            .enumerate()
+            .all(|(i, (line, buffer))| {
+                !line.is_editable() || buffer.is_empty() || (i == start && buffer == indent)
+            })
     }
 
     /// Returns `true` if the session has at least one editable (`LineKind::Added`) line.
@@ -131,14 +166,21 @@ impl TypingSession {
                 }
             }
         }
-        let (ln, col) = self.initial_cursor();
-        self.cursor_line = ln;
-        self.cursor_col = col;
+        if self.is_pristine() {
+            self.start_at_first_token();
+        } else {
+            let (ln, col) = self.initial_cursor();
+            self.cursor_line = ln;
+            self.cursor_col = col;
+        }
     }
 
     /// Serializes editable line buffers for persistence (editable lines joined by `\n`).
-    /// Returns an empty string if all editable buffers are empty.
+    /// Returns an empty string until the learner changes the starter buffer.
     pub fn serialize_progress(&self) -> String {
+        if self.is_pristine() {
+            return String::new();
+        }
         let editable: Vec<&str> = self
             .lines
             .iter()
@@ -146,19 +188,14 @@ impl TypingSession {
             .filter(|(_, l)| l.is_editable())
             .map(|(i, _)| self.line_buffers[i].as_str())
             .collect();
-        if editable.iter().all(|s| s.is_empty()) {
-            String::new()
-        } else {
-            editable.join("\n")
-        }
+        editable.join("\n")
     }
 
-    /// Resets all editable lines to empty and returns the cursor to the first editable line.
+    /// Clears learner edits and puts the cursor at the first editable token.
     pub fn reset(&mut self) {
         self.line_buffers = build_empty_buffers(&self.lines, &self.target_lines);
         self.compiler_error_lines.clear();
-        self.cursor_line = first_editable_line(&self.lines);
-        self.cursor_col = 0;
+        self.start_at_first_token();
     }
 
     /// Fills every editable line with its exact target text and moves the cursor to the end of
@@ -260,6 +297,10 @@ impl TypingSession {
             }
         }
 
+        if self.is_pristine() {
+            typed_chars = 0;
+            matched_chars = 0;
+        }
         let accuracy = (typed_chars.saturating_sub(error_count) * 100)
             .checked_div(typed_chars)
             .unwrap_or(100);
@@ -345,7 +386,7 @@ impl TypingSession {
         let indent_len = self
             .line_buffers
             .get(self.cursor_line)
-            .map_or(0, |s| leading_spaces(s).chars().count());
+            .map_or(0, |s| leading_indent(s).chars().count());
         self.cursor_col = if self.cursor_col == indent_len {
             0
         } else {
@@ -483,10 +524,10 @@ impl TypingSession {
         let mut next = self.next_editable_line(self.cursor_line);
         while let Some(next_ln) = next {
             if self.line_buffers[next_ln].is_empty() {
-                let indent = leading_spaces(&self.target_lines[next_ln]);
+                let indent = leading_indent(&self.target_lines[next_ln]);
                 self.cursor_line = next_ln;
                 self.cursor_col = indent.chars().count();
-                self.line_buffers[next_ln] = indent;
+                self.line_buffers[next_ln] = indent.to_owned();
                 return;
             }
             if self.line_buffers[next_ln] == self.target_lines[next_ln] {
@@ -573,9 +614,9 @@ mod tests {
         let mut session = TypingSession::new(specs);
 
         assert_eq!(session.cursor_line, 1);
-        assert_eq!(session.cursor_col, 0);
+        assert_eq!(session.cursor_col, 4);
 
-        for ch in "    let c = ".chars() {
+        for ch in "let c = ".chars() {
             session.handle_char(ch);
         }
         assert!(session.active_skip_run().is_some());
@@ -621,6 +662,29 @@ mod tests {
         assert!(session.stats().is_complete);
         assert_eq!(session.cursor_line, 2);
         assert_eq!(session.cursor_col, "let b = 2;".len());
+    }
+
+    #[test]
+    fn starts_on_the_first_editable_token_without_recording_the_indent_as_work() {
+        let src = "/// @static fn main() {\n\n        println!(\"Hi\");\n/// @static }";
+        let mut session = TypingSession::new(parse_lesson_source(src));
+        assert_eq!((session.cursor_line, session.cursor_col), (2, 8));
+        assert_eq!(session.line_buffers[2], "        ");
+        assert_eq!(session.stats().typed_chars, 0);
+        assert_eq!(session.stats().matched_chars, 0);
+        assert_eq!(session.serialize_progress(), "");
+
+        session.handle_char('p');
+        assert_eq!(session.line_buffers[2], "        p");
+        let saved = session.serialize_progress();
+        session.reset();
+        assert_eq!((session.cursor_line, session.cursor_col), (2, 8));
+        session.restore(&saved);
+        assert_eq!((session.cursor_line, session.cursor_col), (2, 9));
+        assert_eq!(session.line_buffers[2], "        p");
+        session.restore("");
+        assert_eq!((session.cursor_line, session.cursor_col), (2, 8));
+        assert_eq!(session.serialize_progress(), "");
     }
 
     #[test]

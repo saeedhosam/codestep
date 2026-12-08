@@ -5,9 +5,10 @@ title: "[course] "
 labels: enhancement
 ---
 
-**Course Topic / Book / Framework:** (e.g., Tokio Async Rust, Go CLI, TypeScript)
+**Course Topic / Book / Framework:** (e.g., a CLI with clap, a GPUI desktop app, or a wgpu demo)
 **Target Level:** Beginner / Intermediate / Advanced
-**Suggested Outline (3–6 seasons):**
-- Season 1:
-- Season 2:
-- Season 3:
+**Project the learner will build:**
+**Suggested chapters:**
+- Chapter 1:
+- Chapter 2:
+- Chapter 3:

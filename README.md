@@ -14,16 +14,17 @@
 > **Pre-Alpha Software:** CodeStep is in very early development. Expect rough edges, breaking changes to course schemas and local progress, and incomplete polish. Bug reports and course ideas are very welcome!
 
 <p align="center">
-  <img src="assets/interactive-terminal.png" alt="CodeStep guessing-game lesson and interactive terminal showing You guessed: 42" width="880" />
+  <img src="assets/guided-editor.png" alt="The guessing-game lesson with an automatic checkpoint cue, short Book notes, and an inline code explanation" width="880" />
 </p>
 
 ## Why CodeStep?
 
 - **Hands-on, not passive reading:** Type real code with guided notes. Move the cursor onto underlined code to see its explanation below the editor, even before you type. Hover to preview it or click to pin it.
+- **Chapter 2 checkpoint tutor:** Build the guessing game one step at a time. The cue advances as you finish each checkpoint, and the Book pane shows just the notes for that step. The full chapter is there when you want more detail.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
 
-![CodeStep guided editor with an explanation displayed below the underlined Rust code](assets/guided-editor.png)
+![CodeStep’s interactive terminal running the guessing-game lesson and printing You guessed: 42](assets/interactive-terminal.png)
 
 ## Start here: The Rust Book
 
@@ -33,7 +34,7 @@
 
 **Try it without the ghost text:** In the last lesson of Programming a Guessing Game, choose **Try the guessing-game challenge**. Start with a blank Rust editor and check your program against three inputs. The checker looks at your program’s output, not the way you write it.
 
-> **Book text attribution:** The lesson prose is reproduced from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
+> **Book text attribution:** The lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
 ## Where CodeStep is headed
 
@@ -106,3 +107,7 @@ For the Studio app, see the [CodeStep Studio install instructions](docs/install.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local dev commands, testing, and how to propose new courses. Licensed under [MIT](LICENSE).
+
+## Support CodeStep
+
+If CodeStep has been useful, you can support it on [Ko-fi](https://ko-fi.com/shossam) or [GitHub Sponsors](https://github.com/sponsors/saeedhosam).

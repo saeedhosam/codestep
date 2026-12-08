@@ -9,7 +9,8 @@ labels: bug
 
 **OS & Display:** (e.g., Arch Linux Wayland 1440p, Windows 11 1080p)
 **Install Method:** (`install.sh` / `install.ps1`, Homebrew, Scoop, `pacman -U`, `.deb`, or `cargo`)
-**Course & Episode:** (if applicable)
+**CodeStep version:**
+**Course, Chapter & Lesson:** (if applicable)
 
 **What happened:**
 

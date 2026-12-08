@@ -27,8 +27,6 @@ impl CodeStepApp {
             .justify_between()
             .gap_3()
             .pb_2p5()
-            .border_b_1()
-            .border_color(rgb(chrome::LINE))
             .flex_shrink_0()
             .child(
                 div()
