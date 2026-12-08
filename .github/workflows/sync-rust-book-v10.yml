@@ -1,0 +1,112 @@
+name: Publish reviewed Rust Book v10 to Supabase
+on:
+  push:
+    branches: ['ops/sync-rust-book-v10']
+    paths: ['.github/workflows/sync-rust-book-v10.yml']
+permissions:
+  contents: read
+concurrency:
+  group: courses-sync
+  cancel-in-progress: false
+jobs:
+  publish-rust-book:
+    if: github.repository == 'saeedhosam/codestep' && github.ref == 'refs/heads/ops/sync-rust-book-v10'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Confirm the existing catalog credential is configured
+        env:
+          CODESTEP_SUPABASE_SERVICE_KEY: ${{ secrets.CODESTEP_SUPABASE_SERVICE_KEY }}
+        run: |
+          test -n "$CODESTEP_SUPABASE_SERVICE_KEY" || {
+            echo "::error::The repository does not have the CODESTEP_SUPABASE_SERVICE_KEY Actions secret."
+            exit 1
+          }
+      - name: Check out the reviewed main commit
+        uses: actions/checkout@v7
+        with:
+          ref: '9ea5b3d897ce81a71691594e1ac92b3753286421'
+          persist-credentials: false
+      - name: Validate the canonical checkout
+        env:
+          EXPECTED_CATALOG_SHA256: '5b408244f3a27804c7082376892c6d9e4f2c1544d759e647693fab6c6c28cab7'
+        run: |
+          test "$(git rev-parse HEAD)" = '9ea5b3d897ce81a71691594e1ac92b3753286421'
+          echo "$EXPECTED_CATALOG_SHA256  courses/rust-the-book.json" | sha256sum -c -
+          rustup show active-toolchain
+      - name: Install Linux GPUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libfontconfig1-dev libssl-dev libwayland-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-x11-dev libvulkan-dev
+      - name: Build the project's publisher
+        run: cargo build --locked -p codestep-studio --bin codestep-studio
+      - name: Verify catalog version and preserve all published lesson IDs
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.parse, urllib.request
+          from pathlib import Path
+          source = Path("codestep/src/courses.rs").read_text()
+          url = re.search(r'pub const DEFAULT_SUPABASE_URL: &str = "([^"]+)"', source).group(1)
+          assert url == 'https://mlxjtygwqnbzueyswkwt.supabase.co'
+          key = re.search(r'pub const DEFAULT_SUPABASE_ANON_KEY: &str = "([^"]+)"', source).group(1)
+          query = urllib.parse.urlencode({"slug": "eq.rust-the-book", "published":"eq.true", "select": "version,seasons(number,episodes(slug))"})
+          request = urllib.request.Request(url + "/rest/v1/courses?" + query, headers={"apikey": key})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              rows = json.load(response)
+          assert len(rows) == 1 and rows[0]["version"] == 8, "Live row changed; review before publishing."
+          file = json.loads(Path("courses/rust-the-book.json").read_text())
+          course = file["bundle"]
+          assert file["published"] and course["slug"] == "rust-the-book" and course["version"] == 10
+          expected = {(c["number"], l["id"]) for c in course["chapters"] for l in c["lessons"]}
+          actual = {(c["number"], l["slug"]) for c in rows[0]["seasons"] for l in c["episodes"]}
+          assert actual == expected and len(expected) == 87
+          print("Verified published v8 and the same 87 lesson IDs in v10.")
+          PY
+      - name: Publish only the reviewed Rust Book course
+        env:
+          CODESTEP_SUPABASE_URL: https://mlxjtygwqnbzueyswkwt.supabase.co
+          CODESTEP_SUPABASE_SERVICE_KEY: ${{ secrets.CODESTEP_SUPABASE_SERVICE_KEY }}
+        run: target/debug/codestep-studio --publish courses/rust-the-book.json
+      - name: Read back all public lessons and verify the catalog
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.parse, urllib.request
+          from pathlib import Path
+          source = Path("codestep/src/courses.rs").read_text()
+          url = "https://mlxjtygwqnbzueyswkwt.supabase.co"
+          key = re.search(r'pub const DEFAULT_SUPABASE_ANON_KEY: &str = "([^"]+)"', source).group(1)
+          fields = "slug,title,tagline,description,language,difficulty,accent_color,version,runner_kind,runner_config"
+          chapters = "seasons(sort_order,number,title,episodes(sort_order,slug,number,title,subtitle,active_file,project_files,lore,source,files,blank_slate))"
+          query = urllib.parse.urlencode({"slug":"eq.rust-the-book", "published":"eq.true", "select":fields + "," + chapters})
+          request = urllib.request.Request(url + "/rest/v1/courses?" + query, headers={"apikey":key})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              rows = json.load(response)
+          assert len(rows) == 1, "Expected exactly one public Rust Book course."
+          actual = rows[0]
+          expected = json.loads(Path("courses/rust-the-book.json").read_text())["bundle"]
+          for field in fields.split(","):
+              if field == "accent_color":
+                  assert int(actual[field].lstrip("#"), 16) == expected[field], field
+              else:
+                  assert actual[field] == expected[field], field
+          ac = sorted(actual["seasons"], key=lambda c: c["sort_order"])
+          ec = expected["chapters"]
+          assert len(ac) == len(ec) == 21
+          count = 0
+          for a, e in zip(ac, ec):
+              assert (a["number"], a["title"]) == (e["number"], e["title"])
+              ae = sorted(a["episodes"], key=lambda l: l["sort_order"])
+              ee = e["lessons"]
+              assert len(ae) == len(ee)
+              for al, el in zip(ae, ee):
+                  assert al["slug"] == el["id"]
+                  for field in ["number", "title", "subtitle", "active_file", "lore"]:
+                      assert al[field] == el[field], (al["slug"], field)
+                  files = el.get("files") or {el["active_file"]: el["source"]}
+                  assert al["files"] == files and sorted(al["project_files"]) == sorted(files), al["slug"]
+                  assert al["source"] == files.get(el["active_file"],el.get("source","")), al["slug"]
+                  assert al["blank_slate"] == el.get("blank_slate",False), al["slug"]
+                  count += 1
+          assert count == 87
+          print("Public Supabase confirms canonical Rust Book v10, all 21 chapters and all 87 lesson snapshots.")
+          PY
