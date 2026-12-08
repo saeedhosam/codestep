@@ -1,5 +1,8 @@
-//! Checkpoint guidance for the Rust Book's guessing game.
+//! Checkpoint guidance for the bundled Rust Book.
+mod book;
+
 use crate::typing::TypingSession;
+use std::collections::BTreeMap;
 
 struct Step {
     /// Exact authored lines that end this checkpoint, ignoring indentation.
@@ -16,7 +19,7 @@ struct Lesson {
     output_prefix: &'static str,
 }
 
-const CHAPTER: &str = "https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html";
+const GUESSING_GAME_PAGE: &str = "ch02-00-guessing-game-tutorial.html";
 
 fn lesson(id: &str) -> Option<Lesson> {
     Some(match id {
@@ -128,11 +131,15 @@ fn lesson(id: &str) -> Option<Lesson> {
 }
 
 pub(crate) fn saw_expected_output(lesson_id: &str, output: &str) -> bool {
-    lesson(lesson_id).is_some_and(|lesson| {
+    // For general lessons the caller already requires a successful run of
+    // complete learner code. The Guessing Game also requires its milestone.
+    if let Some(lesson) = lesson(lesson_id) {
         output
             .lines()
             .any(|line| line.starts_with(lesson.output_prefix))
-    })
+    } else {
+        book::run_note(lesson_id).is_some()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,8 +150,9 @@ pub(crate) enum Run {
 }
 
 pub(crate) struct Guidance {
-    pub cue: &'static str,
-    pub note: &'static str,
+    pub cue: String,
+    pub note: String,
+    chapter_page: &'static str,
     pub step: usize,
     pub total: usize,
     pub complete: bool,
@@ -185,8 +193,8 @@ impl CheckpointFeedback {
 impl Guidance {
     pub fn book_note(&self) -> String {
         format!(
-            "**Checkpoint {}/{}**\n\n{}\n\n[Read the full Rust Book chapter]({CHAPTER})",
-            self.step, self.total, self.note
+            "**Checkpoint {}/{}**\n\n{}\n\n[Read the full Rust Book chapter](https://doc.rust-lang.org/book/{})",
+            self.step, self.total, self.note, self.chapter_page
         )
     }
 }
@@ -210,14 +218,36 @@ fn boundary(session: &TypingSession, through: &str) -> Option<usize> {
 
 pub(crate) fn guidance(
     course_slug: &str,
+    chapter: usize,
     lesson_id: &str,
-    session: &TypingSession,
+    active_file: &str,
+    sessions: &BTreeMap<String, TypingSession>,
     code_complete: bool,
     run: Run,
 ) -> Option<Guidance> {
     if course_slug != "rust-the-book" {
         return None;
     }
+    if lesson(lesson_id).is_some() {
+        guessing_game(lesson_id, sessions.get(active_file)?, code_complete, run)
+    } else {
+        book::guidance(
+            chapter,
+            lesson_id,
+            active_file,
+            sessions,
+            code_complete,
+            run,
+        )
+    }
+}
+
+fn guessing_game(
+    lesson_id: &str,
+    session: &TypingSession,
+    code_complete: bool,
+    run: Run,
+) -> Option<Guidance> {
     let plan = lesson(lesson_id)?;
     let total = plan.steps.len() + 1;
     let mut next = None;
@@ -235,8 +265,9 @@ pub(crate) fn guidance(
             })
         {
             next = Some(Guidance {
-                cue: task.cue,
-                note: task.note,
+                cue: task.cue.into(),
+                note: task.note.into(),
+                chapter_page: GUESSING_GAME_PAGE,
                 step: step + 1,
                 total,
                 complete: false,
@@ -261,8 +292,9 @@ pub(crate) fn guidance(
         (plan.run, plan.run_note)
     };
     Some(Guidance {
-        cue,
-        note,
+        cue: cue.into(),
+        note: note.into(),
+        chapter_page: GUESSING_GAME_PAGE,
         step: total,
         total,
         complete,
@@ -277,14 +309,15 @@ mod tests {
     fn checkpoint_feedback_only_pulses_on_forward_progress() {
         let mut feedback = CheckpointFeedback::default();
         let mut guide = Guidance {
-            cue: "Write a line.",
-            note: "",
+            cue: "Write a line.".into(),
+            note: String::new(),
+            chapter_page: GUESSING_GAME_PAGE,
             step: 1,
             total: 2,
             complete: false,
         };
         assert_eq!(feedback.observe(Some(&guide)), None);
-        guide.cue = "Keep typing.";
+        guide.cue = "Keep typing.".into();
         assert_eq!(feedback.observe(Some(&guide)), None);
         guide.step = 2;
         let first = feedback.observe(Some(&guide)).unwrap();
@@ -314,7 +347,7 @@ mod tests {
             let (files, _) = crate::build_lesson_sessions(&course, 1, i, None, None);
             let mut session = files[&data.active_file].clone();
             for (step, task) in plan.steps.iter().enumerate() {
-                let guide = guidance(&course.slug, &data.id, &session, false, Run::Idle)
+                let guide = guessing_game(&data.id, &session, false, Run::Idle)
                     .unwrap_or_else(|| panic!("missing checkpoint for {}", data.id));
                 assert_eq!(guide.step, step + 1, "{}", data.id);
                 assert_eq!(guide.cue, task.cue);
@@ -325,7 +358,7 @@ mod tests {
                     .unwrap()
                     .to_string();
                 assert_eq!(
-                    guidance(&course.slug, &data.id, &session, false, Run::Idle)
+                    guessing_game(&data.id, &session, false, Run::Idle)
                         .unwrap()
                         .cue,
                     task.cue
@@ -338,14 +371,14 @@ mod tests {
             let restored = session.serialize_progress();
             let mut fresh = files[&data.active_file].clone();
             fresh.restore(&restored);
-            let guide = |s, run| guidance(&course.slug, &data.id, s, true, run).unwrap();
+            let guide = |s, run| guessing_game(&data.id, s, true, run).unwrap();
             assert_eq!(guide(&fresh, Run::Idle).cue, plan.run);
             assert!(!guide(&fresh, Run::Running).complete);
             assert!(guide(&fresh, Run::Passed).complete);
 
             fresh.reset();
             assert_eq!(
-                guidance(&course.slug, &data.id, &fresh, false, Run::Idle)
+                guessing_game(&data.id, &fresh, false, Run::Idle)
                     .unwrap()
                     .step,
                 1
@@ -356,9 +389,33 @@ mod tests {
     #[test]
     fn tutor_is_absent_for_unrelated_courses_or_mismatched_lessons() {
         let session = TypingSession::new(crate::syntax::parse_lesson_source("fn main() {}"));
-        assert!(guidance("other", "rb_s2g00", &session, false, Run::Idle).is_none());
-        assert!(guidance("rust-the-book", "rb_s2g00", &session, false, Run::Idle).is_none());
-        assert!(guidance("rust-the-book", "rb_s1g00", &session, false, Run::Idle).is_none());
+        let file = "src/main.rs";
+        let sessions = BTreeMap::from([(file.into(), session)]);
+        assert!(guidance("other", 0, "rb_c1e01", file, &sessions, false, Run::Idle).is_none());
+        assert!(
+            guidance(
+                "rust-the-book",
+                1,
+                "rb_s2g00",
+                file,
+                &sessions,
+                false,
+                Run::Idle
+            )
+            .is_none()
+        );
+        assert!(
+            guidance(
+                "rust-the-book",
+                1,
+                "missing",
+                file,
+                &sessions,
+                false,
+                Run::Idle
+            )
+            .is_none()
+        );
     }
 
     #[test]

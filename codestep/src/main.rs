@@ -75,6 +75,7 @@ pub(crate) struct CodeStepApp {
     run_generation: u64,
     tutor_run: tutor::Run,
     tutor_feedback: tutor::CheckpointFeedback,
+    book_full: bool,
     run_task: Option<Task<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
     catalog_task: Option<Task<()>>,
@@ -303,6 +304,7 @@ impl CodeStepApp {
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
             tutor_feedback: tutor::CheckpointFeedback::default(),
+            book_full: false,
             run_task: None,
             run_cancel: None,
             catalog_task: None,
@@ -547,6 +549,7 @@ impl CodeStepApp {
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
         self.tutor_feedback.reset();
+        self.book_full = false;
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -945,6 +948,7 @@ impl CodeStepApp {
 
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
+        self.book_full = false;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -1026,12 +1030,11 @@ impl CodeStepApp {
             .into_iter()
             .map(|(path, source)| (path, strip_source_annotations(&source)))
             .collect();
-        let typed_chars = self
-            .file_sessions
-            .get(&lesson.active_file)
-            .map(|session| session.stats().typed_chars)
-            .unwrap_or(0);
-        let previewing = Self::preview_empty_lesson(typed_chars);
+        let (typed_chars, target_chars, _, errors, _, done) =
+            aggregate_sessions_stats(&self.file_sessions);
+        let guide = self.tutor_guidance(done);
+        let no_typing_required = target_chars == 0 && guide.is_some();
+        let previewing = !no_typing_required && Self::preview_empty_lesson(typed_chars);
         let is_bin = Self::files_contain_main(&authored_files);
         let files_to_compile = if previewing {
             authored_files
@@ -1047,8 +1050,8 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.terminal_open = true;
         self.terminal_running = true;
-        let (_, _, errors, _, done) = self.stats();
-        let learner_run = !previewing && done && errors == 0 && self.tutor_guidance(done).is_some();
+        let learner_run =
+            !previewing && (done || no_typing_required) && errors == 0 && guide.is_some();
         if learner_run {
             self.tutor_run = tutor::Run::Running;
         }
@@ -1187,7 +1190,7 @@ impl CodeStepApp {
                 } else {
                     format!("{preview_note}{}", result.output)
                 };
-                if result.ok && done && errors == 0 && !previewing {
+                if result.ok && (done || no_typing_required) && errors == 0 && !previewing {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = output.into();
                     if runner_kind == RunnerKind::RustGpui
@@ -1492,143 +1495,7 @@ impl CodeStepApp {
                 }
                 self.sync_active_compiler_errors();
                 self.clear_note_hover();
-                self.request_scroll_sync();
-                self.persist_progress();
-                cx.notify();
-                return;
-            }
-            "delete" => {
-                if let Some(session) = self.active_session_mut() {
-                    session.handle_delete();
-                }
-                self.sync_active_compiler_errors();
-                self.clear_note_hover();
-                self.request_scroll_sync();
-                self.persist_progress();
-                cx.notify();
-                return;
-            }
-            "enter" => {
-                if let Some(session) = self.active_session_mut() {
-                    session.handle_enter();
-                }
-                self.clear_note_hover();
-                self.request_scroll_sync();
-                self.persist_progress();
-                cx.notify();
-                return;
-            }
-            _ => {}
-        }
-
-        if let Some(ch_str) = event.keystroke.key_char.as_deref() {
-            self.edit_with_lesson_notes(|session| {
-                for ch in ch_str.chars().filter(|ch| !ch.is_control()) {
-                    session.handle_char(ch);
-                }
-            });
-            self.sync_active_compiler_errors();
-            self.request_scroll_sync();
-            self.persist_progress();
-            cx.notify();
-        } else if event.keystroke.key.as_str() == "space" {
-            self.edit_with_lesson_notes(|session| session.handle_char(' '));
-            self.sync_active_compiler_errors();
-            self.request_scroll_sync();
-            self.persist_progress();
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn stats(&self) -> (usize, usize, usize, usize, bool) {
-        let (typed, total, _matched, errors, accuracy, done) =
-            aggregate_sessions_stats(&self.file_sessions);
-        (typed, total, errors, accuracy, done)
-    }
-
-    fn render_preview_overlay(
-        &self,
-        metrics: &LayoutMetrics,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let lesson = self.current_lesson();
-        let backdrop_pad = if metrics.tier == ScreenTier::Compact {
-            px(12.0)
-        } else {
-            px(24.0)
-        };
-        let card_pad = if metrics.tier == ScreenTier::Compact {
-            px(12.0)
-        } else {
-            px(16.0)
-        };
-
-        div().absolute().inset_0().child(
-            deferred(
-                div()
-                    .id("preview-backdrop")
-                    .occlude()
-                    .size_full()
-                    .bg(rgba(0x05070bcc))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p(backdrop_pad)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            this.preview_open = false;
-                            window.focus(&this.focus_handle, cx);
-                            cx.notify();
-                        }),
-                    )
-                    .child(
-                        div()
-                            .id("preview-modal-card")
-                            .occlude()
-                            .w(px(metrics.preview_modal_w))
-                            .h(px(metrics.preview_modal_h))
-                            .p(card_pad)
-                            .bg(rgb(chrome::CANVAS))
-                            .border_1()
-                            .border_color(rgb(chrome::LINE))
-                            .shadow_lg()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|_, _, _, cx| {
-                                    cx.stop_propagation();
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
-                                    .pb_2()
-                                    .border_b_1()
-                                    .border_color(rgb(chrome::LINE))
-                                    .flex_shrink_0()
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_row()
-                                            .items_center()
-                                            .min_w_0()
-                                            .flex_1()
-                                            .gap_2()
-                                            .child(
-                                                Tag::success().outline().small().child("RUNNING"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .text_sm()
+                self.request_scroll_sync()…1372 tokens truncated…                                           .text_sm()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(chrome::TEXT))
                                                     .child(format!(
@@ -2068,8 +1935,10 @@ impl CodeStepApp {
         let lesson = self.current_lesson();
         tutor::guidance(
             &self.active_course().slug,
+            self.selected_chapter,
             &lesson.id,
-            self.file_sessions.get(&lesson.active_file)?,
+            &lesson.active_file,
+            &self.file_sessions,
             code_complete,
             self.tutor_run,
         )
@@ -2102,7 +1971,7 @@ impl CodeStepApp {
                     .text_xs()
                     .whitespace_normal()
                     .text_color(rgb(chrome::TEXT))
-                    .child(guidance.cue),
+                    .child(guidance.cue.clone()),
             )
             .child(
                 div()
@@ -2532,6 +2401,7 @@ impl Render for CodeStepApp {
                             &metrics,
                             tutor.as_ref(),
                             tutor_pulse,
+                            cx,
                         ))
                     }),
             );

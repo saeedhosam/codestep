@@ -20,7 +20,7 @@
 ## Why CodeStep?
 
 - **Hands-on, not passive reading:** Type real code with guided notes. Hover over underlined code for a short explanation when you want one.
-- **Chapter 2 checkpoint tutor:** Build the guessing game one step at a time. The cue advances as you finish each checkpoint, and the Book pane shows just the notes for that step. The full chapter is there when you want more detail.
+- **Checkpoint tutor:** Work through all 87 Rust Book lessons in short steps. The cue advances as you finish each checkpoint, and the Book pane shows just what you need for that step. Use **Full notes** for the original lesson reading.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
 
