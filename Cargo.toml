@@ -10,7 +10,7 @@ default-members = ["codestep"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.11"
+version = "0.1.12"
 license = "MIT"
 publish = false
 
