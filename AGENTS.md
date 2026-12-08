@@ -1,7 +1,7 @@
 # CodeStep Workspace Rules
 
 ## GPUI Reference & Build Hygiene
-- Use `/home/saeed/projects/references/zed/crates/gpui/` via `read_file` as the authoritative source of truth for modern GPUI APIs — never guess from outdated blog posts.
+- Check the pinned GPUI dependency source first when working with GPUI APIs. If the local Zed checkout exists at `/home/saeed/projects/references/zed/crates/gpui/`, use it as an additional reference.
 - **Never** run `cargo check` or `cargo build` inside `/home/saeed/projects/references/zed/` (it is a massive monorepo). Only check crates inside this workspace (`cargo check -p codestep`, `cargo clippy -p codestep -- -D warnings`, `cargo test -p codestep`).
 
 ## Verified GPUI API Invariants
@@ -17,10 +17,10 @@
 - **PC/Desktop-only scope:** Exclude mobile-only gestures (swipe-to-archive, pull-to-refresh).
 - **Story voice:** Write lesson `lore` as crisp, plain-English sci-fi dialogue scenes (`VEX:`, `SERA:`, short `[stage beats]`) for **HELIO-OS** (*The Martian* × *Outer Wilds* × *Portal*) — never use pretentious archaic prose or `"you want to..."`.
 - **Code formatting & order:** Lesson snippets must follow standard `rustfmt` layout in logical top-to-bottom order (`/// @static` `use` imports → `/// @static` blank spacer → structs/actions → `impl`), with consistent plain `()` delimiters.
-- **Runnable-matches-authored invariant:** What the user runs must strictly match what they have written or seen up to that lesson. Lesson 1 (`src/main.rs`) must include a real runnable `fn main()` (`gpui_platform::application().run(...)`), and `PreviewView` must never display unauthored features or extra data ahead of the learner's current lesson.
+- **Runnable-matches-authored invariant:** What the user runs must strictly match what they have written or seen up to that lesson. A runnable binary lesson needs a real `fn main()`; a GPUI binary starts with `gpui_platform::application().run(...)`. `PreviewView` must not display features or data ahead of the authored lesson.
 
-## codestep UX Invariants
+## CodeStep UX Invariants
 - **Editor scrolling:** Maintain Neovim-style `scrolloff = 5` lines using `ScrollHandle` so the cursor never hits the bottom edge while typing.
-- **Shortcuts & keycaps:** Render keyboard shortcuts as macOS-style raised keycap pills (`⌃ ↵` Run, `⌃ ,` / `⌃ .` Prev/Next lesson, `⌃ ~` Terminal). Do not add a topbar Reset button.
-- **Run flow & terminal:** Pressing Run (`⌃ ↵`) must open the Zed-style bottom terminal drawer (togglable with `⌃ ~`) showing real `cargo` output before launching the lesson preview.
+- **Shortcuts:** Keep the lesson toolbar compact. Show shortcuts in hover tooltips and the `Ctrl+/` guide, not as always-visible keycaps. Do not add a top-bar Reset button.
+- **Run flow & terminal:** Run (`Ctrl+Enter`) opens the terminal drawer (`Ctrl+` and backtick to toggle). Rust CLI binaries accept live input; the GPUI preview opens after a successful check when the lesson is complete.
 - **Local progress persistence:** Save learner progress atomically in the OS standard data directory (`~/.local/share/codestep/progress.json` on Linux).

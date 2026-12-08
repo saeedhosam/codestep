@@ -37,14 +37,14 @@ cargo run -p course-validate -- --check-cli
 
 Courses live as canonical JSON files in `courses/*.json` (bundled directly into `codestep`). See [`codestep/CONTENT_STANDARD.md`](codestep/CONTENT_STANDARD.md) for lesson formatting and `/// @static` rules.
 
-You can author and validate courses visually with **CodeStep Studio** (`codestep-studio`, installable as a separate package via Scoop, Homebrew, AUR, `.deb`, or `install.sh --studio` / `install.ps1 -Studio`):
+You can author and validate courses visually with **CodeStep Studio** (`codestep-studio`, available as a separate app; see the [Studio install instructions](docs/install.md#codestep-studio)):
 
 - **Contributor Mode (default):** Edit existing courses or create new ones locally, validate them, export canonical JSON, and open a PR adding or updating `courses/*.json`.
 - **Admin Mode (maintainers):** Sign in via in-app Supabase Auth or set `CODESTEP_SUPABASE_SERVICE_KEY` to publish course updates directly to the remote catalog.
 - **Studio Quick Tips (<60s Quickstart):**
   - **Left File Tree (`⌃B`):** Manage per-lesson workspace files; `A` / `M` / `D` badges show files added, modified, or deleted relative to the previous lesson, and `TARGET` marks the lesson's `active_file`.
   - **Right Course Tree (`⌃⇧E`):** Drag chapter or lesson rows to reorder (including dragging lessons across chapters within the same course); hover a row for `+`/`×` actions.
-  - **Editor Modes:** Switch between **Edit (`⌃1`)**, **Diff (`⌃2`)**, and **Learner Preview (`⌃3`)** to author code, inspect inherited line diffs, and preview the exact learner experience.
+  - **Editor Modes:** Switch between **Edit (`⌃1`)**, **Diff (`⌃2`)**, and **Learner Preview (`⌃3`)** to author code, inspect inherited line diffs, and try the guided typing flow.
   - **Blank Slate Toggle:** Enable **Blank Slate** on a lesson to start from a fresh workspace instead of inheriting files from the previous lesson.
   - **Authoring Shortcuts:** `⌃S` save, `⌃/` toggle `/// @static`, and `⌃K` toggle `/*@skip*/.../*@endskip*/` on highlighted code.
 
@@ -68,4 +68,8 @@ cargo run -p codestep-studio -- --pull                                      # pu
 - `--pull` is the sync model for this repo: Supabase is authoritative, so `courses/*.json` is overwritten by slug. Every overwritten file is backed up and nothing is deleted.
 - `--pull` resolves the repo root from the git toplevel; pass `--workspace <dir>` to override. `--all` no longer exists by design — always name the exact file you intend to publish.
 
-Open a **Course Request** issue if you'd like to propose a new hands-on course!
+## Documentation and screenshots
+
+If a change alters the learner UI, refresh any affected README screenshots from the running app. Use sample lesson input, keep private data out of the frame, and check that image paths and install commands still work.
+
+Open a **Course Request** issue to propose a new hands-on course.

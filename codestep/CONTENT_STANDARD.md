@@ -8,9 +8,9 @@ Every lesson in `courses/*.json` stores a `source` string containing real, `rust
 
 ### Static Lines (`/// @static`)
 
-- Any line whose trimmed start begins with `/// @static` is marked `is_static: true`.
+- Any line whose trimmed start begins with `/// @static` is classified as `LineKind::Context`.
 - `/// @static` and an optional single following space are stripped before tokenizing, preserving any remaining indentation.
-- An empty `/// @static` line becomes a blank visual spacer (`spans: vec![]`, `is_static: true`).
+- An empty `/// @static` line becomes a blank visual spacer with no token spans.
 - Static lines are displayed with full syntax highlighting and hover/click custom token comments, **never typed** by the learner.
 - Use `/// @static` for:
   - Top-of-file `use ...;` imports
@@ -25,11 +25,11 @@ Every lesson in `courses/*.json` stores a `source` string containing real, `rust
 
 ### Typed Lines
 
-- All non-`@static` lines are `is_static: false` and form the learner's typing target.
+- New or changed lines are editable unless marked `/// @static`. Inherited lines are already filled in. A fresh session fills the initial indentation and places the cursor on the first editable token.
 - Keep indentation at 4 spaces per level (standard `rustfmt`).
-- Keep lines concise (~70–85 chars max) so they fit comfortably between the file-tree and story sidebars.
+- Keep lines concise (~70–85 chars max) so they fit comfortably between the file and Book notes panes.
 
-## 2. Logical Top-to-Bottom Code Order
+## 2. Logical Top-to-Bottom Code Order (GPUI example)
 
 Every lesson must read like a real, self-contained Rust file—no "magic" structs or actions appearing out of nowhere:
 
@@ -39,10 +39,10 @@ Every lesson must read like a real, self-contained Rust file—no "magic" struct
 4. View `struct` (`HelioOs`, etc.)
 5. `impl` blocks (`EventEmitter`, helper methods, `impl Render for ...` / `impl RenderOnce for ...`, `fn main()`)
 
-## 3. Story Voice (HELIO-OS)
+## 3. Lesson Notes
 
-- Write `lore` as crisp, plain-English sci-fi dialogue scenes (`VEX:`, `SERA:`, short `[stage beats]`) in the tone of *The Martian* × *Outer Wilds* × *Portal*.
-- Never use archaic prose or `"you want to..."`.
+- Use `lore` for short Markdown that explains what to do and why. Keep the essentials near the code; link to the full reference for longer explanations. Chapter 2 of The Rust Book uses built-in tutor checkpoints to show the relevant note as the learner finishes each step.
+- For HELIO-OS, write crisp, plain-English sci-fi dialogue (`VEX:`, `SERA:`, short `[stage beats]`). Avoid archaic phrasing.
 
 ## 4. Syntax Highlighting & Custom Token Comments (`codestep/src/syntax.rs`)
 
@@ -71,7 +71,7 @@ Annotate specific tokens or expressions inline using single-line valid Rust bloc
 - **Escaping inside header/body:** `*\/` → `*/`, `\n` → newline (use `\\n` in raw JSON strings for multi-paragraph notes), `\\` → `\`.
 - **Composition:** Composes cleanly with `/// @static` and `/*@skip*/.../*@endskip*/` in either nesting order.
 - **Validation rules:** Every note must stay on a single physical line, have a non-empty body, wrap a non-empty target code span, and use a valid `#rrggbb` hex color if specified.
-- **UI behavior:** Annotated token groups show a subtle glowing dot indicator at their top-right corner (defaulting to `#22d3ee` cyan unless `#rrggbb` is set) and a subtle underline. Hovering previews the comment card; clicking pins or unpins it.
+- **UI behavior:** Annotated tokens are underlined in the learner editor. Move the cursor onto an editable annotated token to show its explanation below the editor, even before typing it. Hover to preview a note; click to pin or unpin it.
 - **Authoring in CodeStep Studio:** Select any token or expression in the Edit tab (or place the cursor inside an existing note) and click **`Add / Edit Note` (`⌃M`)**, or click an entry in the **Notes (`N`)** pill bar to edit or remove it.
 - **Curating great notes:** Explain a concept once when first introduced—or with a fresh angle when used in a new context—rather than repeating dictionary definitions. Aim for ~3–6 crisp, conversational notes per lesson tied directly to what the code is doing right there.
 
@@ -83,7 +83,7 @@ Courses can grow a real multi-file Rust workspace across lessons instead of repe
 
 - **`files`** (`BTreeMap<String, String>`): Each lesson stores a **full materialized snapshot** of every file in its workspace (`path -> full source`). Because every lesson is self-contained and keyed in sorted `BTreeMap` order, reordering or deleting lessons never corrupts downstream snapshots and JSON diffs stay deterministic.
 - **`blank_slate`** (`bool`, default `false`): Inheritance is **uniform and linear across the entire course**, including across chapter boundaries (Chapter `N+1` Lesson 1 inherits from Chapter `N`'s last lesson). Set `"blank_slate": true` on a lesson whenever you want to reset the workspace and start from a clean slate with no inherited files or diff.
-- **Backward compatibility**: Keep `source` (matching `files[active_file]`) and `project_files` (sorted list of keys in `files`) populated so `v0.1.4` clients continue to load courses cleanly. Other files in `files` are compiled alongside `active_file` in the sandbox and browsable read-only in the learner sidebar.
+- **Backward compatibility**: Keep `source` (matching `files[active_file]`) and `project_files` (sorted list of keys in `files`) populated for legacy course readers. Other files in `files` are compiled alongside `active_file` in the sandbox and browsable read-only in the learner sidebar.
 
 ### Automatic Diffs & Marker Layering
 
@@ -93,7 +93,7 @@ When `blank_slate` is `false`, CodeStep diffs the lesson's `active_file` against
 | --- | --- | --- |
 | `Context` | Unchanged inherited line | Pre-filled and read-only (syntax highlighted + custom token comments from current lesson) |
 | `Added` | Newly added or modified line | Typed by the learner |
-| `Removed` | Deleted line from previous lesson | Rendered as a faded, non-editable `-` row for visual diff context and excluded from compilation |
+| `Removed` | Deleted line from previous lesson | Omitted from the learner editor and excluded from compilation. Studio’s Diff view can still show it |
 
 Explicit authoring markers layer cleanly on top of automatic diffs:
 - `/// @static` forces any `Added` line (such as a new `use ...;` import or visual spacer) to be pre-filled and non-typed.
@@ -107,7 +107,7 @@ Explicit authoring markers layer cleanly on top of automatic diffs:
 
 ### Scripted Standard Input (`runner_config.stdin`)
 
-CodeStep's GUI runner is non-interactive: it pipes stdout/stderr but does not attach a live keyboard. Courses whose lessons read from `std::io::stdin()` must declare a course-wide scripted input stream:
+The learner app runs Rust CLI binaries in an interactive terminal. For non-interactive runs, such as Studio’s lesson check, set an optional course-wide input script:
 
 ```json
 "runner_config": {
@@ -115,7 +115,7 @@ CodeStep's GUI runner is non-interactive: it pipes stdout/stderr but does not at
 }
 ```
 
-- The exact string is written to the child process's stdin and then closed, once per run. Every lesson in the course receives the same stream.
+- In non-interactive runs, the string is written to the program’s stdin before the stream closes. The same script is used for each lesson that runs this way. Interactive runs take input from the learner instead.
 - End every line with `\n`. When the stream runs out, `read_line` returns `Ok(0)` (EOF), so loop lessons must check the byte count and `break` on `0` instead of looping forever.
 - Keep the script short and deterministic. Include one non-number line when you want to exercise an `Err(_) => continue` recovery path.
 - The stream is ignored by lessons that never read stdin.
@@ -181,7 +181,7 @@ Every lesson in `courses/*.json` must provide:
 - `project_files`: file tree shown in the left sidebar
 - `files` *(optional for legacy single-file lessons, recommended for progressive/multi-file courses)*: full materialized `path -> source` snapshot map
 - `blank_slate` *(optional, defaults to `false`)*: set `true` to opt out of inheriting from the previous lesson
-- `lore`: short dialogue scene for the right sidebar
+- `lore`: short Markdown for the Book notes pane
 - `source`: standardized Rust source string (matching `files[active_file]`)
 
 Validate before opening a PR:
