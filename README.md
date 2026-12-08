@@ -2,7 +2,7 @@
 
 # CodeStep
 
-**Interactive, GPU-accelerated coding courses — learn by typing and running real code.**
+**A hands-on home for learning Rust. Write real code, run it, and build your way into the Rust ecosystem.**
 
 [![Status: Pre-Alpha](https://img.shields.io/badge/status-pre--alpha-f43f5e?style=flat-square)](https://github.com/saeedhosam/codestep)
 [![Built with Rust & GPUI](https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-22d3ee?style=flat-square)](https://www.gpui.rs/)
@@ -19,7 +19,7 @@
 
 ## Why CodeStep?
 
-- **Hands-on, not passive reading:** Type real code with guided notes. Underlined code shows its explanation below the editor as you type; hover to preview it or click to pin it.
+- **Hands-on, not passive reading:** Type real code with guided notes. Move the cursor onto underlined code to see its explanation below the editor, even before you type. Hover to preview it or click to pin it.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
 
@@ -34,6 +34,10 @@
 **Try it without the ghost text:** In the last lesson of Programming a Guessing Game, choose **Try the guessing-game challenge**. Start with a blank Rust editor and check your program against three inputs. The checker looks at your program’s output, not the way you write it.
 
 > **Book text attribution:** The lesson prose is reproduced from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
+
+## Where CodeStep is headed
+
+The Rust Book is the starting point. The goal is to take you from your first `cargo run` to building real Rust projects. Future tracks could cover building desktop interfaces with GPUI, drawing your first triangle with wgpu, and using other Rust libraries in small, runnable projects. Those tracks are ideas, not courses available today.
 
 ## Install CodeStep
 
