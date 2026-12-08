@@ -1,6 +1,6 @@
 use crate::CodeStepApp;
 use crate::chrome;
-use crate::courses::CourseSummary;
+use crate::courses::{CourseSummary, bundled_course_version};
 use crate::curriculum::CourseBundle;
 use crate::layout::LayoutMetrics;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
@@ -321,6 +321,8 @@ impl CodeStepApp {
             .find(|s| s.slug == course.slug)
             .map(|s| s.version);
         let has_update = remote_ver.is_some_and(|v| v > course.version);
+        let bundled_version = bundled_course_version(&course.slug);
+        let can_remove = bundled_version.is_none_or(|v| course.version > v);
         let is_downloading = self.downloading_slugs.contains(&course.slug);
 
         let open_id: SharedString = format!("open-course-{}", course.slug).into();
@@ -431,11 +433,11 @@ impl CodeStepApp {
                                         })),
                                 )
                             })
-                            .child(
+                            .when(can_remove, |row| row.child(
                                 Button::new(del_id)
                                     .ghost()
                                     .small()
-                                    .label("Remove")
+                                    .label(if bundled_version.is_some() { "Use bundled version" } else { "Remove" })
                                     .on_click(cx.listener(move |_, _, window, cx| {
                                         let entity = cx.entity().downgrade();
                                         let slug = slug_remove.clone();
@@ -445,10 +447,16 @@ impl CodeStepApp {
                                             let slug = slug.clone();
                                             alert
                                                 .confirm()
-                                                .title(format!("Remove \"{title}\"?"))
-                                                .description(
-                                                    "Removes the local offline copy. Your saved progress is kept and you can re-download anytime.",
-                                                )
+                                                .title(if bundled_version.is_some() {
+                                                    format!("Use the bundled version of \"{title}\"?")
+                                                } else {
+                                                    format!("Remove \"{title}\"?")
+                                                })
+                                                .description(if bundled_version.is_some() {
+                                                    "Removes the downloaded copy. The bundled lessons remain available and your saved progress is kept."
+                                                } else {
+                                                    "Removes the local offline copy. Your saved progress is kept and you can re-download anytime."
+                                                })
                                                 .on_ok(move |_, _, cx| {
                                                     let _ = entity.update(cx, |this, cx| {
                                                         this.remove_installed_course(&slug, cx);
@@ -457,7 +465,7 @@ impl CodeStepApp {
                                                 })
                                         });
                                     })),
-                            ),
+                            )),
                     ),
             )
             .into_any_element()
