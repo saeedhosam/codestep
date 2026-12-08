@@ -1093,7 +1093,7 @@ impl CodeStepApp {
             (_, true) => format!("cargo check --bin {bin_name}"),
             (_, false) => "cargo check --lib".to_string(),
         };
-        let prefix = format!("$ {cmd_label}\n{preview_note}");
+        let prefix = format!("> {cmd_label}\n{preview_note}");
         let live_terminal = if runner_kind == RunnerKind::RustCli && is_bin {
             let terminal = self.open_terminal_view(&prefix, window, cx);
             Some(terminal)

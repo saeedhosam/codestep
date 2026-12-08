@@ -552,7 +552,7 @@ fn run_course_inner(
 
     match result {
         Ok((termination, stdout, stderr)) => {
-            let mut log = format!("$ {cmd_label}\n{stdout}{stderr}");
+            let mut log = format!("> {cmd_label}\n{stdout}{stderr}");
             match termination {
                 RunTermination::Cancelled => SandboxCheckResult {
                     ok: false,
@@ -610,7 +610,7 @@ fn run_course_inner(
         Err(err) => SandboxCheckResult {
             ok: false,
             cancelled: false,
-            output: format!("$ {cmd_label}\nerror: {err}\n"),
+            output: format!("> {cmd_label}\nerror: {err}\n"),
             error_lines: Vec::new(),
             error_map: BTreeMap::new(),
         },
