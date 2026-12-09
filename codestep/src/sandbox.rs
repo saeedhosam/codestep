@@ -85,6 +85,69 @@ edition = "2024"
     )
 }
 
+/// The exact manifest a Cargo-backed lesson runs with, including defaults.
+pub fn effective_cargo_toml(
+    course_slug: &str,
+    runner_kind: RunnerKind,
+    runner_config: &RunnerConfig,
+) -> Option<String> {
+    match (runner_kind, &runner_config.cargo_toml) {
+        (RunnerKind::None, _) => None,
+        (_, Some(custom)) => Some(custom.clone()),
+        (RunnerKind::RustGpui, None) => Some(DEFAULT_GPUI_CARGO_TOML.to_string()),
+        (RunnerKind::RustCli, None) => Some(default_rust_cli_cargo_toml(
+            runner_config.project_name.as_deref().unwrap_or(course_slug),
+        )),
+    }
+}
+
+pub struct CargoLockSnapshot {
+    manifest: String,
+    contents: String,
+}
+
+impl CargoLockSnapshot {
+    pub fn for_manifest(&self, expected: &str) -> Option<&str> {
+        (self.manifest == expected).then_some(self.contents.as_str())
+    }
+}
+
+fn read_project_file(path: &Path) -> Option<String> {
+    const MAX_PROJECT_FILE_BYTES: u64 = 1024 * 1024;
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > MAX_PROJECT_FILE_BYTES {
+        return None;
+    }
+    let mut contents = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_PROJECT_FILE_BYTES + 1)
+        .read_to_string(&mut contents)
+        .ok()?;
+    (contents.len() as u64 <= MAX_PROJECT_FILE_BYTES).then_some(contents)
+}
+
+fn read_cargo_lock_from_project(dir: &Path, manifest: String) -> Option<CargoLockSnapshot> {
+    if !std::fs::symlink_metadata(dir).ok()?.is_dir()
+        || read_project_file(&dir.join("Cargo.toml"))? != manifest
+    {
+        return None;
+    }
+    let contents = read_project_file(&dir.join("Cargo.lock"))?;
+    Some(CargoLockSnapshot { manifest, contents })
+}
+
+/// Capture the resolved lockfile after a successful Cargo run while the
+/// caller still holds the sandbox run lock.
+pub fn capture_cargo_lock(
+    course_slug: &str,
+    runner_kind: RunnerKind,
+    runner_config: &RunnerConfig,
+) -> Option<CargoLockSnapshot> {
+    let manifest = effective_cargo_toml(course_slug, runner_kind, runner_config)?;
+    read_cargo_lock_from_project(&sandbox_dir(course_slug).ok()?, manifest)
+}
+
 /// Ensures the sandbox project directory, `Cargo.toml`, `extra_files`, and `lesson_files` are up
 /// to date, pruning all stale non-reserved files/directories under `dir` (preserving ONLY
 /// `target/`, `Cargo.toml`, and `Cargo.lock`).
@@ -428,11 +491,8 @@ fn run_course_inner(
     let project_name = runner_config.project_name.as_deref().unwrap_or(course_slug);
     let bin_name = runner_config.bin_name.as_deref().unwrap_or(project_name);
 
-    let cargo_toml = match &runner_config.cargo_toml {
-        Some(custom) => custom.clone(),
-        None if runner_kind == RunnerKind::RustGpui => DEFAULT_GPUI_CARGO_TOML.to_string(),
-        None => default_rust_cli_cargo_toml(project_name),
-    };
+    let cargo_toml = effective_cargo_toml(course_slug, runner_kind, runner_config)
+        .expect("non-Cargo runner returned before creating the sandbox");
 
     // For legacy single-file lessons whose active_file is neither src/main.rs nor src/lib.rs
     // (e.g. src/components.rs), route that file to src/main.rs or src/lib.rs for Cargo.
@@ -758,6 +818,54 @@ error[E0425]: cannot find value `x` in this scope
         );
         assert!(!res.ok);
         assert!(res.output.contains(".."));
+    }
+
+    #[test]
+    fn effective_manifest_matches_the_runner_configuration() {
+        let mut config = RunnerConfig::default();
+        assert!(effective_cargo_toml("demo", RunnerKind::None, &config).is_none());
+        assert_eq!(
+            effective_cargo_toml("demo", RunnerKind::RustGpui, &config).as_deref(),
+            Some(DEFAULT_GPUI_CARGO_TOML)
+        );
+        config.project_name = Some("custom-project".into());
+        assert!(
+            effective_cargo_toml("demo", RunnerKind::RustCli, &config)
+                .unwrap()
+                .contains("name = \"custom-project\"")
+        );
+        config.cargo_toml = Some("[package]\nname = \"authored\"\n".into());
+        assert_eq!(
+            effective_cargo_toml("demo", RunnerKind::RustCli, &config),
+            config.cargo_toml
+        );
+    }
+
+    #[test]
+    fn project_lock_is_only_visible_with_a_matching_manifest() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let manifest = default_rust_cli_cargo_toml("demo");
+        std::fs::write(dir.join("Cargo.toml"), &manifest).unwrap();
+        assert!(read_cargo_lock_from_project(dir, manifest.clone()).is_none());
+        std::fs::write(dir.join("Cargo.lock"), "version = 4\n").unwrap();
+        let snapshot = read_cargo_lock_from_project(dir, manifest.clone()).unwrap();
+        assert_eq!(snapshot.for_manifest(&manifest), Some("version = 4\n"));
+        let other = default_rust_cli_cargo_toml("other");
+        assert!(snapshot.for_manifest(&other).is_none());
+        assert!(read_cargo_lock_from_project(dir, other).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_lock_does_not_follow_a_symlink() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let manifest = default_rust_cli_cargo_toml("demo");
+        std::fs::write(dir.join("Cargo.toml"), &manifest).unwrap();
+        std::fs::write(dir.join("elsewhere"), "not the project's lockfile").unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("Cargo.lock")).unwrap();
+        assert!(read_cargo_lock_from_project(dir, manifest).is_none());
     }
 
     #[test]

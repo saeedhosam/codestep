@@ -28,6 +28,14 @@ impl CodeStepApp {
         for path in lesson.resolved_files().into_keys() {
             all_files.insert(path);
         }
+        if course.runner_kind != crate::curriculum::RunnerKind::None {
+            all_files.insert("Cargo.toml".into());
+            if self.cargo_lock_source().is_some() {
+                all_files.insert("Cargo.lock".into());
+            } else {
+                all_files.remove("Cargo.lock");
+            }
+        }
         let all_files: Vec<String> = all_files.into_iter().collect();
 
         let src_files: Vec<&str> = all_files
