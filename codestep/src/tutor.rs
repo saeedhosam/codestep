@@ -213,25 +213,29 @@ impl CheckpointFeedback {
     }
 }
 
-/// Show a centered reading pause only on the first visit to a later step.
+/// Show a centered reading pause on the first visit to each unfinished step.
 #[derive(Default)]
 pub(crate) struct CheckpointPause {
     furthest_step: usize,
     active: Option<usize>,
     returned: Option<usize>,
+    sequence: usize,
 }
 
 impl CheckpointPause {
-    pub fn observe(&mut self, step: usize, complete: bool, pulse: Option<usize>) -> bool {
+    pub fn reset(&mut self) {
+        self.furthest_step = 0;
+        self.active = None;
+        self.returned = None;
+    }
+
+    pub fn observe(&mut self, step: usize, complete: bool) -> bool {
         if complete || step <= self.furthest_step {
             return false;
         }
         self.furthest_step = step;
-        let Some(sequence) = pulse else {
-            // Resuming a saved lesson is not reaching a checkpoint by typing.
-            return false;
-        };
-        self.active = Some(sequence);
+        self.sequence = self.sequence.wrapping_add(1);
+        self.active = Some(self.sequence);
         self.returned = None;
         true
     }
@@ -386,20 +390,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reading_pause_opens_only_once_per_new_checkpoint() {
+    fn reading_pause_shows_the_first_and_each_new_checkpoint_once() {
         let mut pause = CheckpointPause::default();
-        assert!(!pause.observe(1, false, None));
-        assert!(pause.observe(2, false, Some(1)));
+        assert!(pause.observe(1, false));
         assert_eq!(pause.active(), Some(1));
-        assert!(!pause.observe(2, false, Some(1)));
+        assert!(!pause.observe(1, false));
         assert!(pause.dismiss());
         assert_eq!(pause.active(), None);
         assert_eq!(pause.return_pulse(), Some(3));
-        assert!(!pause.observe(1, false, None));
-        assert!(!pause.observe(2, false, Some(2)));
-        assert!(pause.observe(3, false, Some(3)));
-        assert!(!pause.observe(4, true, Some(4)));
+
+        assert!(pause.observe(2, false));
+        assert_eq!(pause.active(), Some(2));
         assert!(pause.dismiss());
+        assert!(!pause.observe(1, false));
+        assert!(!pause.observe(2, false));
+        assert!(pause.observe(3, false));
+        assert!(pause.dismiss());
+        assert!(!pause.observe(3, true));
+        assert!(!pause.observe(4, true));
+        assert_eq!(pause.active(), None);
+    }
+
+    #[test]
+    fn reading_pause_on_resume_shows_the_current_unfinished_checkpoint() {
+        let mut pause = CheckpointPause::default();
+        assert!(pause.observe(3, false));
+        assert!(pause.dismiss());
+        assert!(!pause.observe(2, false));
+        assert!(!pause.observe(3, false));
+
+        pause.reset();
+        assert_eq!(pause.return_pulse(), None);
+        assert!(!pause.observe(4, true));
+        assert!(pause.observe(1, false));
+        assert_eq!(pause.active(), Some(2));
     }
 
     #[test]
