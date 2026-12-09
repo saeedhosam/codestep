@@ -42,9 +42,27 @@ use preview::PreviewView;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 use typing::TypingSession;
 use workspace_chrome as chrome;
+
+const CATALOG_REFRESH_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const CATALOG_REFRESH_BUSY_RETRY: Duration = Duration::from_secs(30);
+
+fn next_catalog_refresh_wait(
+    interval: Duration,
+    since_last_attempt: Option<Duration>,
+    request_in_flight: bool,
+) -> Option<Duration> {
+    if let Some(elapsed) = since_last_attempt
+        && elapsed < interval
+    {
+        // A manual refresh can satisfy the scheduled check.
+        return Some(interval - elapsed);
+    }
+    request_in_flight.then_some(CATALOG_REFRESH_BUSY_RETRY)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppScreen {
@@ -81,6 +99,8 @@ pub(crate) struct CodeStepApp {
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
     catalog_task: Option<Task<()>>,
+    _catalog_refresh_task: Option<Task<()>>,
+    last_catalog_attempt: Option<Instant>,
     download_tasks: HashMap<String, Task<()>>,
     course_progress_cache: HashMap<String, (usize, usize)>,
     lesson_matched_cache: HashMap<String, usize>,
@@ -314,6 +334,8 @@ impl CodeStepApp {
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
             catalog_task: None,
+            _catalog_refresh_task: None,
+            last_catalog_attempt: None,
             download_tasks: HashMap::new(),
             course_progress_cache,
             lesson_matched_cache: HashMap::new(),
@@ -344,6 +366,7 @@ impl CodeStepApp {
             last_viewport_width: 0.0,
         };
         app.refresh_catalog(cx);
+        app.schedule_catalog_refresh(cx);
         app
     }
 
@@ -359,11 +382,38 @@ impl CodeStepApp {
         self.terminal_running = false;
     }
 
+    fn schedule_catalog_refresh(&mut self, cx: &mut Context<Self>) {
+        // Stagger checks across processes instead of polling on the half hour.
+        let interval =
+            CATALOG_REFRESH_INTERVAL + Duration::from_secs(u64::from(std::process::id() % 121));
+        self._catalog_refresh_task = Some(cx.spawn(async move |this, cx| {
+            let mut wait = interval;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let Ok(next_wait) = this.update(cx, |view, cx| {
+                    if let Some(delay) = next_catalog_refresh_wait(
+                        interval,
+                        view.last_catalog_attempt.map(|last| last.elapsed()),
+                        view.catalog_loading,
+                    ) {
+                        return delay;
+                    }
+                    view.refresh_catalog(cx);
+                    interval
+                }) else {
+                    break;
+                };
+                wait = next_wait;
+            }
+        }));
+    }
+
     pub(crate) fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
         if self.catalog_loading {
             return;
         }
         self.catalog_loading = true;
+        self.last_catalog_attempt = Some(Instant::now());
         self.catalog_error = None;
         cx.notify();
 
@@ -2828,8 +2878,32 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::{CATALOG_REFRESH_BUSY_RETRY, CATALOG_REFRESH_INTERVAL, next_catalog_refresh_wait};
     use super::{CodeStepApp, aggregate_sessions_stats, build_lesson_sessions};
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, time::Duration};
+
+    #[test]
+    fn recent_manual_refresh_defers_the_periodic_check() {
+        let interval = CATALOG_REFRESH_INTERVAL;
+        assert_eq!(
+            next_catalog_refresh_wait(interval, Some(interval - Duration::from_secs(5)), false),
+            Some(Duration::from_secs(5))
+        );
+    }
+
+    #[test]
+    fn periodic_check_starts_only_when_due_and_idle() {
+        let interval = CATALOG_REFRESH_INTERVAL;
+        assert_eq!(
+            next_catalog_refresh_wait(interval, Some(interval), false),
+            None
+        );
+        assert_eq!(next_catalog_refresh_wait(interval, None, false), None);
+        assert_eq!(
+            next_catalog_refresh_wait(interval, Some(interval), true),
+            Some(CATALOG_REFRESH_BUSY_RETRY)
+        );
+    }
 
     #[test]
     fn guessing_game_diff_keeps_only_the_current_file_with_saved_progress_and_line_numbers() {
