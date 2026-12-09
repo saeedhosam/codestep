@@ -640,7 +640,7 @@ impl CodeStepApp {
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
         self.tutor_feedback.reset();
-        self.checkpoint_pause = tutor::CheckpointPause::default();
+        self.checkpoint_pause.reset();
         self.book_full = false;
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
@@ -1060,7 +1060,7 @@ impl CodeStepApp {
 
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
-        self.checkpoint_pause = tutor::CheckpointPause::default();
+        self.checkpoint_pause.reset();
         self.book_full = false;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
@@ -2593,9 +2593,7 @@ impl CodeStepApp {
         if !is_readonly
             && !self.preview_open
             && let Some(guide) = tutor.as_ref()
-            && self
-                .checkpoint_pause
-                .observe(guide.step, guide.complete, tutor_pulse)
+            && self.checkpoint_pause.observe(guide.step, guide.complete)
         {
             self.clear_note_hover();
             cx.on_next_frame(window, |this, window, cx| {
