@@ -13,6 +13,6 @@ This applies in CodeStep issues, pull requests, discussions, and other spaces th
 
 ## Reporting and moderation
 
-For harassment, threats, or abuse, use [GitHub's reporting tools](https://docs.github.com/en/support/contacting-github-support/reporting-abuse-or-spam). If you need to reach a CodeStep maintainer privately and do not have a private contact, you can request one in an issue without naming people or posting details.
+For harassment, threats, or abuse, use [GitHub's reporting tools](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). If you need to reach a CodeStep maintainer privately and do not have a private contact, you can request one in an issue without naming people or posting details.
 
 Maintainers may remove harmful content, ask someone to change their behavior, or restrict participation. The response depends on the behavior and its impact. Keep sensitive details out of public threads.
