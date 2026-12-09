@@ -56,18 +56,29 @@ scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket
 scoop install codestep
 ```
 
-### Arch Linux
+To upgrade:
 
-Use this same block to install or upgrade. Download first, then use a capital `-U` on the local package.
-
-```bash
-curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.14/codestep-0.1.14-1-x86_64.pkg.tar.zst && \
-curl -fLO https://github.com/saeedhosam/codestep/releases/download/v0.1.14/codestep-0.1.14-1-x86_64.pkg.tar.zst.sha256 && \
-sha256sum -c codestep-0.1.14-1-x86_64.pkg.tar.zst.sha256 && \
-sudo pacman -U ./codestep-0.1.14-1-x86_64.pkg.tar.zst
+```powershell
+scoop update
+scoop update codestep
 ```
 
-### macOS and other Linux distributions
+### Arch Linux
+
+On x86-64, this block finds the latest stable release, verifies the download, and installs or upgrades it with capital `-U`.
+
+```bash
+repo=https://github.com/saeedhosam/codestep
+tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$repo/releases/latest") &&
+tag=${tag##*/} &&
+package="codestep-${tag#v}-1-x86_64.pkg.tar.zst" &&
+curl -fLO "$repo/releases/download/$tag/$package" &&
+curl -fLO "$repo/releases/download/$tag/$package.sha256" &&
+sha256sum -c "$package.sha256" &&
+sudo pacman -U "./$package"
+```
+
+### macOS (Apple Silicon) and other Linux distributions (x86-64)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh | sh
