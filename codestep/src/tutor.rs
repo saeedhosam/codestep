@@ -213,6 +213,47 @@ impl CheckpointFeedback {
     }
 }
 
+/// Show a centered reading pause only on the first visit to a later step.
+#[derive(Default)]
+pub(crate) struct CheckpointPause {
+    furthest_step: usize,
+    active: Option<usize>,
+    returned: Option<usize>,
+}
+
+impl CheckpointPause {
+    pub fn observe(&mut self, step: usize, complete: bool, pulse: Option<usize>) -> bool {
+        if complete || step <= self.furthest_step {
+            return false;
+        }
+        self.furthest_step = step;
+        let Some(sequence) = pulse else {
+            // Resuming a saved lesson is not reaching a checkpoint by typing.
+            return false;
+        };
+        self.active = Some(sequence);
+        self.returned = None;
+        true
+    }
+
+    pub fn active(&self) -> Option<usize> {
+        self.active
+    }
+
+    pub fn dismiss(&mut self) -> bool {
+        let Some(sequence) = self.active.take() else {
+            return false;
+        };
+        self.returned = Some(sequence);
+        true
+    }
+
+    pub fn return_pulse(&self) -> Option<usize> {
+        self.returned
+            .map(|sequence| sequence.wrapping_mul(2).wrapping_add(1))
+    }
+}
+
 impl Guidance {
     pub fn book_note(&self) -> String {
         format!(
@@ -343,6 +384,23 @@ fn guessing_game(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_pause_opens_only_once_per_new_checkpoint() {
+        let mut pause = CheckpointPause::default();
+        assert!(!pause.observe(1, false, None));
+        assert!(pause.observe(2, false, Some(1)));
+        assert_eq!(pause.active(), Some(1));
+        assert!(!pause.observe(2, false, Some(1)));
+        assert!(pause.dismiss());
+        assert_eq!(pause.active(), None);
+        assert_eq!(pause.return_pulse(), Some(3));
+        assert!(!pause.observe(1, false, None));
+        assert!(!pause.observe(2, false, Some(2)));
+        assert!(pause.observe(3, false, Some(3)));
+        assert!(!pause.observe(4, true, Some(4)));
+        assert!(pause.dismiss());
+    }
 
     #[test]
     fn checkpoint_feedback_only_pulses_on_forward_progress() {

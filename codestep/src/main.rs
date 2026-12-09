@@ -120,6 +120,8 @@ pub(crate) struct CodeStepApp {
     run_generation: u64,
     tutor_run: tutor::Run,
     tutor_feedback: tutor::CheckpointFeedback,
+    checkpoint_pause: tutor::CheckpointPause,
+    checkpoint_focus: FocusHandle,
     book_full: bool,
     run_task: Option<Task<()>>,
     run_lock: Arc<Mutex<()>>,
@@ -355,6 +357,8 @@ impl CodeStepApp {
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
             tutor_feedback: tutor::CheckpointFeedback::default(),
+            checkpoint_pause: tutor::CheckpointPause::default(),
+            checkpoint_focus: cx.focus_handle(),
             book_full: false,
             run_task: None,
             run_lock: Arc::new(Mutex::new(())),
@@ -636,6 +640,7 @@ impl CodeStepApp {
         self.all_progress.last_course = Some(course.slug.clone());
         self.active_course = Some(course);
         self.tutor_feedback.reset();
+        self.checkpoint_pause = tutor::CheckpointPause::default();
         self.book_full = false;
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
@@ -1055,6 +1060,7 @@ impl CodeStepApp {
 
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
+        self.checkpoint_pause = tutor::CheckpointPause::default();
         self.book_full = false;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
@@ -2241,12 +2247,16 @@ impl CodeStepApp {
             card.with_animation(
                 ("tutor-checkpoint", sequence),
                 Animation::new(std::time::Duration::from_millis(1200)),
-                |card, phase| {
-                    // A bright but brief cue. Nothing moves or changes size.
+                move |card, phase| {
                     let strength = (1.0 - phase).powi(2);
                     let accent = rgb(chrome::ACCENT);
                     card.bg(rgb(chrome::NOTE).blend(accent.opacity(0.40 * strength)))
                         .border_color(rgb(chrome::LINE).blend(accent.opacity(0.95 * strength)))
+                        .when(!sequence.is_multiple_of(2), |card| {
+                            card.relative()
+                                .right(px(14.0 * strength))
+                                .opacity(1.0 - 0.32 * strength)
+                        })
                 },
             )
             .into_any_element()
@@ -2260,6 +2270,149 @@ impl CodeStepApp {
             .mb_2()
             .flex_shrink_0()
             .child(card)
+    }
+
+    fn dismiss_checkpoint_pause(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.checkpoint_pause.dismiss() {
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
+    }
+
+    fn handle_checkpoint_pause_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.checkpoint_pause.active().is_none() {
+            return false;
+        }
+        let mods = &event.keystroke.modifiers;
+        if !event.is_held
+            && !mods.control
+            && !mods.platform
+            && !mods.alt
+            && matches!(event.keystroke.key.as_str(), "enter" | "escape")
+        {
+            self.dismiss_checkpoint_pause(window, cx);
+        }
+        cx.stop_propagation();
+        true
+    }
+
+    fn render_checkpoint_pause(
+        &self,
+        guidance: &tutor::Guidance,
+        sequence: usize,
+        metrics: &LayoutMetrics,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let max_height = (window.viewport_size().height - px(36.0)).max(px(140.0));
+        let card = div()
+            .id("checkpoint-reading-card")
+            .occlude()
+            .w_full()
+            .max_w(px(540.0 * self.app_scale()))
+            .max_h(max_height)
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p(px(metrics.root_pad.max(12.0)))
+            .bg(rgb(chrome::EDITOR))
+            .border_1()
+            .border_color(rgb(chrome::ACCENT))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(chrome::ACCENT))
+                    .child(format!("CHECKPOINT {}/{}", guidance.step, guidance.total)),
+            )
+            .child(
+                div()
+                    .id("checkpoint-reading-note")
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .mb_2()
+                            .child(guidance.cue.clone()),
+                    )
+                    .child(crate::lore::render_lore_with_style(
+                        "checkpoint-reading-markdown",
+                        &guidance.note,
+                        false,
+                        crate::lore::LoreStyle {
+                            text: chrome::TEXT,
+                            muted: chrome::MUTED,
+                            dim: chrome::MUTED,
+                            code: chrome::INFO,
+                            quote: chrome::ACCENT,
+                            warm: chrome::WARNING,
+                            mono: self.code_font_family,
+                            radius: 0.0,
+                        },
+                    )),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(chrome::MUTED))
+                            .child("Esc to dismiss"),
+                    )
+                    .child(
+                        Button::new("checkpoint-continue")
+                            .primary()
+                            .small()
+                            .rounded(px(0.0))
+                            .label("Continue")
+                            .tooltip("Continue typing (Enter)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.dismiss_checkpoint_pause(window, cx);
+                            })),
+                    ),
+            )
+            .with_animation(
+                ("checkpoint-center-in", sequence),
+                Animation::new(Duration::from_millis(200)),
+                |card, phase| {
+                    card.mt(px(12.0 * (1.0 - phase)))
+                        .opacity(0.65 + 0.35 * phase)
+                },
+            );
+        div().absolute().inset_0().child(
+            deferred(
+                div()
+                    .id("checkpoint-reading-backdrop")
+                    .occlude()
+                    .track_focus(&self.checkpoint_focus)
+                    .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        this.handle_checkpoint_pause_key(event, window, cx);
+                    }))
+                    .size_full()
+                    .p_4()
+                    .bg(rgba(0x080911ab))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card),
+            )
+            .with_priority(11),
+        )
     }
 
     fn render_note_popover(
@@ -2437,6 +2590,28 @@ impl CodeStepApp {
             .unwrap_or_else(|| active_typing_file.clone());
         let tutor = self.tutor_guidance(done);
         let tutor_pulse = self.tutor_feedback.observe(tutor.as_ref());
+        if !is_readonly
+            && !self.preview_open
+            && let Some(guide) = tutor.as_ref()
+            && self
+                .checkpoint_pause
+                .observe(guide.step, guide.complete, tutor_pulse)
+        {
+            self.clear_note_hover();
+            cx.on_next_frame(window, |this, window, cx| {
+                if this.checkpoint_pause.active().is_some() {
+                    window.focus(&this.checkpoint_focus, cx);
+                }
+            });
+        }
+        let checkpoint_pause = self.checkpoint_pause.active();
+        let panel_pulse = if checkpoint_pause.is_some() {
+            None
+        } else {
+            self.checkpoint_pause
+                .return_pulse()
+                .or(tutor_pulse.map(|sequence| sequence.wrapping_mul(2)))
+        };
         let checkpoint_lines = tutor
             .as_ref()
             .and_then(|guidance| guidance.region.as_ref())
@@ -2568,7 +2743,7 @@ impl CodeStepApp {
                     ),
             )
             .when_some(tutor.as_ref().filter(|_| !is_readonly), |card, guidance| {
-                card.child(self.render_tutor(guidance, tutor_pulse))
+                card.child(self.render_tutor(guidance, panel_pulse))
             })
             .when(self.can_open_challenge(), |card| {
                 card.child(
@@ -2713,7 +2888,7 @@ impl CodeStepApp {
                             self.current_lesson(),
                             metrics,
                             tutor.as_ref(),
-                            tutor_pulse,
+                            panel_pulse,
                             cx,
                         ))
                     }),
@@ -2749,6 +2924,9 @@ impl CodeStepApp {
             .relative()
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.handle_checkpoint_pause_key(event, window, cx) {
+                    return;
+                }
                 // The terminal handles Enter itself in the bubble phase. Claim
                 // only the Run chord here, before it can send a newline to stdin.
                 if shortcuts::is_run_key(&event.keystroke) {
@@ -2850,6 +3028,12 @@ impl CodeStepApp {
             .when(self.preview_open, |el| {
                 el.child(self.render_preview_overlay(metrics, cx))
             })
+            .when_some(
+                checkpoint_pause.zip(tutor.as_ref()),
+                |el, (sequence, guide)| {
+                    el.child(self.render_checkpoint_pause(guide, sequence, metrics, window, cx))
+                },
+            )
             .into_any_element()
     }
 }
