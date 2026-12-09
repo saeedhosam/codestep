@@ -70,3 +70,18 @@ during staging; a binary with a baked-in static default can be run with
    public Supabase routes.
 
 [permissions]: https://developers.cloudflare.com/workers/authorization/
+
+## Git-connected Worker build
+
+An existing `codestep-catalog` Worker can use Cloudflare Workers Builds
+rather than manual file uploads. Connect only the CodeStep repository and set the
+production branch to the reviewed catalog branch; leave preview builds off.
+Use `packaging/catalog` as the root directory, then set:
+
+- Build command: `python3 export_catalog.py --output public ../../courses/rust-the-book.json`
+- Deploy command: `npx wrangler deploy`
+
+The initial build exports the reviewed Rust Book v10. Before publishing v11,
+make the archived v10 bundle part of the next build output so existing cached
+manifests remain usable. This build does not read or modify Supabase. Verify the
+Cloudflare endpoint before switching any app release to it.
