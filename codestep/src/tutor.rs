@@ -124,7 +124,16 @@ Each box is one byte. These examples use LF (`\n`). With CRLF (`\r\n`), Enter ad
                 Step {
                     through: "Err(_) => continue,\n};",
                     cue: "Skip invalid input and ask again.",
-                    note: "Replace `expect` on the parse with a `match`. `Ok(num)` gives you the number. `Err(_)` ignores the error value and `continue` restarts the loop.",
+                    note: r#"Replace `expect` on `.parse()` with `match` so a bad guess doesn’t end the game.
+
+```text
+.parse()
+  ├─ Ok(num) → use num
+  └─ Err(_)  → continue ↺
+                ask again
+```
+
+`_` ignores the error value. `continue` skips everything below it in this round and goes back to the top of the loop."#,
                 },
                 Step {
                     through: concat!(r#"println!("You win!");"#, "\nbreak;\n}"),
