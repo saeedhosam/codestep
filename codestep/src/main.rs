@@ -2019,6 +2019,18 @@ impl CodeStepApp {
         let line_num_px = (self.code_font_px - 2.0).max(10.0) * self.app_scale();
         let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
+        let gutter_color = if line_has_error {
+            Some(rgb(chrome::ERROR))
+        } else if is_active_line {
+            Some(rgb(chrome::ACCENT))
+        } else if rail.is_some() {
+            Some(rgba((chrome::ACCENT << 8) | 0xa0))
+        } else {
+            None
+        };
+        let gutter_pulse = rail
+            .and_then(|rail| rail.pulse)
+            .filter(|_| !is_active_line && !line_has_error);
 
         div()
             .id(line_id)
@@ -2029,13 +2041,7 @@ impl CodeStepApp {
             .min_h(px(line_height))
             .px_1p5()
             .border_l_2()
-            .border_color(if line_has_error {
-                rgb(chrome::ERROR)
-            } else if is_active_line {
-                rgb(chrome::ACCENT)
-            } else {
-                rgba(0x00000000)
-            })
+            .border_color(rgba(0x00000000))
             .when(line_has_error, |el| {
                 el.bg(rgba((chrome::ERROR << 8) | 0x14))
             })
@@ -2057,16 +2063,18 @@ impl CodeStepApp {
                 )
             })
             .gap_2()
-            .when_some(rail, |row, rail| {
+            .when_some(gutter_color, |row, color| {
+                // The current row and checkpoint share a single gutter lane.
+                let inset = px((2.0 * self.app_scale()).max(1.0));
                 let marker = div()
-                    .id("checkpoint-rail")
+                    .id("lesson-gutter-marker")
                     .absolute()
                     .left(px(self.app_scale()))
-                    .top_0()
-                    .bottom_0()
+                    .top(inset)
+                    .bottom(inset)
                     .w(px((2.0 * self.app_scale()).max(1.0)))
-                    .bg(rgba((chrome::ACCENT << 8) | 0xa0));
-                let marker = if let Some(sequence) = rail.pulse {
+                    .bg(color);
+                let marker = if let Some(sequence) = gutter_pulse {
                     marker
                         .with_animation(
                             ("checkpoint-rail-pulse", sequence),
