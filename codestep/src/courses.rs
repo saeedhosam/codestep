@@ -50,7 +50,7 @@ pub fn bundled_course_version(slug: &str) -> Option<u32> {
         .map(|course| course.version)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct CourseSummary {
     pub slug: String,
     pub title: String,
@@ -206,6 +206,123 @@ fn format_network_error(action: &str, err: ureq::Error) -> String {
     }
 }
 
+const STATIC_CATALOG_ENV: &str = "CODESTEP_STATIC_CATALOG_URL";
+const STATIC_CATALOG_SCHEMA: u32 = 1;
+
+#[derive(Deserialize)]
+struct StaticCatalogManifest {
+    schema_version: u32,
+    courses: Vec<CourseSummary>,
+}
+
+fn static_catalog_base() -> Option<String> {
+    std::env::var(STATIC_CATALOG_ENV)
+        .ok()
+        .or_else(|| option_env!("CODESTEP_STATIC_CATALOG_URL").map(str::to_owned))
+        .map(|url| url.trim().trim_end_matches('/').to_owned())
+        .filter(|url| !url.is_empty())
+}
+
+pub fn uses_static_catalog() -> bool {
+    static_catalog_base().is_some()
+}
+
+fn static_catalog_endpoint(base: &str, path: &str) -> Result<String, String> {
+    // HTTPS in production; allow a local fixture server for developer testing.
+    // Query strings, credentials and fragments aren't valid in this base URL.
+    if !(base.starts_with("https://")
+        || base.starts_with("http://127.0.0.1:")
+        || base.starts_with("http://localhost:"))
+        || base.contains(['?', '#', '@', '\\'])
+    {
+        return Err("Static catalog needs an HTTPS base URL (or a local test server).".into());
+    }
+    Ok(format!("{base}/{path}"))
+}
+
+fn validate_static_slug(slug: &str) -> bool {
+    let mut bytes = slug.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn static_course_path(slug: &str, version: u32) -> Result<String, String> {
+    if !validate_static_slug(slug) || version == 0 {
+        return Err("Invalid course slug or version in the static catalog.".into());
+    }
+    Ok(format!("v1/courses/{slug}/v{version}.json"))
+}
+
+fn parse_static_catalog(mut manifest: StaticCatalogManifest) -> Result<Vec<CourseSummary>, String> {
+    if manifest.schema_version != STATIC_CATALOG_SCHEMA {
+        return Err("The static catalog format is not supported by this CodeStep version.".into());
+    }
+    let mut slugs = std::collections::HashSet::new();
+    for course in &manifest.courses {
+        static_course_path(&course.slug, course.version)?;
+        if !slugs.insert(course.slug.as_str()) {
+            return Err("The static catalog listed the same course more than once.".into());
+        }
+    }
+    manifest.courses.sort_by(|a, b| a.title.cmp(&b.title));
+    Ok(manifest.courses)
+}
+
+fn fetch_static_catalog(base: &str) -> Result<Vec<CourseSummary>, String> {
+    let endpoint = static_catalog_endpoint(base, "v1/catalog.json")?;
+    let resp = http_agent()
+        .get(&endpoint)
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|err| format_network_error("checking for course updates", err))?;
+    let manifest = resp
+        .into_json()
+        .map_err(|_| "Received an unreadable response from the static catalog.".to_string())?;
+    parse_static_catalog(manifest)
+}
+
+/// Learners may use the public static transport. Studio still reads from Supabase.
+pub fn fetch_learner_catalog() -> Result<Vec<CourseSummary>, String> {
+    match static_catalog_base() {
+        Some(base) => fetch_static_catalog(&base),
+        None => fetch_catalog(),
+    }
+}
+
+fn fetch_static_course(
+    base: &str,
+    slug: &str,
+    version: Option<u32>,
+) -> Result<CourseBundle, String> {
+    // The home screen supplies the version from its already-loaded manifest.
+    // Only a cold catalog (e.g. --download) needs a second manifest request.
+    let version = match version {
+        Some(version) => version,
+        None => {
+            fetch_static_catalog(base)?
+                .into_iter()
+                .find(|summary| summary.slug == slug)
+                .ok_or_else(|| format!("Course '{slug}' was not found in the static catalog."))?
+                .version
+        }
+    };
+    let endpoint = static_catalog_endpoint(base, &static_course_path(slug, version)?)?;
+    let resp = http_agent()
+        .get(&endpoint)
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|err| format_network_error(&format!("downloading '{slug}'"), err))?;
+    let bundle: CourseBundle = resp
+        .into_json()
+        .map_err(|_| format!("Received an unreadable course payload for '{slug}'."))?;
+    if bundle.slug != slug || bundle.version != version || bundle.total_lessons() == 0 {
+        return Err(format!(
+            "The static download for '{slug}' does not match the catalog."
+        ));
+    }
+    Ok(bundle)
+}
+
 pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
     let (base_url, api_key) = supabase_config();
     let endpoint = format!(
@@ -313,8 +430,11 @@ pub fn fetch_remote_course(slug: &str) -> Result<CourseBundle, String> {
     Ok(bundle)
 }
 
-pub fn download_course(slug: &str) -> Result<CourseBundle, String> {
-    let remote = fetch_remote_course(slug)?;
+pub fn download_course(slug: &str, known_version: Option<u32>) -> Result<CourseBundle, String> {
+    let remote = match static_catalog_base() {
+        Some(base) => fetch_static_course(&base, slug, known_version)?,
+        None => fetch_remote_course(slug)?,
+    };
     let local = list_installed_courses()
         .into_iter()
         .find(|course| course.slug == slug);
@@ -555,6 +675,68 @@ mod tests {
             assert!(!c.chapters.is_empty());
             assert!(c.total_lessons() > 0);
         }
+    }
+
+    #[test]
+    fn static_manifest_rejects_unknown_schema_and_duplicate_slugs() {
+        let row = serde_json::json!({
+            "slug": "example", "title": "Example", "tagline": "", "description": "",
+            "language": "Rust", "difficulty": "Beginner", "accent_color": 16777215,
+            "version": 7, "runner_kind": "rust_cli", "chapter_count": 1, "lesson_count": 2
+        });
+        let manifest = |schema_version, courses| {
+            serde_json::from_value(serde_json::json!({
+                "schema_version": schema_version, "courses": courses
+            }))
+            .unwrap()
+        };
+        let catalog = parse_static_catalog(manifest(1, vec![row.clone()])).unwrap();
+        assert_eq!(catalog[0].version, 7);
+        assert!(parse_static_catalog(manifest(2, vec![row.clone()])).is_err());
+        assert!(parse_static_catalog(manifest(1, vec![row.clone(), row])).is_err());
+        assert!(static_course_path("../private", 7).is_err());
+        assert!(static_course_path("valid-slug", 0).is_err());
+        assert!(static_catalog_endpoint("http://catalog.codestep.org", "v1/catalog.json").is_err());
+        assert_eq!(
+            static_course_path("valid-slug", 7).unwrap(),
+            "v1/courses/valid-slug/v7.json"
+        );
+    }
+
+    #[test]
+    fn static_download_uses_the_manifest_version_without_another_manifest_request() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let bundle = bundled_courses().remove(0);
+        let expected_path = static_course_path(&bundle.slug, bundle.version).unwrap();
+        let payload = serde_json::to_vec(&bundle).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut socket);
+            let mut header = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                header.push_str(&line);
+            }
+            assert!(header.starts_with(&format!("GET /{expected_path} HTTP/1.1")));
+            let normalized = header.to_ascii_lowercase();
+            assert!(!normalized.contains("authorization:"));
+            assert!(!normalized.contains("apikey:"));
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n", payload.len()).unwrap();
+            socket.write_all(&payload).unwrap();
+        });
+        let got = fetch_static_course(&base, &bundle.slug, Some(bundle.version)).unwrap();
+        server.join().unwrap();
+        assert_eq!(got, bundle);
     }
 
     #[test]

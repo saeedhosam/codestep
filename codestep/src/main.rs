@@ -15,8 +15,8 @@ mod workspace_chrome;
 mod zoom;
 
 use courses::{
-    CourseSummary, bundled_course, delete_installed_course, download_course, fetch_catalog,
-    list_installed_courses,
+    CourseSummary, bundled_course, delete_installed_course, download_course, fetch_learner_catalog,
+    list_installed_courses, uses_static_catalog,
 };
 use curriculum::*;
 use diff::{FileDiffStatus, diff_file_statuses, parse_lesson_file_with_diff};
@@ -42,6 +42,7 @@ use preview::PreviewView;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use storage::{CourseProgress, SavedProgress, load_progress_with_warning, save_progress};
 use typing::TypingSession;
 use workspace_chrome as chrome;
@@ -81,6 +82,8 @@ pub(crate) struct CodeStepApp {
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
     catalog_task: Option<Task<()>>,
+    _catalog_refresh_task: Option<Task<()>>,
+    last_catalog_attempt: Option<Instant>,
     download_tasks: HashMap<String, Task<()>>,
     course_progress_cache: HashMap<String, (usize, usize)>,
     lesson_matched_cache: HashMap<String, usize>,
@@ -314,6 +317,8 @@ impl CodeStepApp {
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
             catalog_task: None,
+            _catalog_refresh_task: None,
+            last_catalog_attempt: None,
             download_tasks: HashMap::new(),
             course_progress_cache,
             lesson_matched_cache: HashMap::new(),
@@ -344,6 +349,9 @@ impl CodeStepApp {
             last_viewport_width: 0.0,
         };
         app.refresh_catalog(cx);
+        if uses_static_catalog() {
+            app.schedule_catalog_refresh(cx);
+        }
         app
     }
 
@@ -359,16 +367,48 @@ impl CodeStepApp {
         self.terminal_running = false;
     }
 
+    fn schedule_catalog_refresh(&mut self, cx: &mut Context<Self>) {
+        // Spread requests across clients and drop the timer with the app.
+        let interval = Duration::from_secs(30 * 60 + u64::from(std::process::id() % 121));
+        self._catalog_refresh_task = Some(cx.spawn(async move |this, cx| {
+            let mut wait = interval;
+            loop {
+                cx.background_executor().timer(wait).await;
+                let result = this.update(cx, |view, cx| {
+                    let elapsed = view
+                        .last_catalog_attempt
+                        .map_or(interval, |last| last.elapsed());
+                    if elapsed < interval {
+                        // A recent manual refresh already did this check.
+                        return interval - elapsed;
+                    }
+                    if view.catalog_loading {
+                        return Duration::from_secs(30);
+                    }
+                    view.refresh_catalog(cx);
+                    interval
+                });
+                match result {
+                    Ok(next_wait) => wait = next_wait,
+                    Err(_) => break,
+                }
+            }
+        }));
+    }
+
     pub(crate) fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
         if self.catalog_loading {
             return;
         }
         self.catalog_loading = true;
+        self.last_catalog_attempt = Some(Instant::now());
         self.catalog_error = None;
         cx.notify();
 
         let task = cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { fetch_catalog() }).await;
+            let res = cx
+                .background_spawn(async move { fetch_learner_catalog() })
+                .await;
             let _ = this.update(cx, |view, cx| {
                 view.catalog_loading = false;
                 view.catalog_task = None;
@@ -395,10 +435,15 @@ impl CodeStepApp {
         cx.notify();
 
         let slug_key = slug.clone();
+        let known_version = self
+            .remote_catalog
+            .iter()
+            .find(|course| course.slug == slug)
+            .map(|course| course.version);
         let task = cx.spawn(async move |this, cx| {
             let slug_bg = slug.clone();
             let res = cx
-                .background_spawn(async move { download_course(&slug_bg) })
+                .background_spawn(async move { download_course(&slug_bg, known_version) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.downloading_slugs.remove(&slug);
@@ -2760,7 +2805,7 @@ fn main() {
     if args.next().as_deref() == Some("--download")
         && let Some(slug) = args.next()
     {
-        match download_course(&slug) {
+        match download_course(&slug, None) {
             Ok(course) => {
                 println!(
                     "Ready: '{}' v{} ({} chapters, {} lessons)",

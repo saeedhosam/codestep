@@ -94,6 +94,11 @@ jobs:
       - name: Unit Tests (workspace)
         run: cargo test --workspace
 
+      - name: Test static catalog export
+        run: |
+          python3 -m unittest discover -s packaging/catalog
+          python3 packaging/catalog/export_catalog.py --output "${RUNNER_TEMP}/codestep-catalog" courses/rust-the-book.json
+
       - name: Validate & compile CLI courses
         run: cargo run -p course-validate -- --check-cli
 
