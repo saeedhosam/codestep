@@ -64,6 +64,27 @@ fn next_catalog_refresh_wait(
     request_in_flight.then_some(CATALOG_REFRESH_BUSY_RETRY)
 }
 
+#[derive(Clone, Copy)]
+enum CatalogRefresh {
+    Foreground,
+    Background,
+}
+
+impl CatalogRefresh {
+    fn begins<T>(self, visible_error: &mut Option<T>) {
+        if matches!(self, Self::Foreground) {
+            *visible_error = None;
+        }
+    }
+
+    fn failed<T>(self, visible_error: &mut Option<T>, error: T) {
+        if matches!(self, Self::Foreground) {
+            // A user operation may have reported a more useful error in the meantime.
+            visible_error.get_or_insert(error);
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppScreen {
     Home,
@@ -398,7 +419,7 @@ impl CodeStepApp {
                     ) {
                         return delay;
                     }
-                    view.refresh_catalog(cx);
+                    view.refresh_catalog_with_feedback(CatalogRefresh::Background, cx);
                     interval
                 }) else {
                     break;
@@ -409,12 +430,16 @@ impl CodeStepApp {
     }
 
     pub(crate) fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        self.refresh_catalog_with_feedback(CatalogRefresh::Foreground, cx);
+    }
+
+    fn refresh_catalog_with_feedback(&mut self, refresh: CatalogRefresh, cx: &mut Context<Self>) {
         if self.catalog_loading {
             return;
         }
         self.catalog_loading = true;
         self.last_catalog_attempt = Some(Instant::now());
-        self.catalog_error = None;
+        refresh.begins(&mut self.catalog_error);
         cx.notify();
 
         let task = cx.spawn(async move |this, cx| {
@@ -425,10 +450,9 @@ impl CodeStepApp {
                 match res {
                     Ok(catalog) => {
                         view.remote_catalog = catalog;
-                        view.catalog_error = None;
                     }
                     Err(err) => {
-                        view.catalog_error = Some(err.into());
+                        refresh.failed(&mut view.catalog_error, err.into());
                     }
                 }
                 cx.notify();
@@ -2879,8 +2903,35 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{CATALOG_REFRESH_BUSY_RETRY, CATALOG_REFRESH_INTERVAL, next_catalog_refresh_wait};
-    use super::{CodeStepApp, aggregate_sessions_stats, build_lesson_sessions};
+    use super::{CatalogRefresh, CodeStepApp, aggregate_sessions_stats, build_lesson_sessions};
     use std::{collections::BTreeMap, time::Duration};
+
+    #[test]
+    fn background_refresh_neither_clears_nor_replaces_operation_errors() {
+        let mut visible = Some("Could not save progress");
+        CatalogRefresh::Background.begins(&mut visible);
+        assert_eq!(visible, Some("Could not save progress"));
+        CatalogRefresh::Background.failed(&mut visible, "Offline");
+        assert_eq!(visible, Some("Could not save progress"));
+
+        let mut visible = None;
+        CatalogRefresh::Background.failed(&mut visible, "Offline");
+        assert_eq!(visible, None);
+    }
+
+    #[test]
+    fn foreground_refresh_reports_catalog_errors_without_clobbering_new_errors() {
+        let mut visible = Some("Old error");
+        CatalogRefresh::Foreground.begins(&mut visible);
+        assert_eq!(visible, None);
+        CatalogRefresh::Foreground.failed(&mut visible, "Offline");
+        assert_eq!(visible, Some("Offline"));
+
+        CatalogRefresh::Foreground.begins(&mut visible);
+        visible = Some("Download failed during refresh");
+        CatalogRefresh::Foreground.failed(&mut visible, "Offline");
+        assert_eq!(visible, Some("Download failed during refresh"));
+    }
 
     #[test]
     fn recent_manual_refresh_defers_the_periodic_check() {
