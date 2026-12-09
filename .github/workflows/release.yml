@@ -1,16 +1,15 @@
-name: Release CodeStep
+name: Release CodeStep v0.1.16
 
 on:
   push:
-    tags:
-      - "v*.*.*"
-  workflow_dispatch:
+    branches: ["release/v0.1.16"]
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  RELEASE_TAG: v0.1.16
 
 jobs:
   verify:
@@ -77,6 +76,10 @@ jobs:
             libxkbcommon-x11-dev \
             libvulkan-dev
 
+      - name: Native workspace tests
+        if: matrix.os != 'ubuntu-24.04'
+        run: cargo test --workspace --locked
+
       - name: Build release binaries
         run: cargo build --release --locked -p codestep -p codestep-studio --bin codestep --bin codestep-studio
 
@@ -84,7 +87,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="v0.1.16"
           RAW_VERSION="${TAG#v}"
           if [[ "$RAW_VERSION" =~ ^[0-9] ]]; then
             VERSION="$RAW_VERSION"
@@ -220,7 +223,7 @@ jobs:
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="v0.1.16"
           RAW_VERSION="${TAG#v}"
           VERSION="${RAW_VERSION:-0.1.0}"
 
@@ -298,7 +301,7 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = "v0.1.16"
 
           # --- codestep ---
           $stage = "codestep-$tag-x86_64-windows"
@@ -319,6 +322,23 @@ jobs:
           $studioHash = (Get-FileHash "$studioStage.zip" -Algorithm SHA256).Hash.ToLower()
           "$studioHash  $studioStage.zip" | Out-File -Encoding ascii "$studioStage.zip.sha256"
 
+      - name: Verify Windows archives match the Scoop layout
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          foreach ($program in @("codestep", "codestep-studio")) {
+            $zip = "$program-v0.1.16-x86_64-windows.zip"
+            $sha = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha) { throw "Checksum mismatch: $zip" }
+            $folder = Join-Path $env:RUNNER_TEMP "verify-$program"
+            Expand-Archive -LiteralPath $zip -DestinationPath $folder -Force
+            $exe = Join-Path $folder "$program.exe"
+            if (!(Test-Path $exe) -or (Get-Item $exe).Length -lt 1024) { throw "Missing or invalid $program.exe" }
+            if (!(Test-Path (Join-Path $folder "README.md"))) { throw "Missing README for $program" }
+            $header = [System.IO.File]::ReadAllBytes($exe)
+            if ($header[0] -ne 0x4d -or $header[1] -ne 0x5a) { throw "Not a Windows executable: $exe" }
+          }
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -338,7 +358,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-24.04
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'saeedhosam/codestep' && github.ref == 'refs/heads/release/v0.1.16'
     permissions:
       contents: write
     steps:
@@ -351,10 +371,28 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Refuse to replace an existing tag
+        shell: bash
+        run: |
+          set +e
+          git ls-remote --exit-code --refs origin "refs/tags/${RELEASE_TAG}"
+          result=$?
+          set -e
+          if [ "$result" -ne 2 ]; then
+            echo "Tag already exists or the tag query failed (code $result)."
+            exit 1
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: "CodeStep v0.1.16: Every Checkpoint"
+          tag_name: v0.1.16
+          target_commitish: 191d02810314ba2857eac23ad6969eaeb0de5282
+          prerelease: false
+          body: |
+            - New lessons open with checkpoint 1 before you start typing. Each later checkpoint shows its tutor cue and Book Note on first arrival.
+            - Reopen a lesson to see the current unfinished checkpoint, without replaying earlier ones. Press Esc or click Continue to return to the editor. Enter leaves the popup open.
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/*
