@@ -108,7 +108,18 @@ fn lesson(id: &str) -> Option<Lesson> {
                 Step {
                     through: "if bytes_read == 0 {\nbreak;\n}",
                     cue: "Read a line and check for end of input.",
-                    note: "A successful read returns a byte count. **Zero** means end of input, not a blank line. Break out of the loop in that case instead of repeatedly asking for input that will never arrive.",
+                    note: r#"`read_line` appends to the string. `Ok(n)` counts only the **new bytes** from this call.
+
+```text
+Input    Bytes added     Result
+42↵      [4][2][\n]      Ok(3)
+↵        [\n]            Ok(1)
+EOF      (no bytes)      Ok(0)
+```
+
+Each box is one byte. These examples use LF (`\n`). With CRLF (`\r\n`), Enter adds two bytes instead of one.
+
+`Ok(0)` means **end of input**. Zero is a count, not a special byte; the string may still hold earlier text. Break so the loop stops asking for input that won’t arrive."#,
                 },
                 Step {
                     through: "Err(_) => continue,\n};",
