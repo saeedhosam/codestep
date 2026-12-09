@@ -1467,12 +1467,34 @@ impl CodeStepApp {
         true
     }
 
+    fn handle_lesson_navigation(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let target = match shortcuts::lesson_navigation(&event.keystroke) {
+            Some(shortcuts::LessonNavigation::Previous) => self.prev_lesson_target(),
+            Some(shortcuts::LessonNavigation::Next) => {
+                self.next_lesson_target().map(|(c, l, _)| (c, l))
+            }
+            None => return false,
+        };
+        if let Some((chapter, lesson)) = target {
+            self.select_lesson(chapter, lesson, window, cx);
+        }
+        true
+    }
+
     fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.handle_lesson_navigation(event, window, cx) {
+            return;
+        }
         let mods = &event.keystroke.modifiers;
         if (mods.control || mods.platform) && !mods.alt {
             match event.keystroke.key.as_str() {
@@ -1480,18 +1502,6 @@ impl CodeStepApp {
                     self.terminal_open = !self.terminal_open;
                     self.pending_scroll_sync = true;
                     cx.notify();
-                    return;
-                }
-                "," => {
-                    if let Some((c, l)) = self.prev_lesson_target() {
-                        self.select_lesson(c, l, window, cx);
-                    }
-                    return;
-                }
-                "." => {
-                    if let Some((c, l, _)) = self.next_lesson_target() {
-                        self.select_lesson(c, l, window, cx);
-                    }
                     return;
                 }
                 _ => {}
@@ -2287,6 +2297,10 @@ impl CodeStepApp {
     ) -> bool {
         if self.checkpoint_pause.active().is_none() {
             return false;
+        }
+        if !event.is_held && self.handle_lesson_navigation(event, window, cx) {
+            cx.stop_propagation();
+            return true;
         }
         let mods = &event.keystroke.modifiers;
         if !event.is_held
