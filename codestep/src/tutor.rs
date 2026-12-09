@@ -218,7 +218,6 @@ impl CheckpointFeedback {
 pub(crate) struct CheckpointPause {
     furthest_step: usize,
     active: Option<usize>,
-    returned: Option<usize>,
     sequence: usize,
 }
 
@@ -226,7 +225,6 @@ impl CheckpointPause {
     pub fn reset(&mut self) {
         self.furthest_step = 0;
         self.active = None;
-        self.returned = None;
     }
 
     pub fn observe(&mut self, step: usize, complete: bool) -> bool {
@@ -236,7 +234,6 @@ impl CheckpointPause {
         self.furthest_step = step;
         self.sequence = self.sequence.wrapping_add(1);
         self.active = Some(self.sequence);
-        self.returned = None;
         true
     }
 
@@ -245,16 +242,17 @@ impl CheckpointPause {
     }
 
     pub fn dismiss(&mut self) -> bool {
-        let Some(sequence) = self.active.take() else {
-            return false;
-        };
-        self.returned = Some(sequence);
-        true
+        self.active.take().is_some()
     }
 
-    pub fn return_pulse(&self) -> Option<usize> {
-        self.returned
-            .map(|sequence| sequence.wrapping_mul(2).wrapping_add(1))
+    pub fn panel_pulse(&self, step: usize, complete: bool, pulse: Option<usize>) -> Option<usize> {
+        // The reading pause already announced this step. Do not replay that
+        // pulse on the underlying tutor or Book note when the popup closes.
+        if self.active.is_some() || (!complete && step <= self.furthest_step) {
+            None
+        } else {
+            pulse
+        }
     }
 }
 
@@ -397,11 +395,14 @@ mod tests {
         assert!(!pause.observe(1, false));
         assert!(pause.dismiss());
         assert_eq!(pause.active(), None);
-        assert_eq!(pause.return_pulse(), Some(3));
+        assert_eq!(pause.panel_pulse(1, false, Some(1)), None);
 
         assert!(pause.observe(2, false));
         assert_eq!(pause.active(), Some(2));
+        assert_eq!(pause.panel_pulse(2, false, Some(2)), None);
         assert!(pause.dismiss());
+        assert_eq!(pause.panel_pulse(2, false, Some(2)), None);
+        assert_eq!(pause.panel_pulse(2, true, Some(3)), Some(3));
         assert!(!pause.observe(1, false));
         assert!(!pause.observe(2, false));
         assert!(pause.observe(3, false));
@@ -420,7 +421,7 @@ mod tests {
         assert!(!pause.observe(3, false));
 
         pause.reset();
-        assert_eq!(pause.return_pulse(), None);
+        assert_eq!(pause.panel_pulse(3, false, Some(1)), Some(1));
         assert!(!pause.observe(4, true));
         assert!(pause.observe(1, false));
         assert_eq!(pause.active(), Some(2));
