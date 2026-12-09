@@ -55,7 +55,7 @@ case "$OS" in
     ;;
 esac
 
-TAG="${CODESTEP_VERSION:-$(curl -fsSL "https://api.github.com/repos/$REPO/releases" | grep -m1 '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')}"
+TAG="${CODESTEP_VERSION:-$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -m1 '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')}"
 if [ -z "$TAG" ]; then
   echo "Could not determine latest CodeStep release tag." >&2
   exit 1
