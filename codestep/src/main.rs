@@ -2257,16 +2257,11 @@ impl CodeStepApp {
             card.with_animation(
                 ("tutor-checkpoint", sequence),
                 Animation::new(std::time::Duration::from_millis(1200)),
-                move |card, phase| {
+                |card, phase| {
                     let strength = (1.0 - phase).powi(2);
                     let accent = rgb(chrome::ACCENT);
                     card.bg(rgb(chrome::NOTE).blend(accent.opacity(0.40 * strength)))
                         .border_color(rgb(chrome::LINE).blend(accent.opacity(0.95 * strength)))
-                        .when(!sequence.is_multiple_of(2), |card| {
-                            card.relative()
-                                .right(px(14.0 * strength))
-                                .opacity(1.0 - 0.32 * strength)
-                        })
                 },
             )
             .into_any_element()
@@ -2617,13 +2612,10 @@ impl CodeStepApp {
             });
         }
         let checkpoint_pause = self.checkpoint_pause.active();
-        let panel_pulse = if checkpoint_pause.is_some() {
-            None
-        } else {
+        let panel_pulse = tutor.as_ref().and_then(|guide| {
             self.checkpoint_pause
-                .return_pulse()
-                .or(tutor_pulse.map(|sequence| sequence.wrapping_mul(2)))
-        };
+                .panel_pulse(guide.step, guide.complete, tutor_pulse)
+        });
         let checkpoint_lines = tutor
             .as_ref()
             .and_then(|guidance| guidance.region.as_ref())
