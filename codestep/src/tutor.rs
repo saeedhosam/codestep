@@ -149,6 +149,28 @@ pub(crate) enum Run {
     Passed,
 }
 
+pub(crate) struct CheckpointRegion {
+    file: String,
+    lines: std::ops::RangeInclusive<usize>,
+}
+
+impl CheckpointRegion {
+    fn new(file: &str, session: &TypingSession, from: usize, through: usize) -> Option<Self> {
+        let mut editable = (from..=through)
+            .filter(|&i| session.lines.get(i).is_some_and(|line| line.is_editable()));
+        let first = editable.next()?;
+        let last = editable.next_back().unwrap_or(first);
+        Some(Self {
+            file: file.into(),
+            lines: first..=last,
+        })
+    }
+
+    pub fn lines_in(&self, file: &str) -> Option<&std::ops::RangeInclusive<usize>> {
+        (self.file == file).then_some(&self.lines)
+    }
+}
+
 pub(crate) struct Guidance {
     pub cue: String,
     pub note: String,
@@ -156,6 +178,7 @@ pub(crate) struct Guidance {
     pub step: usize,
     pub total: usize,
     pub complete: bool,
+    pub region: Option<CheckpointRegion>,
 }
 
 /// A short visual cue for forward progress, independent of render frequency.
@@ -187,6 +210,47 @@ impl CheckpointFeedback {
             self.last = next;
         }
         self.pulse
+    }
+}
+
+/// Show a centered reading pause only on the first visit to a later step.
+#[derive(Default)]
+pub(crate) struct CheckpointPause {
+    furthest_step: usize,
+    active: Option<usize>,
+    returned: Option<usize>,
+}
+
+impl CheckpointPause {
+    pub fn observe(&mut self, step: usize, complete: bool, pulse: Option<usize>) -> bool {
+        if complete || step <= self.furthest_step {
+            return false;
+        }
+        self.furthest_step = step;
+        let Some(sequence) = pulse else {
+            // Resuming a saved lesson is not reaching a checkpoint by typing.
+            return false;
+        };
+        self.active = Some(sequence);
+        self.returned = None;
+        true
+    }
+
+    pub fn active(&self) -> Option<usize> {
+        self.active
+    }
+
+    pub fn dismiss(&mut self) -> bool {
+        let Some(sequence) = self.active.take() else {
+            return false;
+        };
+        self.returned = Some(sequence);
+        true
+    }
+
+    pub fn return_pulse(&self) -> Option<usize> {
+        self.returned
+            .map(|sequence| sequence.wrapping_mul(2).wrapping_add(1))
     }
 }
 
@@ -229,7 +293,13 @@ pub(crate) fn guidance(
         return None;
     }
     if lesson(lesson_id).is_some() {
-        guessing_game(lesson_id, sessions.get(active_file)?, code_complete, run)
+        guessing_game(
+            lesson_id,
+            active_file,
+            sessions.get(active_file)?,
+            code_complete,
+            run,
+        )
     } else {
         book::guidance(
             chapter,
@@ -244,6 +314,7 @@ pub(crate) fn guidance(
 
 fn guessing_game(
     lesson_id: &str,
+    file: &str,
     session: &TypingSession,
     code_complete: bool,
     run: Run,
@@ -271,6 +342,7 @@ fn guessing_game(
                 step: step + 1,
                 total,
                 complete: false,
+                region: CheckpointRegion::new(file, session, begin, end),
             });
         }
         previous_end = Some(end);
@@ -298,12 +370,37 @@ fn guessing_game(
         step: total,
         total,
         complete,
+        region: if code_complete {
+            None
+        } else {
+            session.lines.len().checked_sub(1).and_then(|end| {
+                let start = previous_end.map_or(0, |prev| prev + 1);
+                CheckpointRegion::new(file, session, start, end)
+            })
+        },
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reading_pause_opens_only_once_per_new_checkpoint() {
+        let mut pause = CheckpointPause::default();
+        assert!(!pause.observe(1, false, None));
+        assert!(pause.observe(2, false, Some(1)));
+        assert_eq!(pause.active(), Some(1));
+        assert!(!pause.observe(2, false, Some(1)));
+        assert!(pause.dismiss());
+        assert_eq!(pause.active(), None);
+        assert_eq!(pause.return_pulse(), Some(3));
+        assert!(!pause.observe(1, false, None));
+        assert!(!pause.observe(2, false, Some(2)));
+        assert!(pause.observe(3, false, Some(3)));
+        assert!(!pause.observe(4, true, Some(4)));
+        assert!(pause.dismiss());
+    }
 
     #[test]
     fn checkpoint_feedback_only_pulses_on_forward_progress() {
@@ -315,6 +412,7 @@ mod tests {
             step: 1,
             total: 2,
             complete: false,
+            region: None,
         };
         assert_eq!(feedback.observe(Some(&guide)), None);
         guide.cue = "Keep typing.".into();
@@ -347,18 +445,21 @@ mod tests {
             let (files, _) = crate::build_lesson_sessions(&course, 1, i, None, None);
             let mut session = files[&data.active_file].clone();
             for (step, task) in plan.steps.iter().enumerate() {
-                let guide = guessing_game(&data.id, &session, false, Run::Idle)
+                let guide = guessing_game(&data.id, &data.active_file, &session, false, Run::Idle)
                     .unwrap_or_else(|| panic!("missing checkpoint for {}", data.id));
                 assert_eq!(guide.step, step + 1, "{}", data.id);
                 assert_eq!(guide.cue, task.cue);
                 let end = boundary(&session, task.through).unwrap();
+                let region = guide.region.as_ref().expect("typing checkpoint region");
+                assert_eq!(*region.lines_in(&data.active_file).unwrap().end(), end);
+                assert!(region.lines_in("Cargo.toml").is_none());
                 // A partial or wrong final line should not advance the tutor.
                 session.line_buffers[end] = session.target_lines[end]
                     .strip_suffix(session.target_lines[end].chars().last().unwrap())
                     .unwrap()
                     .to_string();
                 assert_eq!(
-                    guessing_game(&data.id, &session, false, Run::Idle)
+                    guessing_game(&data.id, &data.active_file, &session, false, Run::Idle)
                         .unwrap()
                         .cue,
                     task.cue
@@ -371,14 +472,15 @@ mod tests {
             let restored = session.serialize_progress();
             let mut fresh = files[&data.active_file].clone();
             fresh.restore(&restored);
-            let guide = |s, run| guessing_game(&data.id, s, true, run).unwrap();
+            let guide = |s, run| guessing_game(&data.id, &data.active_file, s, true, run).unwrap();
             assert_eq!(guide(&fresh, Run::Idle).cue, plan.run);
+            assert!(guide(&fresh, Run::Idle).region.is_none());
             assert!(!guide(&fresh, Run::Running).complete);
             assert!(guide(&fresh, Run::Passed).complete);
 
             fresh.reset();
             assert_eq!(
-                guessing_game(&data.id, &fresh, false, Run::Idle)
+                guessing_game(&data.id, &data.active_file, &fresh, false, Run::Idle)
                     .unwrap()
                     .step,
                 1

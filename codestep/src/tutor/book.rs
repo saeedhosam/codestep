@@ -1,6 +1,6 @@
 //! Checkpoints for the rest of the bundled Rust Book. Use existing authored
 //! token annotations on editable lines so the Book and hover help stay in sync.
-use super::{Guidance, Run};
+use super::{CheckpointRegion, Guidance, Run};
 use crate::{curriculum::TokenNote, typing::TypingSession};
 use std::{collections::BTreeMap, sync::LazyLock};
 
@@ -205,6 +205,12 @@ pub(super) fn guidance(
             total,
             complete: false,
             chapter_page,
+            region: CheckpointRegion::new(
+                checkpoint.file,
+                checkpoint.session,
+                checkpoint.from,
+                checkpoint.through,
+            ),
         });
     }
     let complete = (code_complete || steps.is_empty()) && run == Run::Passed;
@@ -222,6 +228,7 @@ pub(super) fn guidance(
         total,
         complete,
         chapter_page,
+        region: None,
     })
 }
 
@@ -294,6 +301,7 @@ mod tests {
                 let ready = guide(&files, true, Run::Idle);
                 assert_eq!(ready.step, ready.total, "{}", lesson.id);
                 assert!(!ready.complete, "{}", lesson.id);
+                assert!(ready.region.is_none(), "{}", lesson.id);
                 assert!(!guide(&files, true, Run::Running).complete, "{}", lesson.id);
                 assert!(guide(&files, true, Run::Passed).complete, "{}", lesson.id);
             }
@@ -322,7 +330,11 @@ mod tests {
         let guide = |files: &BTreeMap<String, TypingSession>| {
             guidance(6, "rb_c7e02", main, files, false, Run::Idle).unwrap()
         };
-        assert!(guide(&files).cue.contains(main));
+        let first = guide(&files);
+        assert!(first.cue.contains(main));
+        let first_region = first.region.as_ref().unwrap();
+        assert_eq!(first_region.lines_in(main), Some(&(0..=1)));
+        assert!(first_region.lines_in(module).is_none());
         let session = files.get_mut(main).unwrap();
         session.line_buffers[1] = session.target_lines[1].clone();
         assert!(
@@ -334,6 +346,9 @@ mod tests {
         assert_eq!(second.step, 2);
         assert!(second.cue.contains(module));
         assert!(second.note.contains("Public function"));
+        let second_region = second.region.as_ref().unwrap();
+        assert!(second_region.lines_in(main).is_none());
+        assert_eq!(second_region.lines_in(module), Some(&(0..=0)));
         files.get_mut(module).unwrap().auto_complete();
         assert_eq!(guide(&files).cue, "Run and check the result.");
         files.get_mut(main).unwrap().reset();
