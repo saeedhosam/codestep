@@ -1,5 +1,7 @@
 //! Checkpoints for the rest of the bundled Rust Book. Use existing authored
 //! token annotations on editable lines so the Book and hover help stay in sync.
+mod illustrations;
+
 use super::{CheckpointRegion, Guidance, Run};
 use crate::{curriculum::TokenNote, typing::TypingSession};
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -71,16 +73,25 @@ impl Checkpoint<'_> {
         }
     }
 
-    fn note(&self, active_file: &str) -> String {
+    fn note(&self, lesson_id: &str, active_file: &str) -> String {
         let body = self.note.map_or(
             "Follow the marked code. The prefilled code is already part of the program.",
             |note| note.body.as_str(),
         );
-        if self.file == active_file {
+        let mut text = if self.file == active_file {
             body.to_owned()
         } else {
             format!("Work in `{}`.\n\n{body}", self.file)
+        };
+        if let Some(illustration) = self
+            .note
+            .and_then(|note| note.title.as_deref())
+            .and_then(|title| illustrations::find(lesson_id, self.file, title.trim()))
+        {
+            text.push_str("\n\n");
+            text.push_str(illustration.markdown);
         }
+        text
     }
 }
 
@@ -200,7 +211,7 @@ pub(super) fn guidance(
     if let Some((step, checkpoint)) = steps.iter().enumerate().find(|(_, step)| !step.matched()) {
         return Some(Guidance {
             cue: checkpoint.cue().into(),
-            note: checkpoint.note(active_file),
+            note: checkpoint.note(lesson_id, active_file),
             step: step + 1,
             total,
             complete: false,
@@ -243,6 +254,7 @@ mod tests {
             .find(|course| course.slug == "rust-the-book")
             .unwrap();
         let mut covered = 0;
+        let mut seen_illustrations = BTreeMap::new();
         for (c, chapter) in course.chapters.iter().enumerate() {
             for (l, lesson) in chapter.lessons.iter().enumerate() {
                 let (mut files, _) = crate::build_lesson_sessions(&course, c, l, None, None);
@@ -274,14 +286,16 @@ mod tests {
                             "{}: {path}",
                             lesson.id
                         );
+                        let rendered = step.note(&lesson.id, path);
                         if let Some(note) = step.note {
-                            assert_eq!(step.note(path), note.body);
+                            assert!(rendered.starts_with(&note.body));
                         }
-                        assert!(
-                            step.note(path).split_whitespace().count() <= 130,
-                            "{}",
-                            lesson.id
-                        );
+                        if rendered.contains("```text\n") {
+                            *seen_illustrations
+                                .entry((lesson.id.clone(), path.clone(), step.cue().to_owned()))
+                                .or_insert(0) += 1;
+                        }
+                        assert!(rendered.split_whitespace().count() <= 130, "{}", lesson.id);
                     }
                 }
                 let first = guide(&files, false, Run::Idle);
@@ -314,6 +328,23 @@ mod tests {
                 assert!(guide(&files, true, Run::Passed).complete, "{}", lesson.id);
             }
         }
+        let expected: BTreeMap<_, _> = illustrations::ALL
+            .iter()
+            .map(|entry| {
+                (
+                    (
+                        entry.lesson.to_owned(),
+                        entry.file.to_owned(),
+                        entry.title.to_owned(),
+                    ),
+                    1,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen_illustrations, expected,
+            "illustration checkpoint anchors"
+        );
         assert_eq!(
             covered,
             RUN_NOTES.len(),
