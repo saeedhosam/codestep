@@ -2293,7 +2293,7 @@ impl CodeStepApp {
             && !mods.control
             && !mods.platform
             && !mods.alt
-            && matches!(event.keystroke.key.as_str(), "enter" | "escape")
+            && event.keystroke.key == "escape"
         {
             self.dismiss_checkpoint_pause(window, cx);
         }
@@ -2380,7 +2380,7 @@ impl CodeStepApp {
                             .small()
                             .rounded(px(0.0))
                             .label("Continue")
-                            .tooltip("Continue typing (Enter)")
+                            .tooltip("Continue typing (Esc)")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.dismiss_checkpoint_pause(window, cx);
                             })),
