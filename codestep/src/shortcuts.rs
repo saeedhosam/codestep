@@ -20,6 +20,7 @@ const WINDOW: &[(&str, &str)] = &[
     ("Ctrl+0", "Reset app zoom"),
 ];
 const EDITING: &[(&str, &str)] = &[
+    ("Drag + Ctrl+C", "Copy selected typed or prefilled code"),
     ("Tab", "Insert suggested text / indent"),
     ("Enter", "Next editable line"),
     ("Arrow keys", "Move the cursor"),

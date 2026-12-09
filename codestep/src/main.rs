@@ -6,6 +6,7 @@ pub(crate) use codestep::{
 mod challenge;
 mod home;
 mod preview;
+mod selection;
 mod shortcuts;
 mod sidebar;
 mod terminal;
@@ -39,6 +40,7 @@ use layout::{
     initial_window_bounds,
 };
 use preview::PreviewView;
+use selection::{Cell, CodeSelection};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -148,6 +150,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) collapsed_dirs: HashSet<String>,
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
+    code_selection: CodeSelection,
     challenge: challenge::ChallengeView,
     code_font_px: f32,
     app_zoom_percent: u16,
@@ -385,6 +388,7 @@ impl CodeStepApp {
             collapsed_dirs: HashSet::new(),
             viewing_file: None,
             readonly_editor: None,
+            code_selection: CodeSelection::default(),
             challenge: challenge::ChallengeView::default(),
             code_font_px,
             app_zoom_percent,
@@ -670,6 +674,7 @@ impl CodeStepApp {
     }
 
     pub(crate) fn return_to_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.code_selection.clear();
         self.persist_progress();
         self.selector_open = false;
         self.preview_open = false;
@@ -862,6 +867,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.code_selection.clear();
         if self.file_sessions.contains_key(path) {
             self.active_typing_file = path.to_string();
             self.viewing_file = None;
@@ -1058,6 +1064,7 @@ impl CodeStepApp {
             self.saved_files_by_lesson.insert(prev_id, prev_serialized);
         }
 
+        self.code_selection.clear();
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -1459,6 +1466,7 @@ impl CodeStepApp {
             return false;
         }
 
+        self.code_selection.clear();
         self.edit_with_lesson_notes(TypingSession::handle_tab);
         self.sync_active_compiler_errors();
         self.request_scroll_sync();
@@ -1496,6 +1504,22 @@ impl CodeStepApp {
             return;
         }
         let mods = &event.keystroke.modifiers;
+        if (mods.control || mods.platform)
+            && !mods.alt
+            && !mods.shift
+            && event.keystroke.key == "c"
+            && self.focus_handle.is_focused(window)
+            && !self.preview_open
+            && !self.selector_open
+            && self.viewing_file.is_none()
+            && let Some(text) = self
+                .active_session()
+                .and_then(|session| self.code_selection.text(session))
+        {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            cx.stop_propagation();
+            return;
+        }
         if (mods.control || mods.platform) && !mods.alt {
             match event.keystroke.key.as_str() {
                 "`" | "~" => {
@@ -1511,6 +1535,7 @@ impl CodeStepApp {
             if self.preview_open || self.viewing_file.is_some() {
                 return;
             }
+            self.code_selection.clear();
             if let Some(session) = self.active_session_mut() {
                 session.handle_ctrl_w();
             }
@@ -1540,6 +1565,8 @@ impl CodeStepApp {
                 self.pending_scroll_sync = true;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
+            } else if self.code_selection.clear() {
+                cx.notify();
             }
             return;
         }
@@ -1548,6 +1575,9 @@ impl CodeStepApp {
             return;
         }
 
+        if self.code_selection.clear() {
+            cx.notify();
+        }
         match event.keystroke.key.as_str() {
             "left" => {
                 if let Some(session) = self.active_session_mut() {
@@ -1776,6 +1806,58 @@ impl CodeStepApp {
         )
     }
 
+    fn start_code_selection(
+        &mut self,
+        cell: Cell,
+        caret: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.code_selection.begin(cell);
+        self.clear_note_hover();
+        if let Some(col) = caret {
+            self.move_cursor(cell.0, col);
+        }
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn drag_code_selection(
+        &mut self,
+        cell: Cell,
+        event: &gpui::MouseMoveEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if !event.dragging() {
+            self.code_selection.end();
+        } else if self.code_selection.update(cell) {
+            cx.notify();
+        }
+        cx.stop_propagation();
+    }
+
+    fn code_cell_mouse(
+        &self,
+        el: gpui::Div,
+        cell: Cell,
+        editable: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        el.cursor_text()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.start_code_selection(cell, editable.then_some(cell.1), window, cx);
+                }),
+            )
+            .when(self.code_selection.dragging(), |el| {
+                el.on_mouse_move(cx.listener(move |this, event, _, cx| {
+                    this.drag_code_selection(cell, event, cx);
+                }))
+            })
+    }
+
     fn render_line(
         &self,
         session: &TypingSession,
@@ -1786,6 +1868,7 @@ impl CodeStepApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let is_editable = line.is_editable();
+        let is_removed = line.kind == codestep::syntax::LineKind::Removed;
         let is_active_line = is_editable && line_idx == session.cursor_line;
         let actual_chars: Vec<char> = if !is_editable {
             Vec::new()
@@ -1841,6 +1924,12 @@ impl CodeStepApp {
                 let cur_idx = span_idx + offset;
 
                 for target_ch in span.text.chars() {
+                    let c = col;
+                    col += 1;
+                    let cell = Cell(line_idx, c);
+                    let selected = !is_removed
+                        && (!is_editable || c < actual_chars.len())
+                        && self.code_selection.includes(cell);
                     if !is_editable {
                         let ch_el = div()
                             .border_b_2()
@@ -1848,12 +1937,20 @@ impl CodeStepApp {
                             .text_color(rgb(chrome::syntax_color(span)))
                             .when(group_info.is_some(), |el| el.cursor_pointer())
                             .child(target_ch.to_string());
-                        char_elements.push(ch_el);
+                        let ch_el = if is_removed {
+                            ch_el
+                        } else {
+                            self.code_cell_mouse(
+                                ch_el.when(selected, |el| el.bg(rgba(0xbd93f94d))),
+                                cell,
+                                false,
+                                cx,
+                            )
+                        };
+                        char_elements
+                            .push(ch_el.when(group_info.is_some(), |el| el.cursor_pointer()));
                         continue;
                     }
-
-                    let c = col;
-                    col += 1;
 
                     let is_cursor = is_active_line && c == session.cursor_col;
                     let (display_ch, text_color, is_err) =
@@ -1877,17 +1974,6 @@ impl CodeStepApp {
                             rgba(0x00000000)
                         })
                         .when(is_err, |el| el.bg(rgba((chrome::ERROR << 8) | 0x33)))
-                        .cursor_text()
-                        .when(group_info.is_some(), |el| el.cursor_pointer())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.move_cursor(line_idx, c);
-                                window.focus(&this.focus_handle, cx);
-                                cx.notify();
-                            }),
-                        )
                         .text_color(rgb(text_color))
                         .child(display_ch.to_string());
 
@@ -1897,7 +1983,15 @@ impl CodeStepApp {
                             .border_color(rgb(chrome::ACCENT));
                     }
 
-                    char_elements.push(ch_el);
+                    char_elements.push(
+                        self.code_cell_mouse(
+                            ch_el.when(selected, |el| el.bg(rgba(0xbd93f94d))),
+                            cell,
+                            true,
+                            cx,
+                        )
+                        .when(group_info.is_some(), |el| el.cursor_pointer()),
+                    );
                 }
 
                 if active_skip_end_span == Some(cur_idx) {
@@ -1921,7 +2015,7 @@ impl CodeStepApp {
                 // from error and warning colors, even for imported courses.
                 let accent = chrome::ACCENT;
                 let key = (line_idx, note_group);
-                let is_hovered = self.hovered_note == Some(key);
+                let is_hovered = !self.code_selection.dragging() && self.hovered_note == Some(key);
                 let token_el = div()
                     .id(group_id)
                     .relative()
@@ -1936,7 +2030,7 @@ impl CodeStepApp {
                     }))
                     .when(is_hovered, |el| el.bg(rgba((accent << 8) | 0x0d)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
-                        if *hovered {
+                        if *hovered && !this.code_selection.dragging() {
                             this.hovered_note = Some(key);
                             cx.notify();
                         } else if this.hovered_note == Some(key) {
@@ -1974,23 +2068,17 @@ impl CodeStepApp {
                     .border_color(rgb(chrome::ERROR))
                     .bg(rgba((chrome::ERROR << 8) | 0x33))
                     .text_color(rgb(chrome::ERROR))
-                    .cursor_text()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.move_cursor(line_idx, c);
-                            window.focus(&this.focus_handle, cx);
-                            cx.notify();
-                        }),
-                    )
                     .child(visible.to_string());
                 if is_cursor {
                     el = el
                         .bg(rgba(chrome::ACCENT_SOFT))
                         .border_color(rgb(chrome::ACCENT));
                 }
-                span_elements.push(el.into_any_element());
+                let cell = Cell(line_idx, c);
+                let el = el.when(self.code_selection.includes(cell), |el| {
+                    el.bg(rgba(0xbd93f94d))
+                });
+                span_elements.push(self.code_cell_mouse(el, cell, true, cx).into_any_element());
             }
         }
 
@@ -2051,19 +2139,23 @@ impl CodeStepApp {
             .when(is_active_line && !line_has_error, |el| {
                 el.bg(rgba(chrome::ACTIVE_LINE))
             })
-            .when(is_editable, |el| {
-                el.cursor_pointer().on_mouse_down(
+            .when(!is_removed, |el| {
+                let end_col = session
+                    .line_buffers
+                    .get(line_idx)
+                    .map_or(0, |s| s.chars().count());
+                let cell = Cell(line_idx, end_col);
+                el.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
-                        let end_col = this
-                            .active_session()
-                            .and_then(|s| s.line_buffers.get(line_idx))
-                            .map_or(0, |s| s.chars().count());
-                        this.move_cursor(line_idx, end_col);
-                        window.focus(&this.focus_handle, cx);
-                        cx.notify();
+                        this.start_code_selection(cell, is_editable.then_some(end_col), window, cx);
                     }),
                 )
+                .when(self.code_selection.dragging(), |el| {
+                    el.on_mouse_move(cx.listener(move |this, event, _, cx| {
+                        this.drag_code_selection(cell, event, cx);
+                    }))
+                })
             })
             .gap_2()
             .when_some(gutter_color, |row, color| {
@@ -2798,6 +2890,24 @@ impl CodeStepApp {
                     .child(
                         div()
                             .id("code-lines")
+                            .on_mouse_up(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    if this.code_selection.dragging() {
+                                        this.code_selection.end();
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                            .on_mouse_up_out(
+                                MouseButton::Left,
+                                cx.listener(|this, _, _, cx| {
+                                    if this.code_selection.dragging() {
+                                        this.code_selection.end();
+                                        cx.notify();
+                                    }
+                                }),
+                            )
                             .font_family(self.code_font_family)
                             .flex_1()
                             .min_h_0()
