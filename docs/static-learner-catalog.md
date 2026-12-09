@@ -85,3 +85,8 @@ The initial build exports the reviewed Rust Book v10. Before publishing v11,
 make the archived v10 bundle part of the next build output so existing cached
 manifests remain usable. This build does not read or modify Supabase. Verify the
 Cloudflare endpoint before switching any app release to it.
+
+Once the catalog PR is merged, move the Workers Builds production branch to
+`main` before deleting the review branch. Limit build watch paths to the catalog
+exporter/configuration and reviewed course inputs, so unrelated code changes
+need not publish a new catalog.
