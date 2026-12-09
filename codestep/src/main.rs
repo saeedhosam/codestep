@@ -1846,6 +1846,7 @@ impl CodeStepApp {
                             .border_b_2()
                             .border_color(rgba(0x00000000))
                             .text_color(rgb(chrome::syntax_color(span)))
+                            .when(group_info.is_some(), |el| el.cursor_pointer())
                             .child(target_ch.to_string());
                         char_elements.push(ch_el);
                         continue;
@@ -1877,6 +1878,7 @@ impl CodeStepApp {
                         })
                         .when(is_err, |el| el.bg(rgba((chrome::ERROR << 8) | 0x33)))
                         .cursor_text()
+                        .when(group_info.is_some(), |el| el.cursor_pointer())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, _, window, cx| {
@@ -1923,6 +1925,7 @@ impl CodeStepApp {
                 let token_el = div()
                     .id(group_id)
                     .relative()
+                    .cursor_pointer()
                     .flex()
                     .flex_row()
                     .border_b_1()
