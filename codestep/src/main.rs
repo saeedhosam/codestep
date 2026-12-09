@@ -2316,7 +2316,11 @@ impl CodeStepApp {
         )
     }
 
-    fn render_tutor(&self, guidance: &tutor::Guidance, pulse: Option<usize>) -> impl IntoElement {
+    pub(crate) fn render_tutor(
+        &self,
+        guidance: &tutor::Guidance,
+        pulse: Option<usize>,
+    ) -> impl IntoElement {
         let card = div()
             .flex()
             .items_center()
@@ -2324,7 +2328,7 @@ impl CodeStepApp {
             .px_2()
             .py_1()
             .min_w_0()
-            .max_w(px(364.0))
+            .w_full()
             .bg(rgb(chrome::NOTE))
             .border_1()
             .border_color(rgb(chrome::LINE))
@@ -2335,7 +2339,7 @@ impl CodeStepApp {
                     .font_family(self.code_font_family)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(chrome::ACCENT))
-                    .child(">_"),
+                    .child("TUTOR"),
             )
             .child(
                 div()
@@ -2344,17 +2348,6 @@ impl CodeStepApp {
                     .whitespace_normal()
                     .text_color(rgb(chrome::TEXT))
                     .child(guidance.cue.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .text_color(rgb(chrome::MUTED))
-                    .child(if guidance.complete {
-                        "done".to_string()
-                    } else {
-                        format!("{}/{}", guidance.step, guidance.total)
-                    }),
             );
         let card = if let Some(sequence) = pulse {
             card.with_animation(
@@ -2374,8 +2367,7 @@ impl CodeStepApp {
         div()
             .id("lesson-tutor")
             .flex()
-            .justify_end()
-            .mb_2()
+            .min_w_0()
             .flex_shrink_0()
             .child(card)
     }
@@ -2801,6 +2793,44 @@ impl CodeStepApp {
                             .items_center()
                             .flex_shrink_0()
                             .gap_2()
+                            .when_some(tutor.as_ref().filter(|_| !is_readonly), |row, guide| {
+                                row.child(
+                                    Button::new("checkpoint-notes-button")
+                                        .rounded(px(0.0))
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::BookOpen)
+                                        .label(if guide.complete {
+                                            "Done".to_string()
+                                        } else {
+                                            format!("{}/{}", guide.step, guide.total)
+                                        })
+                                        .accessibility_label("Show this checkpoint in Book Notes")
+                                        .tooltip(guide.cue.clone())
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.lore_open = true;
+                                            this.book_full = false;
+                                            if narrow_exclusive {
+                                                this.sidebar_open = false;
+                                            }
+                                            this.pending_scroll_sync = true;
+                                            window.focus(&this.focus_handle, cx);
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(self.can_open_challenge() && !is_readonly, |row| {
+                                row.child(
+                                    Button::new("try-lesson-challenge")
+                                        .rounded(px(0.0))
+                                        .xsmall()
+                                        .label("Challenge")
+                                        .tooltip("Open the practice challenge for this lesson")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.open_challenge(window, cx);
+                                        })),
+                                )
+                            })
                             .child(
                                 div()
                                     .flex()
@@ -2849,22 +2879,6 @@ impl CodeStepApp {
                             }),
                     ),
             )
-            .when_some(tutor.as_ref().filter(|_| !is_readonly), |card, guidance| {
-                card.child(self.render_tutor(guidance, panel_pulse))
-            })
-            .when(self.can_open_challenge(), |card| {
-                card.child(
-                    div().pb_2().child(
-                        Button::new("try-guessing-game-challenge")
-                            .rounded(px(0.0))
-                            .small()
-                            .label("Try the guessing-game challenge")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_challenge(window, cx);
-                            })),
-                    ),
-                )
-            })
             .child(if is_readonly && let Some(ed) = &self.readonly_editor {
                 div()
                     .flex_1()

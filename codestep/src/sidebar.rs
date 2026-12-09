@@ -483,6 +483,9 @@ impl CodeStepApp {
                         )
                     }),
             )
+            .when_some(tutor, |panel, guide| {
+                panel.child(self.render_tutor(guide, pulse))
+            })
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
                 div()
