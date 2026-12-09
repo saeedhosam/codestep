@@ -1475,12 +1475,34 @@ impl CodeStepApp {
         true
     }
 
+    fn handle_lesson_navigation(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let target = match shortcuts::lesson_navigation(&event.keystroke) {
+            Some(shortcuts::LessonNavigation::Previous) => self.prev_lesson_target(),
+            Some(shortcuts::LessonNavigation::Next) => {
+                self.next_lesson_target().map(|(c, l, _)| (c, l))
+            }
+            None => return false,
+        };
+        if let Some((chapter, lesson)) = target {
+            self.select_lesson(chapter, lesson, window, cx);
+        }
+        true
+    }
+
     fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.handle_lesson_navigation(event, window, cx) {
+            return;
+        }
         let mods = &event.keystroke.modifiers;
         if (mods.control || mods.platform)
             && !mods.alt
@@ -1504,18 +1526,6 @@ impl CodeStepApp {
                     self.terminal_open = !self.terminal_open;
                     self.pending_scroll_sync = true;
                     cx.notify();
-                    return;
-                }
-                "," => {
-                    if let Some((c, l)) = self.prev_lesson_target() {
-                        self.select_lesson(c, l, window, cx);
-                    }
-                    return;
-                }
-                "." => {
-                    if let Some((c, l, _)) = self.next_lesson_target() {
-                        self.select_lesson(c, l, window, cx);
-                    }
                     return;
                 }
                 _ => {}
@@ -1925,6 +1935,7 @@ impl CodeStepApp {
                             .border_b_2()
                             .border_color(rgba(0x00000000))
                             .text_color(rgb(chrome::syntax_color(span)))
+                            .when(group_info.is_some(), |el| el.cursor_pointer())
                             .child(target_ch.to_string());
                         let ch_el = if is_removed {
                             ch_el
@@ -1936,7 +1947,8 @@ impl CodeStepApp {
                                 cx,
                             )
                         };
-                        char_elements.push(ch_el);
+                        char_elements
+                            .push(ch_el.when(group_info.is_some(), |el| el.cursor_pointer()));
                         continue;
                     }
 
@@ -1971,12 +1983,15 @@ impl CodeStepApp {
                             .border_color(rgb(chrome::ACCENT));
                     }
 
-                    char_elements.push(self.code_cell_mouse(
-                        ch_el.when(selected, |el| el.bg(rgba(0xbd93f94d))),
-                        cell,
-                        true,
-                        cx,
-                    ));
+                    char_elements.push(
+                        self.code_cell_mouse(
+                            ch_el.when(selected, |el| el.bg(rgba(0xbd93f94d))),
+                            cell,
+                            true,
+                            cx,
+                        )
+                        .when(group_info.is_some(), |el| el.cursor_pointer()),
+                    );
                 }
 
                 if active_skip_end_span == Some(cur_idx) {
@@ -2004,6 +2019,7 @@ impl CodeStepApp {
                 let token_el = div()
                     .id(group_id)
                     .relative()
+                    .cursor_pointer()
                     .flex()
                     .flex_row()
                     .border_b_1()
@@ -2094,6 +2110,18 @@ impl CodeStepApp {
         let line_num_px = (self.code_font_px - 2.0).max(10.0) * self.app_scale();
         let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
+        let gutter_color = if line_has_error {
+            Some(rgb(chrome::ERROR))
+        } else if is_active_line {
+            Some(rgb(chrome::ACCENT))
+        } else if rail.is_some() {
+            Some(rgba((chrome::ACCENT << 8) | 0xa0))
+        } else {
+            None
+        };
+        let gutter_pulse = rail
+            .and_then(|rail| rail.pulse)
+            .filter(|_| !is_active_line && !line_has_error);
 
         div()
             .id(line_id)
@@ -2104,13 +2132,7 @@ impl CodeStepApp {
             .min_h(px(line_height))
             .px_1p5()
             .border_l_2()
-            .border_color(if line_has_error {
-                rgb(chrome::ERROR)
-            } else if is_active_line {
-                rgb(chrome::ACCENT)
-            } else {
-                rgba(0x00000000)
-            })
+            .border_color(rgba(0x00000000))
             .when(line_has_error, |el| {
                 el.bg(rgba((chrome::ERROR << 8) | 0x14))
             })
@@ -2136,16 +2158,18 @@ impl CodeStepApp {
                 })
             })
             .gap_2()
-            .when_some(rail, |row, rail| {
+            .when_some(gutter_color, |row, color| {
+                // The current row and checkpoint share a single gutter lane.
+                let inset = px((2.0 * self.app_scale()).max(1.0));
                 let marker = div()
-                    .id("checkpoint-rail")
+                    .id("lesson-gutter-marker")
                     .absolute()
                     .left(px(self.app_scale()))
-                    .top_0()
-                    .bottom_0()
+                    .top(inset)
+                    .bottom(inset)
                     .w(px((2.0 * self.app_scale()).max(1.0)))
-                    .bg(rgba((chrome::ACCENT << 8) | 0xa0));
-                let marker = if let Some(sequence) = rail.pulse {
+                    .bg(color);
+                let marker = if let Some(sequence) = gutter_pulse {
                     marker
                         .with_animation(
                             ("checkpoint-rail-pulse", sequence),
@@ -2336,16 +2360,11 @@ impl CodeStepApp {
             card.with_animation(
                 ("tutor-checkpoint", sequence),
                 Animation::new(std::time::Duration::from_millis(1200)),
-                move |card, phase| {
+                |card, phase| {
                     let strength = (1.0 - phase).powi(2);
                     let accent = rgb(chrome::ACCENT);
                     card.bg(rgb(chrome::NOTE).blend(accent.opacity(0.40 * strength)))
                         .border_color(rgb(chrome::LINE).blend(accent.opacity(0.95 * strength)))
-                        .when(!sequence.is_multiple_of(2), |card| {
-                            card.relative()
-                                .right(px(14.0 * strength))
-                                .opacity(1.0 - 0.32 * strength)
-                        })
                 },
             )
             .into_any_element()
@@ -2376,6 +2395,10 @@ impl CodeStepApp {
     ) -> bool {
         if self.checkpoint_pause.active().is_none() {
             return false;
+        }
+        if !event.is_held && self.handle_lesson_navigation(event, window, cx) {
+            cx.stop_propagation();
+            return true;
         }
         let mods = &event.keystroke.modifiers;
         if !event.is_held
@@ -2692,13 +2715,10 @@ impl CodeStepApp {
             });
         }
         let checkpoint_pause = self.checkpoint_pause.active();
-        let panel_pulse = if checkpoint_pause.is_some() {
-            None
-        } else {
+        let panel_pulse = tutor.as_ref().and_then(|guide| {
             self.checkpoint_pause
-                .return_pulse()
-                .or(tutor_pulse.map(|sequence| sequence.wrapping_mul(2)))
-        };
+                .panel_pulse(guide.step, guide.complete, tutor_pulse)
+        });
         let checkpoint_lines = tutor
             .as_ref()
             .and_then(|guidance| guidance.region.as_ref())
