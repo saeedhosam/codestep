@@ -59,21 +59,27 @@ impl Checkpoint<'_> {
         })
     }
 
-    fn note(&self) -> String {
-        let location = format!(
-            "In `{}`, type through line **{}**.",
-            self.file,
-            self.through + 1
-        );
+    fn cue(&self) -> &str {
         match self.note {
-            Some(note) => match &note.title {
-                Some(title) => format!("{location}\n\n**{title}**\n\n{}", note.body),
-                None => format!("{location}\n\n{}", note.body),
-            },
-            None => {
-                location
-                    + "\n\nFinish the editable lines. Prefilled lines are already part of the program."
-            }
+            Some(note) => note
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or("See what this code does"),
+            None => "Put this part together",
+        }
+    }
+
+    fn note(&self, active_file: &str) -> String {
+        let body = self.note.map_or(
+            "Follow the marked code. The prefilled code is already part of the program.",
+            |note| note.body.as_str(),
+        );
+        if self.file == active_file {
+            body.to_owned()
+        } else {
+            format!("Work in `{}`.\n\n{body}", self.file)
         }
     }
 }
@@ -192,15 +198,9 @@ pub(super) fn guidance(
     }
     let total = steps.len() + 1;
     if let Some((step, checkpoint)) = steps.iter().enumerate().find(|(_, step)| !step.matched()) {
-        let line = checkpoint.through + 1;
-        let cue = if sessions.len() > 1 {
-            format!("Type through {}:{line}.", checkpoint.file)
-        } else {
-            format!("Type through line {line}.")
-        };
         return Some(Guidance {
-            cue,
-            note: checkpoint.note(),
+            cue: checkpoint.cue().into(),
+            note: checkpoint.note(active_file),
             step: step + 1,
             total,
             complete: false,
@@ -270,7 +270,15 @@ mod tests {
                             .count();
                         assert!(typed <= 12, "{}: {path}", lesson.id);
                         assert!(
-                            step.note().split_whitespace().count() <= 130,
+                            !step.cue().to_ascii_lowercase().contains("type through"),
+                            "{}: {path}",
+                            lesson.id
+                        );
+                        if let Some(note) = step.note {
+                            assert_eq!(step.note(path), note.body);
+                        }
+                        assert!(
+                            step.note(path).split_whitespace().count() <= 130,
                             "{}",
                             lesson.id
                         );
@@ -331,21 +339,26 @@ mod tests {
             guidance(6, "rb_c7e02", main, files, false, Run::Idle).unwrap()
         };
         let first = guide(&files);
-        assert!(first.cue.contains(main));
+        assert_eq!(first.cue, "Put this part together");
+        assert!(!first.note.contains(main));
         let first_region = first.region.as_ref().unwrap();
         assert_eq!(first_region.lines_in(main), Some(&(0..=1)));
         assert!(first_region.lines_in(module).is_none());
         let session = files.get_mut(main).unwrap();
         session.line_buffers[1] = session.target_lines[1].clone();
-        assert!(
-            guide(&files).cue.contains(main),
+        assert_eq!(
+            guide(&files).step,
+            first.step,
             "a later line must not skip the first one"
         );
         files.get_mut(main).unwrap().auto_complete();
         let second = guide(&files);
         assert_eq!(second.step, 2);
-        assert!(second.cue.contains(module));
-        assert!(second.note.contains("Public function"));
+        assert_eq!(second.cue, "Public function");
+        assert_eq!(
+            second.note,
+            "Work in `src/garden.rs`.\n\nExpose it to the parent."
+        );
         let second_region = second.region.as_ref().unwrap();
         assert!(second_region.lines_in(main).is_none());
         assert_eq!(second_region.lines_in(module), Some(&(0..=0)));
