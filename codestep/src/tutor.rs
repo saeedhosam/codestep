@@ -176,8 +176,10 @@ pub(crate) struct CheckpointRegion {
 
 impl CheckpointRegion {
     fn new(file: &str, session: &TypingSession, from: usize, through: usize) -> Option<Self> {
-        let mut editable = (from..=through)
-            .filter(|&i| session.lines.get(i).is_some_and(|line| line.is_editable()));
+        let mut editable = (from..=through).filter(|&i| {
+            session.lines.get(i).is_some_and(|line| line.is_editable())
+                && !session.target_lines[i].trim().is_empty()
+        });
         let first = editable.next()?;
         let last = editable.next_back().unwrap_or(first);
         Some(Self {
@@ -406,6 +408,18 @@ fn guessing_game(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_markers_leave_blank_margins_unmarked() {
+        let src = "   \nlet parsed = 42;\n\n\nlet next = 2.0;\n   \n";
+        let session = TypingSession::new(crate::syntax::parse_lesson_source(src));
+        let file = "src/main.rs";
+        let first = CheckpointRegion::new(file, &session, 0, 2).unwrap();
+        let next = CheckpointRegion::new(file, &session, 3, 5).unwrap();
+        assert_eq!(first.lines_in(file), Some(&(1..=1)));
+        assert_eq!(next.lines_in(file), Some(&(4..=4)));
+        assert!(CheckpointRegion::new(file, &session, 2, 3).is_none());
+    }
 
     #[test]
     fn book_note_preserves_the_explanation_without_a_progress_heading() {
