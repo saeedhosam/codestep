@@ -24,3 +24,8 @@
 - **Shortcuts:** Keep the lesson toolbar compact. Show shortcuts in hover tooltips and the `Ctrl+/` guide, not as always-visible keycaps. Do not add a top-bar Reset button.
 - **Run flow & terminal:** Run (`Ctrl+Enter`) opens the terminal drawer (`Ctrl+` and backtick to toggle). Rust CLI binaries accept live input; the GPUI preview opens after a successful check when the lesson is complete.
 - **Local progress persistence:** Save learner progress atomically in the OS standard data directory (`~/.local/share/codestep/progress.json` on Linux).
+
+### One runnable practice loop per lesson
+- Use checkpoints only to guide steps that build one runnable example. Once it can run and teach its intended idea, let the learner inspect that result before moving to a different example.
+- Give independent demonstrations their own lesson entries and a focused **Run** note. Keep several inputs or outputs together when they answer one comparison, exercise a single implementation, or form one coherent workflow.
+- Keep the Rust Book’s conceptual order, complete explanations, examples and credit. Assign stable IDs to new lessons and migrate saved selections and partial input before changing the course layout.

@@ -1,43 +1,101 @@
 rb_c1e01	Look for **Hello, world!**. Rust starts at `main`; the `println!` macro writes a line to standard output.
 rb_c1e02	Look for **Hello, Cargo!**. CodeStep builds the existing Cargo project before running it; you don't need to create another project.
-rb_c3e01	Follow the printed values of `x`. Compare reassigning a mutable binding with introducing a new binding using `let`; then notice when the inner scope ends.
+rb_c3e01	Compare the two values printed for `x`. It is the same binding before and after reassignment.
+rb_c3e01_constants	Check the number of seconds in three hours. The `const` value was evaluated at compile time.
+rb_c3e01_shadowing	Compare the inner and outer values of `x`; then find the new numeric value named `spaces`.
 rb_c3e02	Find the parsed value **42** in the terminal. The type annotation chooses what number type the text becomes.
-rb_c3e02_floats	Find the line that prints `x` and `y`. The output displays values; the binding declarations tell you the types.
+rb_c3e02_floats	Compare the numeric output for `x` and `y`. The declarations tell you which type each binding uses.
 rb_c3e02_operations	Compare the two division results. Integer division truncates toward zero. Check your prediction for `43 % 5`.
-rb_c3e02_booleans_chars	Look for the two Boolean values and three characters in the last line. A `char` isn’t limited to ASCII.
+rb_c3e02_booleans_chars	Check the two Boolean values and three characters. A `char` is not limited to ASCII.
 rb_c3e02_tuples	Compare the two tuple output lines. One unpacks the fields with a pattern; the other reads them by position.
-rb_c3e02_arrays	The final line uses valid indices 0 and 1. Compare arrays with tuples: an array has a single element type and a fixed length.
-rb_c3e03	Find the labeled measurement in the output. Then find a value returned by a tail expression without a semicolon.
+rb_c3e02_arrays	Check indices 0 and 1. Unlike a tuple, an array has one element type and a fixed length.
+rb_c3e03	Check the printed measurement. Follow the number and character from the call into their named parameters.
+rb_c3e03_block_value	Find the value of `y`. The block’s last expression has no semicolon and gives its value to `y`.
+rb_c3e03_returns	Check both results. Each function supplies an `i32` from its tail expression.
 rb_c3e04	Check that the comments aren't printed. They explain the source to readers, while the statements still control the program's output.
-rb_c3e05	Check that the divisibility chain prints only divisibility by 3, then look for 5 and 20. Both countdowns should reach 1!, not 0!, before liftoff.
-rb_c4e01	Look for the printed string length. Trace how ownership moves through a function, and why copying the integer doesn't move its original binding.
-rb_c4e02	Find the output after the mutable borrow. A shared borrow allows reading; a mutable borrow gives exclusive access while it is live.
-rb_c4e03	Find the first word and the array slice. Neither slice owns its data, and a string slice must begin and end on UTF-8 character boundaries.
-rb_c5e01	Compare what the program prints for the struct examples. Update syntax fills in the remaining fields from an earlier value; it can move fields that don't implement `Copy`.
+rb_c3e05	A Boolean condition selects one branch. With `number` set to 3, predict which message prints.
+rb_c3e05_ladder	Both 3 and 2 divide this number. An `else if` chain stops at the first true condition.
+rb_c3e05_if_value	Both branches must produce the same type. Predict which value initializes `number`.
+rb_c3e05_loop_value	A `loop` can yield a value. Predict what `break counter * 2` passes to `result`.
+rb_c3e05_while	A `while` loop checks its condition before each iteration. Predict the last number printed.
+rb_c3e05_array	A `for` loop can visit every element without indexing the array yourself.
+rb_c3e05_range	The range `1..4` excludes 4. The `.rev()` adapter visits its items in reverse order.
+rb_c4e01	Check what prints while `s` is in scope. It is not available outside its inner block.
+rb_c4e01_string	Check that the string grew after `push_str`. The binding owns its growable buffer.
+rb_c4e01_clone	Check why both bindings can be printed. `clone` creates a distinct owned string.
+rb_c4e01_copy	Check both numbers. Assigning an `i32` copies it rather than moving the original.
+rb_c4e01_functions	Both functions print a value. Passing the string moves it; passing the integer copies it.
+rb_c4e01_returns	Find both strings. One function creates an owned string; the other returns the one it received.
+rb_c4e01_tuple	Check the string and its length. The tuple gives both back to the caller.
+rb_c4e02	Check that `main` can still print the string after the function reads its length.
+rb_c4e02_mut	Find the appended text. The function wrote through a mutable borrow and returned without taking ownership.
+rb_c4e02_last_use	Compare the borrow that ends with a block with the ones that end after their last use.
+rb_c4e03	Check the two substrings. Their ranges use byte offsets and exclude the upper bounds.
+rb_c4e03_parameters	Check the first word. The same `&str` parameter works with string slices and literals.
+rb_c4e03_array	Check indices 1 and 2 in the printed slice; index 3 is the excluded endpoint.
+rb_c5e01	Find the original and updated user values. Update syntax uses fields from the previous user.
+rb_c5e01_tuple_and_unit	Compare the `Color` and `Point` coordinates. Equal field types do not make these two types interchangeable.
 rb_c5e02	Compare the rectangle from `dbg!` with the `Debug` output. `dbg!` writes to stderr and includes the source location; `println!` writes to stdout.
 rb_c5e03	Compare the two **Can rect1 hold…?** answers. `can_hold` uses a receiver and another rectangle; `Rectangle::square` builds an instance without a receiver.
-rb_c6e01	Compare the printed `Some` and `None` values. An enum variant can carry data, and an `Option` makes absence explicit.
-rb_c6e02	Compare the results for `Some` and `None`. Locate the arm that binds a payload instead of just picking an outcome.
-rb_c6e03	Compare the quarter and non-quarter handling. Use `if let` when one pattern matters; use `match` when handling each case matters.
+rb_c6e01	Compare the address outputs. The enum keeps the alternatives in one type.
+rb_c6e01_messages	Find the different message outputs. Each variant can carry a different shape of data.
+rb_c6e01_option	Compare the `Some` values with the explicit absence of `None`.
+rb_c6e02	Follow the result of matching each coin. The quarter arm can also bind a payload.
+rb_c6e02_option	Compare the incremented `Some` with the unchanged `None`.
+rb_c6e02_fallback	For the same dice input, compare naming the fallback, ignoring its value, and doing nothing.
+rb_c6e03	Compare the result of `match` with `if let` when only one pattern matters.
+rb_c6e03_else	Compare the catch-all behavior and notice that the two examples use different coin inputs.
 rb_c6e04	Compare the results of the nested, branching, and `let...else` versions. The `else` must exit the current path, leaving the successful binding available below it.
 rb_c7e01	Look for the printed module path. The package is Cargo's unit, the crate is the compiler's unit, and the crate root starts the module tree.
-rb_c7e02	Find the garden and restaurant output. Notice which modules call through their public interface without exposing their private internals.
+rb_c7e02	Find the asparagus output and trace the item from the crate root through the garden files.
+rb_c7e02_restaurant	Trace each restaurant operation to its nested module through a path in `main`.
 rb_c7e03	Check the order and toast messages. Compare a path beginning at `crate` with one starting at a parent via `super`.
 rb_c7e04	Look for the ordering and pricing outputs. Locate an alias used to avoid a collision and a re-export used to expose an item under a public path.
 rb_c7e05	Check that the hosting behavior still works after the move. Follow `mod` from the crate root through `front_of_house.rs` to `hosting.rs`.
 rb_c8e01	Compare the indexing and `get` examples. Out-of-range indexing panics; `get` returns `None`. The vector of enums can hold different variants of the same type.
+rb_c8e01_get	&v[2] borrows the third element; an out-of-range index would panic right here.
+rb_c8e01_iterate	i is a &mut i32, so *i reaches the stored value before += can add 50.
+rb_c8e01_cells	Every variant is a SpreadsheetCell, so one vector holds ints, floats, and text together.
+rb_c8e01_drop	When this block ends, v and every integer it owns are dropped together.
 rb_c8e02	Compare the byte counts with the characters printed. Rust strings are UTF-8, so a byte count is not necessarily a character count.
+rb_c8e02_join	add takes self by value, so s1 is moved into s3 while &s2 is only borrowed.
+rb_c8e02_utf8	len counts UTF-8 bytes: 4 for Hola and 24 for the twelve two-byte Cyrillic letters. Press Tab over the sample text if you cannot type it.
 rb_c8e03	Find the word counts. Follow the `entry` call that inserts a missing count and returns a mutable reference you can increment.
+rb_c8e03_ownership	HashMap lives in std::collections, so it has to be imported before it can be used.
+rb_c8e03_entry	HashMap lives in std::collections, so it has to be imported before it can be used.
+rb_c8e03_count	HashMap lives in std::collections, so it has to be imported before it can be used.
 rb_c9e01	Watch the demonstration catch a panic, then avoid it with `get`. The program should keep running; CodeStep isn't accidentally failing the lesson.
 rb_c9e02	Compare the success and error cases. `?` returns an error to the caller instead of discarding it or stopping with a panic.
+rb_c9e02_propagate	Run this example and compare the result with the behavior described in Book Notes.
+rb_c9e02_option	The first ? returns None early and the last one yields the final char of that first line.
+rb_c9e02_boxed	A real main returning Result<(), Box<dyn Error>> exits nonzero on Err; this helper keeps main as () so the run always exits 0.
 rb_c9e03	Compare the valid and invalid guesses. The constructor checks its contract, while the private field prevents callers from bypassing that check.
+rb_c9e03_contract	Guess::new(0) panics, so the lesson catches the panic to show the check rejecting a bad value.
 rb_c10e01	Find the largest number from both lists. The same slice-taking function now handles both jobs that used to repeat the loop.
+rb_c10e01_repeat	Listing 10-1 keeps a reference to the biggest value seen so far, so `largest` ends up pointing at 100.
+rb_c10e01_extract	Both lists now go through one function, so a fix or a new list only touches one place.
 rb_c10e02	Compare integer and floating-point instances. Generics describe the reusable code, and the compiler generates concrete implementations as needed.
+rb_c10e02_point	With one type parameter both fields share the type, so this is a `Point<i32>` and `x: 5, y: 4.0` would be rejected.
+rb_c10e02_mixup	`mixup` declares its own `X2`/`Y2` beside the struct's `X1`/`Y1`, so the result keeps `p1`'s `x` and `p2`'s `y`.
+rb_c10e02_compile	The compiler stamps out `Option<i32>` here and `Option<f64>` below, so generics cost nothing at runtime.
 rb_c10e03	Compare how different types provide their summaries. Find which method is shared by default and which operations require a trait bound.
+rb_c10e03_bounds	A trait groups method signatures; `summarize_author` ends in a semicolon, so every implementor must supply it.
+rb_c10e03_return	A trait groups method signatures; `summarize_author` ends in a semicolon, so every implementor must supply it.
+rb_c10e03_conditional	`cmp_display` exists only when `T` can be compared and printed; a `Pair<String>` would still get `new`.
 rb_c10e04	Read the excerpt and longest-string examples. A lifetime annotation describes how borrows relate; it doesn't extend the life of any value.
+rb_c10e04_excerpt	The struct holds a reference, so an `ImportantExcerpt` cannot outlive the slice stored in `part`.
+rb_c10e04_elision	One input reference and one output reference: rule two copies the input lifetime, so no annotation is needed.
+rb_c10e04_methods	The struct holds a reference, so an `ImportantExcerpt` cannot outlive the slice stored in `part`.
+rb_c10e04_static	String literals are baked into the binary, so their references are valid for the whole program.
 rb_c10e05	Watch the announcement appear before the result. The trait bound lets the function print the announcement, while the lifetime relates the returned borrow to the slices.
 rb_c11e01	**Run** shows the example calls. It does not execute the test harness; `cargo test` in a local Cargo project executes functions marked `#[test]`.
+rb_c11e01_rectangle	The test module is compiled only by `cargo test`; `cargo run` builds the binary without it.
+rb_c11e01_equality	The test module is compiled only by `cargo test`; `cargo run` builds the binary without it.
+rb_c11e01_message	The test module is compiled only by `cargo test`; `cargo run` builds the binary without it.
+rb_c11e01_panic	The test module is compiled only by `cargo test`; `cargo run` builds the binary without it.
+rb_c11e01_result	Listing 11-1 ships this `add` function so the generated test has real code to check.
 rb_c11e02	**Run** shows the demo values, not a test run. In a local Cargo project, `cargo test NAME` filters tests and `-- --show-output` shows captured output from passing tests.
+rb_c11e02_selection	`cargo test` builds and runs a test binary; the options after `--` go to that binary.
 rb_c11e03	Trace the demonstrated calls through the public API and helpers. In a Cargo project, tests next to source can access private items; integration tests use the public API.
 rb_c12e01	Look for the search term and file path. The executable name occupies argument zero; this guided example supplies inputs when no extra arguments are provided.
 rb_c12e02	Find the poem in the output. The guided project includes the sample file; `read_to_string` reads its UTF-8 text relative to the working directory.
@@ -46,11 +104,17 @@ rb_c12e04	Look for matching lines from the bundled poem. The search function is 
 rb_c12e05	Find the case-insensitive example and compare it with the normal search. In a local project, the environment flag selects the search behavior.
 rb_c12e06	Find the match output and check the error paths in code. Results use stdout; diagnostics use stderr, so shell redirection can separate them.
 rb_c13e01	Compare the output before and after calling the closures. Trace when a closure only reads a captured value, when it mutates one, and when `move` transfers ownership.
+rb_c13e01_types	This closure spells out `u32` in and `u32` out, exactly what a function signature would require.
+rb_c13e01_captures	`only_borrows` captures `list` by shared reference, so the vector is still usable afterwards.
+rb_c13e01_sort	`sort_by_key` takes an `FnMut` closure, so `r.width` is read once per comparison.
 rb_c13e02	Find the sum, mapped values, and filtered shoes. `map` and `filter` build lazy adapters; a consumer drives them.
+rb_c13e02_map	`map` alone produces nothing; `collect` consumes the chain and only then does the work happen.
+rb_c13e02_filter	The closure captures `shoe_size` and compares each owned shoe against it.
 rb_c13e03	Look for matches from the iterator version. Instead of indexing or cloning the argument list, the config builder takes the next values it needs.
 rb_c13e04	Compare both hit counts. This exercise checks that a loop and an iterator express the same result; it isn't a benchmark.
 rb_c14e01	Check the printed build profile and checksum. A release profile can change optimization settings without changing the program's answer.
 rb_c14e02	Read the simulated publishing output. This lesson does not publish a crate. The Book notes explain real registry metadata, publishing, and yanking.
+rb_c14e02_publish	Supplying a description and an SPDX license identifier satisfies the two fields the registry demands.
 rb_c14e03	Follow the displayed workspace build order and selected package. A workspace shares a lockfile and target directory; `-p` selects one member.
 rb_c14e04	Inspect the simulated install path and PATH check. This lesson does not install software; in a real project Cargo installs binaries, not a library you import.
 rb_c14e05	Look at the simulated command listing. A binary named `cargo-something` on PATH can be discovered as `cargo something`; this lesson doesn't modify PATH.
@@ -59,29 +123,86 @@ rb_c15e02	Compare explicit dereferencing with the greeting call. Deref coercion 
 rb_c15e03	Follow the cleanup messages. Compare values dropped at the end of a scope with the value explicitly passed to `drop` early.
 rb_c15e04	Watch the strong count rise and fall. `Rc::clone` adds another owner of the same allocation, not another copy of the inner value.
 rb_c15e05	Find the messages collected by the mock. `RefCell` checks the borrowing rules at runtime, allowing mutation through an otherwise shared interface.
-rb_c15e06	Compare the strong cycle example with the weak parent link. A `Weak` link doesn't keep its target alive; upgrading it can return `None`.
-rb_c16e01	Look for output from both threads before the last line. Their lines can interleave differently, but joining keeps the main program waiting for both.
-rb_c16e02	Watch messages arrive from the producers. The combined arrival order can vary; the receiver can finish after every sender is dropped.
-rb_c16e03	Check the final shared counter. `Arc` shares ownership across threads; the `Mutex` guard controls access to the counter.
+rb_c15e06	Compare the strong counts before and after installing the back edge. Do not print the recursive tail after the cycle closes.
+rb_c15e06_weak_parent	Compare what the weak parent link can see before and after the parent’s last strong owner drops.
+rb_c16e01	Check that both loops run before join returns. The two threads’ messages do not have a fixed interleaving.
+rb_c16e01_move	Check that the spawned thread can read the vector it owns. The borrowed-closure alternative described in the book is not runnable.
+rb_c16e02	Watch a single producer transfer owned Strings and the receiver exit after the sender drops and the queue drains.
+rb_c16e02_two_senders	Watch two cloned sending handles feed the same receiver. The count is stable, but combined arrival order can vary.
+rb_c16e03	Watch a scoped lock guard give access to one value; it unlocks when it is dropped.
+rb_c16e03_shared_counter	Check the counter only after joining every worker. Arc gives shared ownership; Mutex protects each update.
 rb_c16e04	Compare the shared counter with the local `Rc`. `Send` concerns transferring ownership across threads; `Sync` concerns sharing references across threads.
 rb_c17e01	Compare the async function's output with the explicit future. Creating a future doesn't run it; the executor drives it to completion.
 rb_c17e02	Look for the first completed title result. Racing futures observes the one that finishes first instead of making both operations synchronous.
-rb_c17e03	Watch the two outputs progress and channel values arrive. Joining futures lets them make progress concurrently without requiring separate OS threads.
-rb_c17e04	Look for a successful result and a timeout. Cooperative work must yield so the timer and the other future can make progress.
-rb_c17e05	Compare the full sequence with the taken and filtered values. Polling a stream yields one item at a time and finally `None`.
-rb_c17e06	Follow the tasks and countdown. A pending future arranges a wakeup; `Pin` is how polling can preserve address-sensitive state.
+rb_c17e03	Watch both tasks finish. The local timer stands in for the Book runtime’s sleep; joining futures is not spawning threads.
+rb_c17e03_channel	Watch messages arrive while the joined sender and receiver futures make progress. The receive loop drains the queue before it ends.
+rb_c17e04	Watch what the other future does after a task yields. The race stops driving the unfinished future after its winner completes.
+rb_c17e04_timeout	This demo uses a 50 ms limit and a slow future. Check which side wins; the unexercised success branch is still part of the helper.
+rb_c17e05	The iterator supplies items to a local stream. Keep pulling until next returns None.
+rb_c17e05_take	Check that take limits the number of items this stream can yield.
+rb_c17e05_filter	Check which values pass the async predicate. The filter is applied when the stream is polled.
+rb_c17e06	Countdown asks the executor to wake it before returning Pending. It eventually returns Ready with its output.
+rb_c17e06_pinned_collection	The vector stores movable pinned references, not moved futures. Watch join_all drive the three tasks.
 rb_c17e07	Watch values travel from the blocking producer to the async consumer. The channel connects two different execution styles without making the consumer block on each message.
-rb_c18e01	Compare the average before and after removal. The type hides its storage and keeps the cached average in sync through public methods.
+rb_c18e01	Compare the average after an add and a removal. This demo uses nonempty inputs and does not define an empty-average policy.
+rb_c18e01_trait_defaults	Compare the default summary with the type that supplies a different implementation.
 rb_c18e02	Watch the screen draw different component types from one collection. Each item provides the same `Draw` interface through a trait object.
-rb_c18e03	Compare what's visible before and after approval. The state-object design checks the state at runtime; the type-based design limits which methods are available at each stage.
-rb_c19e01	Find values unpacked by the loop and the function parameter. Patterns can bind parts of a value in more places than `match` arms.
+rb_c18e03	Compare what the post shows at each stage. Calling approve on a draft is allowed here and leaves the state unchanged.
+rb_c18e03_typed_states	Follow the text into each new type. An approval method is only available once the post is pending review.
+rb_c19e01	Read each name bound by the tuple pattern. The mismatched-arity listing described in the book is intentionally not run.
+rb_c19e01_if_let	See which case wins when the preferred color and the Tuesday condition do not match.
+rb_c19e01_for_pattern	See how a tuple pattern makes each index and value available inside the loop.
+rb_c19e01_while_let	Watch the loop handle each Ok value, then stop once the sender is gone and the queue is empty.
+rb_c19e01_parameters	See how a borrowed tuple is unpacked as it enters the function.
 rb_c19e02	Follow the successful and failed pattern cases. A refutable pattern can fail, so its context has to account for the other path.
-rb_c19e03	Compare the range and fallback messages. Locate one pattern that both checks a range and binds the matched value with `@`.
-rb_c20e01	Compare the demo's pointer, counter, and union outputs. An `unsafe` block doesn't turn off Rust's other checks; it means the programmer must uphold the operation's contract.
-rb_c20e02	Compare the two `baby_name` calls. Fully qualified syntax tells Rust exactly which trait implementation to use when names overlap.
-rb_c20e03	Compare the runtime string lengths with the fixed size of a string reference. An alias is another spelling of the same type; a newtype is a distinct type.
-rb_c20e04	Compare the results from a named function and closures. A noncapturing closure can coerce to a function pointer; captured state needs a closure type or trait object.
-rb_c20e05	Check the vector and squared output from the expansions. A declarative macro matches input tokens and expands into Rust code before the program runs.
+rb_c19e03	Predict which arm handles the value and which arm catches everything else.
+rb_c19e03_shadowing	Compare the binding visible inside the arm with the original value printed after the match.
+rb_c19e03_alternatives	A single arm can match any of the alternatives joined by a vertical bar.
+rb_c19e03_range	Look for the range that includes the chosen character, not a numerical cast or substring check.
+rb_c19e03_struct	Compare naming fields explicitly, shorthand, and matching one field against a literal. Each uses the same point.
+rb_c19e03_enum	Each message variant decides what information the arm can bind.
+rb_c19e03_nested_enum	Match the outer message and the inner color in one pattern.
+rb_c19e03_tuple_struct	See one nested pattern bind the two tuple elements and the point’s fields.
+rb_c19e03_ignore_argument	An underscore accepts an argument without creating a usable name for it.
+rb_c19e03_ignore_payload	Check both Option variants without binding their values.
+rb_c19e03_ignore_tuple	An underscore in a tuple matches the value at that position without binding it.
+rb_c19e03_preserve_value	Some(_) does not bind or move the String; the original option can still be used afterward.
+rb_c19e03_remaining_fields	Read x without spelling out the other field names in the pattern.
+rb_c19e03_remaining_tuple	A single rest pattern leaves the values between the first and last positions unbound.
+rb_c19e03_guard	Matching the variant is not enough: the guard must also pass or matching continues.
+rb_c19e03_guard_outer	The guard compares a new binding to the existing y instead of shadowing y.
+rb_c19e03_guard_alternatives	Check how the same condition controls all alternatives in the arm.
+rb_c19e03_bind_range	The at-sign pattern checks a range and keeps the matched value under a name.
+rb_c20e01	Both dereferenced pointers came from a live local value. The pointer created from an arbitrary integer is not dereferenced or safe to treat as storage.
+rb_c20e01_unsafe_call	Identify the contract the caller is taking responsibility for; this placeholder function only prints.
+rb_c20e01_split_slice	Both ranges come from one live mutable slice. Bounds and non-overlap together justify constructing the two mutable slices.
+rb_c20e01_ffi	This example passes -42. C abs does not have a representable result for the minimum signed integer; do not extend this demo to that input.
+rb_c20e01_static	The runnable exercise has one thread. Concurrent access would require synchronization.
+rb_c20e01_unsafe_trait	The implementation promises an invariant the compiler does not check; the empty marker here carries no extra state.
+rb_c20e01_union	Check that the written bit pattern represents a valid value for the field being read. Miri and non-runnable examples remain discussion only.
+rb_c20e02	Notice that the one associated Item type governs every call to next.
+rb_c20e02_addition	Read which result type the Add implementation returns and how each coordinate is combined.
+rb_c20e02_unit_addition	Check which unit the result uses; Add may name a different right-hand side type.
+rb_c20e02_method_names	The receiver stays the same; qualify the call to choose which method executes.
+rb_c20e02_associated_call	There is no self argument to identify the implementation. Name both the concrete type and trait when choosing the trait version.
+rb_c20e02_supertrait	Point’s Display implementation supplies the text used by its OutlinePrint behavior.
+rb_c20e02_wrapper	The wrapper is a local type, so it can implement Display while leaving Vec unchanged.
+rb_c20e03	Even with the same internal integer, two unit wrappers are distinct types.
+rb_c20e03_private_storage	Read the stored entry through the wrapper’s methods without exposing the underlying map.
+rb_c20e03_alias	An alias is another spelling, not a different type. Compare the sum of a named alias and a plain integer.
+rb_c20e03_thunk	The alias makes the signature shorter without changing the boxed callable it denotes.
+rb_c20e03_result	Check how the alias leaves the success type generic but fixes the error type.
+rb_c20e03_never	The never-returning closure is not invoked. In the loop, continue produces no value; break with a value sets the result.
+rb_c20e03_dst	Compare runtime text lengths with the fixed-size handles that refer to the text.
+rb_c20e04	See a function pointer called twice with the same argument, then its two results added.
+rb_c20e04_generic_callable	The generic callable composes two calls. Both the named function and closure satisfy the Fn bound.
+rb_c20e04_map_function	Compare the same collection transformation expressed as a closure and a direct function item.
+rb_c20e04_constructor	The constructor is callable and can convert each number into the requested variant.
+rb_c20e04_return_closure	Compare returning a callable with no captures and returning one that keeps an input value. Each function hides one concrete closure type.
+rb_c20e04_boxed_closures	Call two different concrete closures through one boxed trait object type. A collection of incompatible opaque types is not the runnable example.
+rb_c20e05	The macro expands to code that builds a vector. The map then transforms values when that generated program runs.
+rb_c20e05_arms	The argument shape determines which expansion is chosen, not a conditional evaluated by the running program.
+rb_c20e05_generate_impl	This is a declarative macro that writes a trait implementation. A true procedural macro uses a separate proc-macro crate; the Book examples are discussion, not run.
 rb_c21e01	Compare the request line and response status. This exercise uses a loopback test client, so you don't need to connect a browser.
 rb_c21e02	Watch the requests and worker messages. The listener accepts work and hands each connection to the pool rather than handling every response in the accept loop.
 rb_c21e03	Watch workers exit after the request queue closes. Dropping the sender disconnects the queue; joining waits for the workers to finish.
