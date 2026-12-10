@@ -1,10 +1,10 @@
 //! Authored transfer exercises for the first four Rust Book chapters.
 
-use super::{ChallengeSpec, ChallengeKind};
+use super::{ChallengeKind, ChallengeSpec};
 
 macro_rules! practice {
     ($id:literal, $after:literal, $title:literal, $prompt:literal, $hint:literal,
-     $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?]) => {
+     $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?] $(,)?) => {
         ChallengeSpec {
             id: $id,
             after_lesson: $after,
