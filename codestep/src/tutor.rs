@@ -239,6 +239,7 @@ impl CheckpointFeedback {
 #[derive(Default)]
 pub(crate) struct CheckpointPause {
     furthest_step: usize,
+    furthest_popup_step: usize,
     active: Option<usize>,
     sequence: usize,
 }
@@ -246,14 +247,21 @@ pub(crate) struct CheckpointPause {
 impl CheckpointPause {
     pub fn reset(&mut self) {
         self.furthest_step = 0;
+        self.furthest_popup_step = 0;
         self.active = None;
     }
 
-    pub fn observe(&mut self, step: usize, complete: bool) -> bool {
+    pub fn observe(&mut self, step: usize, complete: bool, popups_enabled: bool) -> bool {
         if complete || step <= self.furthest_step {
             return false;
         }
         self.furthest_step = step;
+        // Remember steps reached with popups off so turning them back on
+        // never interrupts the current checkpoint.
+        if !popups_enabled {
+            return false;
+        }
+        self.furthest_popup_step = step;
         self.sequence = self.sequence.wrapping_add(1);
         self.active = Some(self.sequence);
         true
@@ -270,7 +278,7 @@ impl CheckpointPause {
     pub fn panel_pulse(&self, step: usize, complete: bool, pulse: Option<usize>) -> Option<usize> {
         // The reading pause already announced this step. Do not replay that
         // pulse on the underlying tutor or Book note when the popup closes.
-        if self.active.is_some() || (!complete && step <= self.furthest_step) {
+        if self.active.is_some() || (!complete && step <= self.furthest_popup_step) {
             None
         } else {
             pulse
@@ -445,41 +453,64 @@ mod tests {
     #[test]
     fn reading_pause_shows_the_first_and_each_new_checkpoint_once() {
         let mut pause = CheckpointPause::default();
-        assert!(pause.observe(1, false));
+        assert!(pause.observe(1, false, true));
         assert_eq!(pause.active(), Some(1));
-        assert!(!pause.observe(1, false));
+        assert!(!pause.observe(1, false, true));
         assert!(pause.dismiss());
         assert_eq!(pause.active(), None);
         assert_eq!(pause.panel_pulse(1, false, Some(1)), None);
 
-        assert!(pause.observe(2, false));
+        assert!(pause.observe(2, false, true));
         assert_eq!(pause.active(), Some(2));
         assert_eq!(pause.panel_pulse(2, false, Some(2)), None);
         assert!(pause.dismiss());
         assert_eq!(pause.panel_pulse(2, false, Some(2)), None);
         assert_eq!(pause.panel_pulse(2, true, Some(3)), Some(3));
-        assert!(!pause.observe(1, false));
-        assert!(!pause.observe(2, false));
-        assert!(pause.observe(3, false));
+        assert!(!pause.observe(1, false, true));
+        assert!(!pause.observe(2, false, true));
+        assert!(pause.observe(3, false, true));
         assert!(pause.dismiss());
-        assert!(!pause.observe(3, true));
-        assert!(!pause.observe(4, true));
+        assert!(!pause.observe(3, true, true));
+        assert!(!pause.observe(4, true, true));
         assert_eq!(pause.active(), None);
     }
 
     #[test]
     fn reading_pause_on_resume_shows_the_current_unfinished_checkpoint() {
         let mut pause = CheckpointPause::default();
-        assert!(pause.observe(3, false));
+        assert!(pause.observe(3, false, true));
         assert!(pause.dismiss());
-        assert!(!pause.observe(2, false));
-        assert!(!pause.observe(3, false));
+        assert!(!pause.observe(2, false, true));
+        assert!(!pause.observe(3, false, true));
 
         pause.reset();
         assert_eq!(pause.panel_pulse(3, false, Some(1)), Some(1));
-        assert!(!pause.observe(4, true));
-        assert!(pause.observe(1, false));
+        assert!(!pause.observe(4, true, true));
+        assert!(pause.observe(1, false, true));
         assert_eq!(pause.active(), Some(2));
+    }
+
+    #[test]
+    fn disabled_reading_pauses_leave_inline_notes_and_resume_at_the_next_checkpoint() {
+        let mut pause = CheckpointPause::default();
+        assert!(!pause.observe(1, false, false));
+        assert!(!pause.observe(2, false, false));
+        assert_eq!(pause.active(), None);
+        assert_eq!(pause.panel_pulse(2, false, Some(1)), Some(1));
+
+        // Enabling does not open a popup until a fresh checkpoint is reached.
+        assert!(!pause.observe(2, false, true));
+        assert!(!pause.observe(1, false, true));
+        assert!(pause.observe(3, false, true));
+        assert!(pause.dismiss());
+        assert_eq!(pause.active(), None);
+        assert!(!pause.observe(3, false, false));
+        assert!(!pause.observe(3, false, true));
+        assert_eq!(pause.panel_pulse(3, false, Some(2)), None);
+
+        pause.reset();
+        assert!(!pause.observe(1, false, false));
+        assert_eq!(pause.active(), None);
     }
 
     #[test]
