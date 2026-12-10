@@ -151,6 +151,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) viewing_file: Option<String>,
     readonly_editor: Option<Entity<EditorState>>,
     code_selection: CodeSelection,
+    cargo_lock_snapshots: HashMap<String, sandbox::CargoLockSnapshot>,
     challenge: challenge::ChallengeView,
     code_font_px: f32,
     app_zoom_percent: u16,
@@ -389,6 +390,7 @@ impl CodeStepApp {
             viewing_file: None,
             readonly_editor: None,
             code_selection: CodeSelection::default(),
+            cargo_lock_snapshots: HashMap::new(),
             challenge: challenge::ChallengeView::default(),
             code_font_px,
             app_zoom_percent,
@@ -868,7 +870,9 @@ impl CodeStepApp {
         cx: &mut Context<Self>,
     ) {
         self.code_selection.clear();
-        if self.file_sessions.contains_key(path) {
+        let cargo_file = matches!(path, "Cargo.toml" | "Cargo.lock")
+            && self.active_course().runner_kind != RunnerKind::None;
+        if !cargo_file && self.file_sessions.contains_key(path) {
             self.active_typing_file = path.to_string();
             self.viewing_file = None;
             self.readonly_editor = None;
@@ -878,7 +882,7 @@ impl CodeStepApp {
             window.focus(&self.focus_handle, cx);
         } else {
             let source = self.readonly_file_source(path);
-            let lang = if path.ends_with(".toml") {
+            let lang = if path.ends_with(".toml") || path == "Cargo.lock" {
                 "toml"
             } else if path.ends_with(".rs") {
                 "rust"
@@ -899,8 +903,31 @@ impl CodeStepApp {
         cx.notify();
     }
 
+    pub(crate) fn cargo_lock_source(&self) -> Option<&str> {
+        let course = self.active_course();
+        let manifest =
+            sandbox::effective_cargo_toml(&course.slug, course.runner_kind, &course.runner_config)?;
+        self.cargo_lock_snapshots
+            .get(&course.slug)?
+            .for_manifest(&manifest)
+    }
+
     fn readonly_file_source(&self, path: &str) -> String {
         let course = self.active_course();
+        if course.runner_kind != RunnerKind::None {
+            if path == "Cargo.toml"
+                && let Some(manifest) = sandbox::effective_cargo_toml(
+                    &course.slug,
+                    course.runner_kind,
+                    &course.runner_config,
+                )
+            {
+                return manifest;
+            }
+            if path == "Cargo.lock" {
+                return self.cargo_lock_source().unwrap_or_default().to_string();
+            }
+        }
         let lesson = self.current_lesson();
         let resolved = lesson.resolved_files();
         let raw_source: String = if let Some(src) = resolved.get(path) {
@@ -1232,7 +1259,7 @@ impl CodeStepApp {
         let run_lock = self.run_lock.clone();
         let task = cx.spawn(async move |this, cx| {
             let lesson_title_bg = lesson_title.clone();
-            let Some(result) = cx
+            let Some((result, cargo_lock)) = cx
                 .background_spawn(async move {
                     // A restart must let the cancelled worker release the shared
                     // Cargo project before writing the next run's source files.
@@ -1240,7 +1267,7 @@ impl CodeStepApp {
                     if cancel.load(Ordering::Relaxed) {
                         return None;
                     }
-                    Some(if let Some(terminal) = live_terminal.as_ref() {
+                    let result = if let Some(terminal) = live_terminal.as_ref() {
                         sandbox::run_course_interactive(
                             &course_slug, &runner_config, &files_to_compile, &lesson_title_bg,
                             cancel, terminal,
@@ -1250,7 +1277,13 @@ impl CodeStepApp {
                             &course_slug, runner_kind, &runner_config, &files_to_compile, is_bin,
                             &lesson_title_bg, cancel,
                         )
-                    })
+                    };
+                    let cargo_lock = if result.ok {
+                        sandbox::capture_cargo_lock(&course_slug, runner_kind, &runner_config)
+                    } else {
+                        None
+                    };
+                    Some((result, cargo_lock))
                 })
                 .await
             else {
@@ -1284,6 +1317,10 @@ impl CodeStepApp {
                     return;
                 }
 
+                if let Some(cargo_lock) = cargo_lock {
+                    view.cargo_lock_snapshots
+                        .insert(course_slug_check.clone(), cargo_lock);
+                }
                 view.compiler_error_map = result.error_map.clone();
                 let single_file = view.file_sessions.len() == 1;
                 for (path, session) in &mut view.file_sessions {
