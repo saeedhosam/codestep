@@ -29,7 +29,9 @@ impl CodeStepApp {
 
     fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_open = false;
-        window.focus(&self.focus_handle, cx);
+        if !self.restore_challenge_editor_focus(window, cx) {
+            window.focus(&self.focus_handle, cx);
+        }
         cx.notify();
     }
 
@@ -174,7 +176,7 @@ impl CodeStepApp {
                             ))
                             .child(settings_section(
                                 "Typing style",
-                                "Normal keeps the existing editing keys. Neovim-style uses modes in the guided editor, without a : command line.",
+                                "Normal keeps the existing editing keys. Neovim-style uses editing modes in lessons and challenges, without a : command line.",
                                 typing_choices.map(IntoElement::into_any_element),
                             )),
                     ),
