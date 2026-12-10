@@ -1,7 +1,7 @@
 use crate::{
     CodeStepApp, chrome,
     layout::LayoutMetrics,
-    storage::{EditorTheme, TypingStyle},
+    storage::{AppTheme, TypingStyle},
 };
 use gpui::{Context, FontWeight, KeyDownEvent, Modifiers, Window, div, prelude::*, px, rgb};
 use gpui_component::{
@@ -40,16 +40,17 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let theme = self.all_progress.editor_theme();
+        let app_colors = self.app_palette();
+        let theme = self.all_progress.app_theme();
         let typing = self.all_progress.typing_style();
 
-        let swatches = [EditorTheme::Dracula, EditorTheme::Graphite]
+        let swatches = [AppTheme::Dracula, AppTheme::Graphite]
             .map(|option| {
                 let selected = option == theme;
-                let colors = chrome::editor_palette(option);
+                let colors = chrome::app_palette(option);
                 let (label, id) = match option {
-                    EditorTheme::Dracula => ("Dracula", "settings-theme-dracula"),
-                    EditorTheme::Graphite => ("Graphite", "settings-theme-graphite"),
+                    AppTheme::Dracula => ("Dracula", "settings-theme-dracula"),
+                    AppTheme::Graphite => ("Graphite", "settings-theme-graphite"),
                 };
                 Button::new(id)
                     .rounded(px(0.0))
@@ -66,7 +67,7 @@ impl CodeStepApp {
                                     .h(px(14.0))
                                     .border_1()
                                     .border_color(rgb(colors.accent))
-                                    .bg(rgb(colors.background)),
+                                    .bg(rgb(colors.panel)),
                             )
                             .child(if selected {
                                 format!("{label} (selected)")
@@ -75,9 +76,10 @@ impl CodeStepApp {
                             }),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.all_progress.editor_theme() != option {
-                            this.all_progress.editor_theme = Some(option);
-                            chrome::apply_code_editor_theme(cx, option);
+                        if this.all_progress.app_theme() != option {
+                            this.all_progress.app_theme = Some(option);
+                            chrome::apply_learner_theme(cx, this.code_font_family, option);
+                            this.update_terminal_theme(cx);
                             this.persist_progress();
                             cx.notify();
                         }
@@ -123,8 +125,8 @@ impl CodeStepApp {
             }))
             .size_full()
             .p(px(metrics.root_pad))
-            .bg(rgb(chrome::CANVAS))
-            .text_color(rgb(chrome::TEXT))
+            .bg(rgb(app_colors.canvas))
+            .text_color(rgb(app_colors.text))
             .font_family(self.code_font_family)
             .flex()
             .flex_col()
@@ -135,7 +137,7 @@ impl CodeStepApp {
                     .items_center()
                     .gap_3()
                     .border_b_1()
-                    .border_color(rgb(chrome::LINE))
+                    .border_color(rgb(app_colors.line))
                     .pb_2p5()
                     .flex_shrink_0()
                     .child(
@@ -152,7 +154,7 @@ impl CodeStepApp {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::ACCENT))
+                            .text_color(rgb(app_colors.accent))
                             .child("~/ settings"),
                     ),
             )
@@ -170,13 +172,15 @@ impl CodeStepApp {
                             .flex_col()
                             .gap_4()
                             .child(settings_section(
-                                "Code editor theme",
-                                "Changes the editor colors in lessons and challenges. The surrounding app keeps its current theme.",
+                                app_colors,
+                                "App theme",
+                                "Changes colors throughout CodeStep.",
                                 swatches.map(IntoElement::into_any_element),
                             ))
                             .child(settings_section(
-                                "Typing style",
-                                "Normal keeps the existing editing keys. Neovim-style uses editing modes in lessons and challenges, without a : command line.",
+                                app_colors,
+                                "Challenge typing style",
+                                "Use Normal for direct typing or Neovim-style for Normal and Insert modes in challenges. Guided lessons always use direct typing.",
                                 typing_choices.map(IntoElement::into_any_element),
                             )),
                     ),
@@ -185,6 +189,7 @@ impl CodeStepApp {
 }
 
 fn settings_section(
+    app_colors: &chrome::AppPalette,
     title: &'static str,
     description: &'static str,
     choices: impl Iterator<Item = gpui::AnyElement>,
@@ -195,13 +200,13 @@ fn settings_section(
         .gap_2()
         .p_4()
         .border_1()
-        .border_color(rgb(chrome::LINE))
-        .bg(rgb(chrome::PANEL))
+        .border_color(rgb(app_colors.line))
+        .bg(rgb(app_colors.panel))
         .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
         .child(
             div()
                 .text_sm()
-                .text_color(rgb(chrome::MUTED))
+                .text_color(rgb(app_colors.muted))
                 .child(description),
         )
         .child(div().flex().flex_wrap().gap_2().pt_1().children(choices))

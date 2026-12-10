@@ -1,11 +1,10 @@
-use crate::{CodeStepApp, chrome, storage::TypingStyle};
+use crate::{CodeStepApp, storage::TypingStyle};
 use gpui::{Context, Entity, Focusable as _, IntoElement, Keystroke, Window, div, prelude::*, rgb};
 use gpui_component::{
     WindowExt,
     input::{Delete, EditorState, RopeExt, Undo},
     tooltip::Tooltip,
 };
-use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Mode {
@@ -113,17 +112,14 @@ fn word_column(line: &str, col: usize, forward: bool) -> Option<usize> {
     }
 }
 
-// Both editors share logical motions, with guided context rows filtered out.
-fn target<'a>(
+fn target(
     row: usize,
     col: usize,
     motion: Motion,
     line_count: usize,
-    line_at: impl Fn(usize) -> Option<Cow<'a, str>>,
+    line_at: impl Fn(usize) -> String,
 ) -> (usize, usize) {
-    let Some(line) = line_at(row) else {
-        return (row, col);
-    };
+    let line = line_at(row);
     let end = line.chars().count().saturating_sub(1);
     match motion {
         Motion::Left => (row, col.saturating_sub(1).min(end)),
@@ -131,13 +127,13 @@ fn target<'a>(
         Motion::Start => (row, 0),
         Motion::End => (row, end),
         Motion::Up | Motion::Down => {
-            let next = if motion == Motion::Up {
-                (0..row).rev().find_map(|r| line_at(r).map(|s| (r, s)))
+            let next_row = if motion == Motion::Up {
+                row.checked_sub(1)
             } else {
-                ((row + 1)..line_count).find_map(|r| line_at(r).map(|s| (r, s)))
+                (row + 1 < line_count).then_some(row + 1)
             };
-            next.map_or((row, col), |(r, s)| {
-                (r, col.min(s.chars().count().saturating_sub(1)))
+            next_row.map_or((row, col), |r| {
+                (r, col.min(line_at(r).chars().count().saturating_sub(1)))
             })
         }
         Motion::NextWord | Motion::PrevWord => {
@@ -147,12 +143,12 @@ fn target<'a>(
             }
             let next = if forward {
                 ((row + 1)..line_count).find_map(|r| {
-                    let s = line_at(r)?;
+                    let s = line_at(r);
                     s.chars().position(|ch| !ch.is_whitespace()).map(|c| (r, c))
                 })
             } else {
                 (0..row).rev().find_map(|r| {
-                    let s = line_at(r)?;
+                    let s = line_at(r);
                     word_column(&s, s.chars().count(), false).map(|c| (r, c))
                 })
             };
@@ -163,91 +159,27 @@ fn target<'a>(
 
 impl CodeStepApp {
     pub(crate) fn reset_vim_mode(&mut self) {
-        self.vim_mode = Mode::default();
+        self.challenge.vim_mode = Mode::default();
     }
 
-    pub(crate) fn vim_enabled(&self) -> bool {
-        self.all_progress.typing_style() == TypingStyle::Vim
+    pub(crate) fn challenge_vim_enabled(&self) -> bool {
+        self.challenge_is_open() && self.all_progress.typing_style() == TypingStyle::Vim
     }
 
-    pub(crate) fn render_vim_indicator(&self, guided: bool) -> impl IntoElement {
-        let help = if guided {
-            "i/a insert · Esc normal · hjkl / w b / 0 $ move · x delete · no guided undo"
-        } else {
-            "i/a insert · Esc normal · hjkl / w b / 0 $ move · x delete · u undo"
-        };
+    pub(crate) fn render_vim_indicator(&self) -> impl IntoElement {
+        let app_colors = self.app_palette();
+        let help = "i/a insert · Esc normal · hjkl / w b / 0 $ move · x delete · u undo";
         div()
             .id("vim-mode")
             .text_xs()
             .flex_shrink_0()
             .whitespace_nowrap()
-            .text_color(rgb(chrome::ACCENT))
-            .child(match self.vim_mode {
+            .text_color(rgb(app_colors.accent))
+            .child(match self.challenge.vim_mode {
                 Mode::Normal => "Vim NORMAL",
                 Mode::Insert => "Vim INSERT",
             })
             .tooltip(move |window, cx| Tooltip::new(help).build(window, cx))
-    }
-
-    pub(super) fn route_guided_vim(
-        &mut self,
-        key: &Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.vim_enabled()
-            || self.preview_open
-            || self.selector_open
-            || self.viewing_file.is_some()
-            || !self.focus_handle.is_focused(window)
-            || window.has_active_dialog(cx)
-        {
-            return false;
-        }
-        let cmd = command(self.vim_mode, key);
-        if cmd == Command::Pass {
-            return false;
-        }
-        let Some(session) = self.active_session_mut() else {
-            return false;
-        };
-        let row = session.cursor_line;
-        let col = session.cursor_col;
-        match cmd {
-            Command::Insert => self.vim_mode = Mode::Insert,
-            Command::Append => {
-                session.move_cursor(row, col.saturating_add(1));
-                self.vim_mode = Mode::Insert;
-            }
-            Command::Normal => {
-                session.move_cursor(row, col.saturating_sub(1));
-                self.vim_mode = Mode::Normal;
-            }
-            Command::Move(motion) => {
-                let (r, c) = target(row, col, motion, session.lines.len(), |r| {
-                    let spec = session.lines.get(r)?;
-                    spec.is_editable()
-                        .then(|| Cow::Borrowed(session.line_buffers[r].as_str()))
-                });
-                session.move_cursor(r, c);
-            }
-            Command::Delete => {
-                session.handle_delete();
-                if let Some(text) = session.line_buffers.get(row) {
-                    session.move_cursor(row, col.min(text.chars().count().saturating_sub(1)));
-                }
-                self.sync_active_compiler_errors();
-                self.persist_progress();
-            }
-            // Guided state has no transaction history; never undo lesson-owned text.
-            Command::Undo | Command::Ignore => return true,
-            Command::Pass => unreachable!(),
-        }
-        self.code_selection.clear();
-        self.clear_note_hover();
-        self.request_scroll_sync();
-        cx.notify();
-        true
     }
 
     pub(crate) fn route_free_vim(
@@ -257,7 +189,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.vim_enabled()
+        if !self.challenge_vim_enabled()
             || self.selector_open
             || self.terminal_running
             || window.has_active_dialog(cx)
@@ -265,7 +197,7 @@ impl CodeStepApp {
         {
             return false;
         }
-        let cmd = command(self.vim_mode, key);
+        let cmd = command(self.challenge.vim_mode, key);
         match cmd {
             Command::Pass => return false,
             Command::Ignore => return true,
@@ -284,25 +216,23 @@ impl CodeStepApp {
         let len = line.chars().count();
         let next = match cmd {
             Command::Insert => {
-                self.vim_mode = Mode::Insert;
+                self.challenge.vim_mode = Mode::Insert;
                 None
             }
             Command::Append => {
-                self.vim_mode = Mode::Insert;
+                self.challenge.vim_mode = Mode::Insert;
                 Some((row, col.saturating_add(1).min(len)))
             }
             Command::Normal => {
-                self.vim_mode = Mode::Normal;
+                self.challenge.vim_mode = Mode::Normal;
                 Some((row, col.saturating_sub(1)))
             }
             Command::Move(motion) => Some(target(row, col, motion, rope.lines_len(), |r| {
-                (r < rope.lines_len()).then(|| {
-                    let mut s = rope.slice_line(r).to_string();
-                    if s.ends_with('\r') {
-                        s.pop();
-                    }
-                    Cow::Owned(s)
-                })
+                let mut line = rope.slice_line(r).to_string();
+                if line.ends_with('\r') {
+                    line.pop();
+                }
+                line
             })),
             Command::Delete => {
                 // GPUI Delete can join lines at EOL; Vim x must not.
@@ -372,12 +302,14 @@ mod tests {
     }
 
     #[test]
-    fn motions_skip_guided_context_rows_and_keep_unicode_character_columns() {
-        let lines = [Some("foo"), None, Some("  café_id = a")];
-        let at = |row: usize| lines.get(row).copied().flatten().map(Cow::Borrowed);
+    fn motions_cross_lines_and_keep_unicode_character_columns() {
+        let lines = ["foo", "", "  café_id = a"];
+        let at = |row: usize| lines[row].to_owned();
         assert_eq!(target(0, 2, Motion::Right, lines.len(), at), (0, 2));
         assert_eq!(target(0, 2, Motion::NextWord, lines.len(), at), (2, 2));
         assert_eq!(target(2, 2, Motion::NextWord, lines.len(), at), (2, 10));
-        assert_eq!(target(2, 7, Motion::Up, lines.len(), at), (0, 2));
+        assert_eq!(target(2, 7, Motion::Up, lines.len(), at), (1, 0));
+        assert_eq!(target(0, 2, Motion::Up, lines.len(), at), (0, 2));
+        assert_eq!(target(2, 7, Motion::Down, lines.len(), at), (2, 7));
     }
 }

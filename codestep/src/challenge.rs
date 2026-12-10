@@ -3,6 +3,7 @@ use crate::{
     curriculum::CourseBundle,
     sandbox::guessing_game::{self, ChallengeKind},
     storage::ChallengeProgress,
+    vim_edit::Mode,
 };
 use gpui::{AppContext, Context, Entity, Focusable as _, Subscription, Window};
 use gpui_component::input::{EditorState, InputEvent};
@@ -127,6 +128,7 @@ pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEn
 pub(crate) struct ChallengeView {
     pub active: Option<ChallengeEntry>,
     pub drafts: BTreeMap<String, ChallengeProgress>,
+    pub(crate) vim_mode: Mode,
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
@@ -136,6 +138,7 @@ pub(crate) struct ChallengeView {
 impl ChallengeView {
     pub fn close(&mut self) {
         self.active = None;
+        self.vim_mode = Mode::default();
         self.edit_subscription = None;
         self.editor = None;
         self.hints_visible = 0;
@@ -167,11 +170,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.screen != crate::AppScreen::Workspace
-            || self.settings_open
-            || !self.challenge_is_open()
-            || !self.vim_enabled()
-        {
+        if self.screen != crate::AppScreen::Workspace || self.settings_open {
             return false;
         }
         self.challenge
@@ -195,7 +194,6 @@ impl CodeStepApp {
         }
         self.cancel_active_run();
         self.challenge.close();
-        self.reset_vim_mode();
         self.challenge.active = Some(entry);
         self.selector_open = false;
         self.preview_open = false;

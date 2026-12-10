@@ -31,19 +31,19 @@ fn output_height(height: f32, lines: usize, scale: f32) -> f32 {
         .min(available)
 }
 
-fn panel() -> Div {
+fn panel(app_colors: &chrome::AppPalette) -> Div {
     div()
         .min_h_0()
         .min_w_0()
         .overflow_hidden()
         .flex()
         .flex_col()
-        .bg(rgb(chrome::PANEL))
+        .bg(rgb(app_colors.panel))
         .border_1()
-        .border_color(rgb(chrome::LINE))
+        .border_color(rgb(app_colors.line))
 }
 
-fn header() -> Div {
+fn header(app_colors: &chrome::AppPalette) -> Div {
     div()
         .flex()
         .flex_row()
@@ -55,18 +55,18 @@ fn header() -> Div {
         .px_3()
         .py_2()
         .border_b_1()
-        .border_color(rgb(chrome::LINE))
+        .border_color(rgb(app_colors.line))
         .text_xs()
 }
 
-fn heading(icon: IconName, title: &'static str) -> Div {
+fn heading(app_colors: &chrome::AppPalette, icon: IconName, title: &'static str) -> Div {
     div()
         .flex()
         .items_center()
         .gap_2()
         .min_w_0()
         .font_weight(FontWeight::SEMIBOLD)
-        .child(Icon::new(icon).xsmall().text_color(rgb(chrome::ACCENT)))
+        .child(Icon::new(icon).xsmall().text_color(rgb(app_colors.accent)))
         .child(title)
 }
 
@@ -77,6 +77,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let active = self
             .challenge
             .active
@@ -121,8 +122,8 @@ impl CodeStepApp {
             .gap(gap)
             .flex()
             .flex_col()
-            .bg(rgb(chrome::CANVAS))
-            .text_color(rgb(chrome::TEXT))
+            .bg(rgb(app_colors.canvas))
+            .text_color(rgb(app_colors.text))
             .font_family(self.code_font_family)
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if shortcuts::is_run_key(&event.keystroke) {
@@ -149,20 +150,21 @@ impl CodeStepApp {
     }
 
     fn render_challenge_editor(&self, checking: bool, passed: bool) -> Div {
-        panel()
+        let app_colors = self.app_palette();
+        panel(app_colors)
             .flex_1()
             .child(
-                header()
-                    .child(heading(IconName::FileText, "main.rs"))
-                    .when(self.vim_enabled(), |el| {
-                        el.child(self.render_vim_indicator(false))
+                header(app_colors)
+                    .child(heading(app_colors, IconName::FileText, "main.rs"))
+                    .when(self.challenge_vim_enabled(), |el| {
+                        el.child(self.render_vim_indicator())
                     })
                     .child(
                         div()
                             .text_color(rgb(if passed {
-                                chrome::SUCCESS
+                                app_colors.success
                             } else {
-                                chrome::MUTED
+                                app_colors.muted
                             }))
                             .whitespace_nowrap()
                             .child(if passed {
@@ -187,12 +189,13 @@ impl CodeStepApp {
     }
 
     fn render_challenge_brief(&self, active: ChallengeEntry, cx: &mut Context<Self>) -> Div {
+        let app_colors = self.app_palette();
         let shown = self.challenge.hints_visible;
         let hints = active.spec.hints;
-        panel()
+        panel(app_colors)
             .child(
-                header()
-                    .child(heading(IconName::BookOpen, "Challenge brief"))
+                header(app_colors)
+                    .child(heading(app_colors, IconName::BookOpen, "Challenge brief"))
                     .when(!hints.is_empty(), |el| {
                         el.child(
                             Button::new("challenge-hint")
@@ -244,13 +247,13 @@ impl CodeStepApp {
                             .flex_col()
                             .gap_1()
                             .border_t_1()
-                            .border_color(rgb(chrome::LINE))
+                            .border_color(rgb(app_colors.line))
                             .pt_2()
                             .text_sm()
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(chrome::ACCENT))
+                                    .text_color(rgb(app_colors.accent))
                                     .child(format!("Hint {}", i + 1)),
                             )
                             .child(*hint)
@@ -266,6 +269,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let app_colors = self.app_palette();
         let scroll = window
             .use_keyed_state(
                 ("challenge-output-scroll-state", self.run_generation),
@@ -276,21 +280,25 @@ impl CodeStepApp {
             .clone();
         let result = self.challenge.result.as_ref();
         let (status, color) = if checking {
-            ("Checking…", chrome::MUTED)
+            ("Checking…", app_colors.muted)
         } else if result.is_some_and(|r| r.passed) {
-            ("Passed", chrome::SUCCESS)
+            ("Passed", app_colors.success)
         } else {
-            ("Needs attention", chrome::WARNING)
+            ("Needs attention", app_colors.warning)
         };
         let message = result.map_or("Compiling and checking your draft…", |r| {
             r.message.as_str()
         });
-        panel()
+        panel(app_colors)
             .h(px(output_height(height, message.lines().count(), scale)))
             .flex_shrink_0()
             .child(
-                header()
-                    .child(heading(IconName::SquareTerminal, "Check output"))
+                header(app_colors)
+                    .child(heading(
+                        app_colors,
+                        IconName::SquareTerminal,
+                        "Check output",
+                    ))
                     .child(div().text_color(rgb(color)).child(status)),
             )
             .child(

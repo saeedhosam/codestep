@@ -1,7 +1,6 @@
 use crate::CodeStepApp;
 use crate::layout::LayoutMetrics;
 use crate::shortcuts;
-use crate::workspace_chrome as chrome;
 use gpui::{
     Context, FontWeight, IntoElement, MouseButton, SharedString, deferred, div, prelude::*, px,
     rgb, rgba,
@@ -18,6 +17,7 @@ impl CodeStepApp {
         done: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let chapter = self.current_chapter();
         let lesson = self.current_lesson();
         let challenge = self.challenge.active;
@@ -64,11 +64,11 @@ impl CodeStepApp {
                                     .id("lesson-selector-pill")
                                     .px_2()
                                     .py_1()
-                                    .when(self.selector_open, |el| el.bg(rgb(chrome::HOVER)))
-                                    .hover(|style| style.bg(rgb(chrome::HOVER)))
+                                    .when(self.selector_open, |el| el.bg(rgb(app_colors.hover)))
+                                    .hover(|style| style.bg(rgb(app_colors.hover)))
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(chrome::ACCENT))
+                                    .text_color(rgb(app_colors.accent))
                                     .whitespace_nowrap()
                                     .cursor_pointer()
                                     .flex()
@@ -92,20 +92,20 @@ impl CodeStepApp {
                                     .child(
                                         div()
                                             .flex_shrink_0()
-                                            .text_color(rgb(chrome::MUTED))
+                                            .text_color(rgb(app_colors.muted))
                                             .child(entry_number),
                                     )
                                     .child(
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .text_color(rgb(chrome::TEXT))
+                                            .text_color(rgb(app_colors.text))
                                             .child(entry_title),
                                     )
                                     .child(
                                         Icon::new(IconName::ChevronDown)
                                             .xsmall()
-                                            .text_color(rgb(chrome::ACCENT)),
+                                            .text_color(rgb(app_colors.accent)),
                                     ),
                             )
                             .when(self.selector_open, |el| {
@@ -159,8 +159,8 @@ impl CodeStepApp {
                                 .ghost()
                                 .small()
                                 .border_1()
-                                .border_color(rgba((chrome::ACCENT << 8) | 0x90))
-                                .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
+                                .border_color(rgba((app_colors.accent << 8) | 0x90))
+                                .icon(Icon::new(IconName::Play).text_color(rgb(app_colors.accent)))
                                 .accessibility_label("Run lesson")
                                 .tooltip(shortcuts::RUN_HINT)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -176,6 +176,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let mut chapter_blocks = Vec::new();
         let chapters = &self.active_course().chapters;
 
@@ -201,12 +202,12 @@ impl CodeStepApp {
                             .py_1p5()
                             .border_1()
                             .border_color(if is_selected {
-                                rgb(chrome::ACCENT)
+                                rgb(app_colors.accent)
                             } else {
                                 rgba(0x00000000)
                             })
                             .bg(if is_selected {
-                                rgba(chrome::ACCENT_SOFT)
+                                rgba(app_colors.accent_soft)
                             } else {
                                 rgba(0x00000000)
                             })
@@ -232,9 +233,9 @@ impl CodeStepApp {
                                             .text_xs()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(rgb(if is_selected {
-                                                chrome::ACCENT
+                                                app_colors.accent
                                             } else {
-                                                chrome::MUTED
+                                                app_colors.muted
                                             }))
                                             .child(lesson.number.clone()),
                                     )
@@ -243,9 +244,9 @@ impl CodeStepApp {
                                             .text_xs()
                                             .truncate()
                                             .text_color(rgb(if is_selected {
-                                                chrome::TEXT
+                                                app_colors.text
                                             } else {
-                                                chrome::MUTED
+                                                app_colors.muted
                                             }))
                                             .child(lesson.title.clone()),
                                     ),
@@ -278,12 +279,12 @@ impl CodeStepApp {
                                 .py_1p5()
                                 .border_1()
                                 .border_color(if selected {
-                                    rgb(chrome::ACCENT)
+                                    rgb(app_colors.accent)
                                 } else {
                                     rgba(0x00000000)
                                 })
                                 .bg(if selected {
-                                    rgba(chrome::ACCENT_SOFT)
+                                    rgba(app_colors.accent_soft)
                                 } else {
                                     rgba(0x00000000)
                                 })
@@ -304,14 +305,14 @@ impl CodeStepApp {
                                         .min_w_0()
                                         .text_xs()
                                         .text_color(rgb(if selected {
-                                            chrome::TEXT
+                                            app_colors.text
                                         } else {
-                                            chrome::MUTED
+                                            app_colors.muted
                                         }))
                                         .child(
                                             Icon::new(IconName::SquareTerminal)
                                                 .xsmall()
-                                                .text_color(rgb(chrome::ACCENT)),
+                                                .text_color(rgb(app_colors.accent)),
                                         )
                                         .child(entry.label()),
                                 )
@@ -337,9 +338,9 @@ impl CodeStepApp {
                             .px_2()
                             .py_1p5()
                             .bg(rgb(if is_expanded {
-                                chrome::HOVER
+                                app_colors.hover
                             } else {
-                                chrome::PANEL
+                                app_colors.panel
                             }))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -362,9 +363,9 @@ impl CodeStepApp {
                                     .min_w_0()
                                     .truncate()
                                     .text_color(rgb(if is_current_chapter {
-                                        chrome::ACCENT
+                                        app_colors.accent
                                     } else {
-                                        chrome::MUTED
+                                        app_colors.muted
                                     }))
                                     .child(format!(
                                         "CHAPTER {} · {}",
@@ -380,7 +381,7 @@ impl CodeStepApp {
                                 })
                                 .xsmall()
                                 .flex_shrink_0()
-                                .text_color(rgb(chrome::MUTED)),
+                                .text_color(rgb(app_colors.muted)),
                             ),
                     )
                     .children(lesson_rows),
@@ -399,9 +400,9 @@ impl CodeStepApp {
                 div()
                     .id("lesson-selector-dropdown")
                     .w(px(metrics.selector_w))
-                    .bg(rgb(chrome::PANEL))
+                    .bg(rgb(app_colors.panel))
                     .border(frame_border)
-                    .border_color(rgb(chrome::ACCENT))
+                    .border_color(rgb(app_colors.accent))
                     .shadow_lg()
                     .occlude()
                     .on_mouse_down(

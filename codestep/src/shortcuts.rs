@@ -1,7 +1,7 @@
 //! Application-wide help for the guided lesson keyboard controls.
 use crate::workspace_chrome as chrome;
-use gpui::{App, FontWeight, IntoElement, Keystroke, Window, div, prelude::*, px, rgb};
-use gpui_component::WindowExt;
+use gpui::{App, Div, FontWeight, Keystroke, Window, div, prelude::*, px};
+use gpui_component::{ActiveTheme, ThemeColor, WindowExt};
 
 pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
 pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
@@ -75,7 +75,8 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
         return;
     }
     let font = chrome::workspace_font(cx);
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let colors = &cx.theme().colors;
         let width = (window.rem_size() * 44.0).min(window.viewport_size().width - px(32.0));
         dialog
             .title("Keyboard shortcuts")
@@ -83,29 +84,37 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
             .font_family(font)
             .centered()
             .rounded_none()
-            .bg(rgb(chrome::EDITOR))
+            .bg(colors.popover)
             .border_1()
-            .border_color(rgb(chrome::LINE))
-            .text_color(rgb(chrome::TEXT))
+            .border_color(colors.border)
+            .text_color(colors.foreground)
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(chrome::MUTED))
+                    .text_color(colors.muted_foreground)
                     .mb_3()
                     .child("Ctrl+/ opens this guide from any screen."),
             )
-            .child(div().mb_4().child(shortcut_section("APP ZOOM", WINDOW)))
+            .child(
+                div()
+                    .mb_4()
+                    .child(shortcut_section("APP ZOOM", WINDOW, colors)),
+            )
             .child(
                 div()
                     .flex()
                     .gap_5()
-                    .child(shortcut_section("LESSON", LESSON))
-                    .child(shortcut_section("TYPING", EDITING)),
+                    .child(shortcut_section("LESSON", LESSON, colors))
+                    .child(shortcut_section("TYPING", EDITING, colors)),
             )
     });
 }
 
-fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> impl IntoElement {
+fn shortcut_section(
+    title: &'static str,
+    entries: &'static [(&str, &str)],
+    colors: &ThemeColor,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -117,7 +126,7 @@ fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> im
                 .mb_1()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(chrome::ACCENT))
+                .text_color(colors.primary)
                 .child(title),
         )
         .children(entries.iter().map(|&(keys, action)| {
@@ -136,9 +145,9 @@ fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> im
                         .px_1()
                         .py_0p5()
                         .border_1()
-                        .border_color(rgb(chrome::LINE))
-                        .bg(rgb(chrome::CANVAS))
-                        .text_color(rgb(chrome::TEXT))
+                        .border_color(colors.border)
+                        .bg(colors.background)
+                        .text_color(colors.foreground)
                         .child(keys),
                 )
         }))

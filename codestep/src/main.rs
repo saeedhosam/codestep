@@ -113,7 +113,6 @@ pub(crate) struct CodeStepApp {
     pub(crate) downloading_slugs: HashSet<String>,
     pub(crate) active_course: Option<CourseBundle>,
     pub(crate) all_progress: SavedProgress,
-    vim_mode: vim_edit::Mode,
     pub(crate) focus_handle: FocusHandle,
     focused_once: bool,
     pub(crate) selected_chapter: usize,
@@ -329,7 +328,8 @@ fn aggregate_sessions_stats(
 impl CodeStepApp {
     fn new(cx: &mut Context<Self>) -> Self {
         let (all_progress, load_warning) = load_progress_with_warning();
-        chrome::apply_code_editor_theme(cx, all_progress.editor_theme());
+        let code_font_family = chrome::workspace_font(cx);
+        chrome::apply_learner_theme(cx, code_font_family, all_progress.app_theme());
         let installed_courses = list_installed_courses();
         let app_zoom_percent = zoom::clamp(all_progress.app_zoom_percent.unwrap_or(zoom::DEFAULT));
         let code_font_px = if all_progress.code_font_px >= 10.0 && all_progress.code_font_px <= 32.0
@@ -338,7 +338,6 @@ impl CodeStepApp {
         } else {
             14.0
         };
-        let code_font_family = chrome::workspace_font(cx);
         let preview_view = cx.new(|_| PreviewView::new());
         let course_progress_cache: HashMap<String, (usize, usize)> = installed_courses
             .iter()
@@ -360,7 +359,6 @@ impl CodeStepApp {
             downloading_slugs: HashSet::new(),
             active_course: None,
             all_progress,
-            vim_mode: vim_edit::Mode::default(),
             focus_handle: cx.focus_handle(),
             focused_once: false,
             selected_chapter: 0,
@@ -613,7 +611,6 @@ impl CodeStepApp {
             return;
         };
 
-        self.reset_vim_mode();
         let saved_course = self
             .all_progress
             .courses
@@ -1151,7 +1148,6 @@ impl CodeStepApp {
 
         self.code_selection.clear();
         self.challenge.close();
-        self.reset_vim_mode();
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -1565,9 +1561,6 @@ impl CodeStepApp {
             return false;
         }
 
-        if self.vim_enabled() && self.vim_mode == vim_edit::Mode::Normal {
-            return true;
-        }
         self.code_selection.clear();
         self.edit_with_lesson_notes(TypingSession::handle_tab);
         self.sync_active_compiler_errors();
@@ -1670,10 +1663,7 @@ impl CodeStepApp {
             }
         }
         if mods.control && !mods.alt && !mods.platform && event.keystroke.key.as_str() == "w" {
-            if self.preview_open
-                || self.viewing_file.is_some()
-                || (self.vim_enabled() && self.vim_mode == vim_edit::Mode::Normal)
-            {
+            if self.preview_open || self.viewing_file.is_some() {
                 return;
             }
             self.code_selection.clear();
@@ -1706,18 +1696,12 @@ impl CodeStepApp {
                 self.pending_scroll_sync = true;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
-            } else if !self.route_guided_vim(&event.keystroke, window, cx)
-                && self.code_selection.clear()
-            {
+            } else if self.code_selection.clear() {
                 cx.notify();
             }
             return;
         }
 
-        if self.route_guided_vim(&event.keystroke, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
         if self.preview_open || self.viewing_file.is_some() {
             return;
         }
@@ -1839,6 +1823,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let lesson = self.current_lesson();
         let backdrop_pad = if metrics.tier == ScreenTier::Compact {
             px(12.0)
@@ -1877,9 +1862,9 @@ impl CodeStepApp {
                             .w(px(metrics.preview_modal_w))
                             .h(px(metrics.preview_modal_h))
                             .p(card_pad)
-                            .bg(rgb(chrome::CANVAS))
+                            .bg(rgb(app_colors.canvas))
                             .border_1()
-                            .border_color(rgb(chrome::LINE))
+                            .border_color(rgb(app_colors.line))
                             .shadow_lg()
                             .flex()
                             .flex_col()
@@ -1899,7 +1884,7 @@ impl CodeStepApp {
                                     .gap_2()
                                     .pb_2()
                                     .border_b_1()
-                                    .border_color(rgb(chrome::LINE))
+                                    .border_color(rgb(app_colors.line))
                                     .flex_shrink_0()
                                     .child(
                                         div()
@@ -1918,7 +1903,7 @@ impl CodeStepApp {
                                                     .truncate()
                                                     .text_sm()
                                                     .font_weight(FontWeight::SEMIBOLD)
-                                                    .text_color(rgb(chrome::TEXT))
+                                                    .text_color(rgb(app_colors.text))
                                                     .child(format!(
                                                         "HELIO-OS · {} ({})",
                                                         lesson.title, lesson.active_file
@@ -2014,7 +1999,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let palette = chrome::editor_palette(self.all_progress.editor_theme());
+        let palette = chrome::editor_palette(self.all_progress.app_theme());
         let is_editable = line.is_editable();
         let is_removed = line.kind == codestep::syntax::LineKind::Removed;
         let is_active_line = is_editable && line_idx == session.cursor_line;
@@ -2382,6 +2367,7 @@ impl CodeStepApp {
         errors: usize,
         is_readonly: bool,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let pct = matched
             .saturating_mul(100)
             .checked_div(total)
@@ -2401,19 +2387,19 @@ impl CodeStepApp {
             .gap_x_3()
             .gap_y_1()
             .text_xs()
-            .text_color(rgb(chrome::MUTED))
+            .text_color(rgb(app_colors.muted))
             .when(total > 0, |row| {
                 row.child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().w(px(64.0)).h(px(4.0)).bg(rgb(chrome::LINE)).child(
+                        .child(div().w(px(64.0)).h(px(4.0)).bg(rgb(app_colors.line)).child(
                             div().h_full().w(px(64.0 * pct as f32 / 100.0)).bg(rgb(
                                 if pct == 100 {
-                                    chrome::SUCCESS
+                                    app_colors.success
                                 } else {
-                                    chrome::ACCENT
+                                    app_colors.accent
                                 },
                             )),
                         ))
@@ -2421,18 +2407,19 @@ impl CodeStepApp {
                 )
             })
             .when(errors > 0, |row| {
-                row.child(div().text_color(rgb(chrome::ERROR)).child(format!(
+                row.child(div().text_color(rgb(app_colors.error)).child(format!(
                     "{errors} typing {}",
                     if errors == 1 { "error" } else { "errors" }
                 )))
             })
             .when(build_errors, |row| {
-                row.child(div().text_color(rgb(chrome::ERROR)).child("Build errors"))
+                row.child(
+                    div()
+                        .text_color(rgb(app_colors.error))
+                        .child("Build errors"),
+                )
             })
             .when(is_readonly, |row| row.child("Read-only"))
-            .when(!is_readonly && self.vim_enabled(), |row| {
-                row.child(self.render_vim_indicator(true))
-            })
             .when_some(line_pos, |row, pos| row.child(pos))
             .child(
                 Button::new("shortcut-guide-btn")
@@ -2537,6 +2524,7 @@ impl CodeStepApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let max_height = (window.viewport_size().height - px(36.0)).max(px(140.0));
         let card = div()
             .id("checkpoint-reading-card")
@@ -2549,15 +2537,15 @@ impl CodeStepApp {
             .flex_col()
             .gap_3()
             .p(px(metrics.root_pad.max(12.0)))
-            .bg(rgb(chrome::EDITOR))
+            .bg(rgb(app_colors.panel))
             .border_1()
-            .border_color(rgb(chrome::ACCENT))
+            .border_color(rgb(app_colors.accent))
             .child(
                 div()
                     .flex_shrink_0()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(chrome::ACCENT))
+                    .text_color(rgb(app_colors.accent))
                     .child(format!("CHECKPOINT {}/{}", guidance.step, guidance.total)),
             )
             .child(
@@ -2578,12 +2566,12 @@ impl CodeStepApp {
                         &guidance.note,
                         false,
                         crate::lore::LoreStyle {
-                            text: chrome::TEXT,
-                            muted: chrome::MUTED,
-                            dim: chrome::MUTED,
-                            code: chrome::INFO,
-                            quote: chrome::ACCENT,
-                            warm: chrome::WARNING,
+                            text: app_colors.text,
+                            muted: app_colors.muted,
+                            dim: app_colors.muted,
+                            code: app_colors.info,
+                            quote: app_colors.accent,
+                            warm: app_colors.warning,
                             mono: self.code_font_family,
                             radius: 0.0,
                         },
@@ -2607,7 +2595,7 @@ impl CodeStepApp {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(chrome::MUTED))
+                            .text_color(rgb(app_colors.muted))
                             .child("Esc to dismiss"),
                     )
                     .child(
@@ -2659,7 +2647,8 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let accent = chrome::ACCENT;
+        let app_colors = self.app_palette();
+        let accent = app_colors.accent;
         let open_below = line_idx < 3;
         let card_id: SharedString = format!("note-{line_idx}-{note_group}").into();
         let card = div()
@@ -2675,7 +2664,7 @@ impl CodeStepApp {
             .max_w(px(metrics.tooltip_w))
             .whitespace_normal()
             .p_2p5()
-            .bg(rgb(chrome::NOTE))
+            .bg(rgb(app_colors.hover))
             .border_1()
             .border_color(rgba((accent << 8) | 0x55))
             .shadow_lg()
@@ -2687,13 +2676,13 @@ impl CodeStepApp {
                     self.note_markdown("popover-note-title", title, accent)
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(chrome::TEXT)),
+                        .text_color(rgb(app_colors.text)),
                 )
             })
             .child(
                 self.note_markdown("popover-note-markdown", &note.body, accent)
                     .text_xs()
-                    .text_color(rgb(chrome::MUTED)),
+                    .text_color(rgb(app_colors.muted)),
             );
 
         div()
@@ -2779,12 +2768,17 @@ impl Render for CodeStepApp {
 }
 
 impl CodeStepApp {
+    fn app_palette(&self) -> &'static chrome::AppPalette {
+        chrome::app_palette(self.all_progress.app_theme())
+    }
+
     fn render_workspace(
         &mut self,
         metrics: &LayoutMetrics,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         // Smart auto-collapse when opening or resizing across narrow breakpoints,
         // without overriding manual user toggles within the same width band.
         let prev_w = self.last_viewport_width;
@@ -2865,7 +2859,7 @@ impl CodeStepApp {
         }
         let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
 
-        let editor_palette = chrome::editor_palette(self.all_progress.editor_theme());
+        let editor_palette = chrome::editor_palette(self.all_progress.app_theme());
         let code_card = div()
             .id("code-card")
             .size_full()
@@ -3070,7 +3064,7 @@ impl CodeStepApp {
                         .mt_3()
                         .pt_2p5()
                         .border_t_1()
-                        .border_color(rgb(chrome::LINE))
+                        .border_color(rgb(app_colors.line))
                         .flex()
                         .flex_row()
                         .flex_wrap()
@@ -3082,7 +3076,7 @@ impl CodeStepApp {
                             div()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(chrome::ACCENT))
+                                .text_color(rgb(app_colors.accent))
                                 .child(format!(
                                     "Lesson {} complete · 100% accuracy",
                                     lesson_number
@@ -3219,9 +3213,9 @@ impl CodeStepApp {
             .size_full()
             .p(px(metrics.root_pad))
             .gap(px(metrics.root_gap))
-            .bg(rgb(chrome::CANVAS))
+            .bg(rgb(app_colors.canvas))
             .font_family(self.code_font_family)
-            .text_color(rgb(chrome::TEXT))
+            .text_color(rgb(app_colors.text))
             .child(self.render_topbar(metrics, done, cx))
             .child(div().flex_1().min_h_0().min_w_0().child(main_area))
             .child(
@@ -3247,7 +3241,7 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::FolderOpen)
-                                    .child(dock_label("Files", self.sidebar_open))
+                                    .child(dock_label("Files", self.sidebar_open, app_colors))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.sidebar_open = !this.sidebar_open;
                                         if this.sidebar_open && narrow_exclusive {
@@ -3264,7 +3258,7 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::BookOpen)
-                                    .child(dock_label("Book", self.lore_open))
+                                    .child(dock_label("Book", self.lore_open, app_colors))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.lore_open = !this.lore_open;
                                         if this.lore_open && narrow_exclusive {
@@ -3281,7 +3275,7 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::SquareTerminal)
-                                    .child(dock_label("Terminal", self.terminal_open))
+                                    .child(dock_label("Terminal", self.terminal_open, app_colors))
                                     .tooltip(shortcuts::TERMINAL_HINT)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.terminal_open = !this.terminal_open;
@@ -3306,13 +3300,17 @@ impl CodeStepApp {
     }
 }
 
-fn dock_label(label: &'static str, active: bool) -> impl IntoElement {
+fn dock_label(
+    label: &'static str,
+    active: bool,
+    app_colors: &chrome::AppPalette,
+) -> impl IntoElement {
     div()
         .text_xs()
         .text_color(rgb(if active {
-            chrome::ACCENT
+            app_colors.accent
         } else {
-            chrome::MUTED
+            app_colors.muted
         }))
         .child(label)
 }
@@ -3344,7 +3342,6 @@ fn main() {
         .with_assets(gpui_kit_assets::Assets)
         .run(|cx: &mut App| {
             codestep::editor_kit::init_editor_kit(cx);
-            chrome::apply_learner_theme(cx);
             shortcuts::register(cx);
             let bounds = initial_window_bounds(cx);
             cx.open_window(
