@@ -1,25 +1,18 @@
 use crate::{
-    CodeStepApp, chrome,
+    CodeStepApp,
     curriculum::CourseBundle,
-    layout::LayoutMetrics,
     sandbox::guessing_game::{self, ChallengeKind},
-    shortcuts,
     storage::ChallengeProgress,
 };
-use gpui::{
-    Context, Entity, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton,
-    Subscription, Window, div, prelude::*, px, rgb,
-};
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Editor, EditorState, InputEvent};
-use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::{ActiveTheme as _, Sizable as _};
+use gpui::{AppContext, Context, Entity, Focusable as _, Subscription, Window};
+use gpui_component::input::{EditorState, InputEvent};
 use std::{
     collections::BTreeMap,
     sync::{Arc, atomic::AtomicBool},
 };
 
 mod early_practice;
+mod workspace;
 
 pub(crate) struct ChallengeSpec {
     pub id: &'static str,
@@ -251,157 +244,6 @@ impl CodeStepApp {
             });
         }));
         cx.notify();
-    }
-
-    pub(crate) fn render_challenge(
-        &self,
-        metrics: &LayoutMetrics,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let active = self
-            .challenge
-            .active
-            .expect("challenge screen has an entry");
-        let checking = self.terminal_running;
-        let shown = self.challenge.hints_visible;
-        let editor_font = cx.theme().mono_font_size * self.app_scale();
-        let passed = self
-            .challenge
-            .drafts
-            .get(active.spec.id)
-            .is_some_and(|d| d.passed);
-        div()
-            .size_full()
-            .min_h_0()
-            .p(px(metrics.root_pad))
-            .gap_3()
-            .flex()
-            .flex_col()
-            .bg(rgb(chrome::CANVAS))
-            .text_color(rgb(chrome::TEXT))
-            .font_family(self.code_font_family)
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if shortcuts::is_run_key(&event.keystroke) {
-                    cx.stop_propagation();
-                    if !event.is_held {
-                        this.check_challenge(cx);
-                    }
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.selector_open {
-                        this.selector_open = false;
-                        cx.notify();
-                    }
-                }),
-            )
-            .child(self.render_topbar(metrics, passed, cx))
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(active.spec.title),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .whitespace_normal()
-                    .child(active.spec.prompt),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child("main.rs")
-                    .child(
-                        Button::new("challenge-hint")
-                            .small()
-                            .label(if shown == active.spec.hints.len() {
-                                "Hide hints"
-                            } else if shown > 0 {
-                                "Next hint"
-                            } else {
-                                "Show hint"
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.challenge.hints_visible = if shown == active.spec.hints.len() {
-                                    0
-                                } else {
-                                    shown + 1
-                                };
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .children(
-                active
-                    .spec
-                    .hints
-                    .iter()
-                    .take(shown)
-                    .map(|hint| div().text_sm().child(*hint)),
-            )
-            .when_some(self.challenge.editor.as_ref(), |el, editor| {
-                el.child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .border_1()
-                        .border_color(rgb(chrome::LINE))
-                        .child(
-                            Editor::new(editor)
-                                .text_size(editor_font)
-                                .readonly(checking)
-                                .h_full(),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        Button::new("challenge-run")
-                            .primary()
-                            .label(if checking {
-                                "Checking…"
-                            } else {
-                                "Check solution"
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| this.check_challenge(cx))),
-                    )
-                    .child(div().text_xs().child(if passed {
-                        "Passed"
-                    } else {
-                        "Drafts are saved locally."
-                    })),
-            )
-            .when_some(self.challenge.result.as_ref(), |el, result| {
-                el.child(
-                    div()
-                        .id("challenge-results")
-                        .h(px(90.0))
-                        .flex_shrink_0()
-                        .bg(rgb(chrome::PANEL))
-                        .border_1()
-                        .border_color(rgb(chrome::LINE))
-                        .p_2()
-                        .overflow_y_scrollbar()
-                        .text_sm()
-                        .text_color(rgb(if result.passed {
-                            chrome::SUCCESS
-                        } else {
-                            chrome::TEXT
-                        }))
-                        .child(format!("Last check\n{}", result.message)),
-                )
-            })
     }
 }
 

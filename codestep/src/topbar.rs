@@ -9,7 +9,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
-use gpui_component::{Icon, IconName, Sizable as _};
+use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 
 impl CodeStepApp {
     pub(crate) fn render_topbar(
@@ -135,28 +135,38 @@ impl CodeStepApp {
                             )
                         })
                     })
-                    .child(
-                        Button::new("run-btn")
-                            .rounded(px(0.0))
-                            .ghost()
-                            .small()
-                            .border_1()
-                            .border_color(rgba((chrome::ACCENT << 8) | 0x90))
-                            .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
-                            .accessibility_label(if challenge.is_some() {
-                                "Check solution"
-                            } else {
-                                "Run lesson"
-                            })
-                            .tooltip(shortcuts::RUN_HINT)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.challenge_is_open() {
-                                    this.check_challenge(cx);
+                    .when(challenge.is_some(), |el| {
+                        el.child(
+                            Button::new("challenge-check")
+                                .rounded(px(0.0))
+                                .primary()
+                                .small()
+                                .disabled(self.terminal_running)
+                                .label(if self.terminal_running {
+                                    "Checking…"
                                 } else {
+                                    "Check solution"
+                                })
+                                .tooltip("Check solution (Ctrl+Enter)")
+                                .on_click(cx.listener(|this, _, _, cx| this.check_challenge(cx))),
+                        )
+                    })
+                    .when(challenge.is_none(), |el| {
+                        el.child(
+                            Button::new("run-btn")
+                                .rounded(px(0.0))
+                                .ghost()
+                                .small()
+                                .border_1()
+                                .border_color(rgba((chrome::ACCENT << 8) | 0x90))
+                                .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
+                                .accessibility_label("Run lesson")
+                                .tooltip(shortcuts::RUN_HINT)
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     this.trigger_run(window, cx);
-                                }
-                            })),
-                    ),
+                                })),
+                        )
+                    }),
             )
     }
 

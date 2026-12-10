@@ -2723,7 +2723,8 @@ impl Render for CodeStepApp {
         let screen = if self.screen == AppScreen::Home || self.active_course.is_none() {
             self.render_home(&metrics, cx).into_any_element()
         } else if self.challenge_is_open() {
-            self.render_challenge(&metrics, cx).into_any_element()
+            self.render_challenge(&metrics, window, cx)
+                .into_any_element()
         } else {
             self.render_workspace(&metrics, window, cx)
                 .into_any_element()
