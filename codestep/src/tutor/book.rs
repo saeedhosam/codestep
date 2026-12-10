@@ -377,34 +377,35 @@ mod tests {
     }
 
     #[test]
-    fn control_flow_keeps_complete_examples_in_seven_checkpoints() {
+    fn control_flow_runs_each_example_in_its_own_lesson() {
         let course = codestep::courses::bundled_courses().remove(0);
         let chapter = 2;
         let path = "src/main.rs";
-        let index = course.chapters[chapter]
+        let examples: Vec<_> = course.chapters[chapter]
             .lessons
             .iter()
-            .position(|lesson| lesson.id == "rb_c3e05")
-            .unwrap();
-        let (files, _) = crate::build_lesson_sessions(&course, chapter, index, None, None);
-        let session = &files[path];
-        let mut steps = Vec::new();
-        walk_file("rb_c3e05", path, session, &mut steps);
-        assert_eq!(
-            steps.len(),
-            7,
-            "{:?}",
-            steps.iter().map(Checkpoint::cue).collect::<Vec<_>>()
-        );
-        assert_eq!(steps[1].cue(), "Stop at the first matching branch");
-        assert!(steps.iter().all(|step| step.note.is_some()));
-        let ladder = &session.target_lines[steps[1].from..=steps[1].through];
-        assert!(
-            ladder
-                .iter()
-                .any(|line| line.contains("else if number % 3"))
-        );
-        assert!(ladder.iter().any(|line| line.contains("or 2")));
+            .enumerate()
+            .filter(|(_, lesson)| lesson.id.starts_with("rb_c3e05"))
+            .collect();
+        assert_eq!(examples.len(), 7);
+        for ((index, lesson), expected) in examples.into_iter().zip([
+            "condition was true",
+            "else if number % 3",
+            "let number = if",
+            "break counter * 2",
+            "while number != 0",
+            "for element in a",
+            "for number in (1..4).rev()",
+        ]) {
+            assert!(lesson.blank_slate);
+            let (mut files, _) = crate::build_lesson_sessions(&course, chapter, index, None, None);
+            let s = files.get_mut(path).unwrap();
+            s.auto_complete();
+            let source = s.assemble_source();
+            assert!(source.contains(expected), "{}", lesson.id);
+            assert_eq!(source.matches("fn main()").count(), 1);
+            assert!(!(source.contains("for number") && source.contains("while number")));
+        }
     }
 
     #[test]
@@ -412,7 +413,15 @@ mod tests {
         let course = codestep::courses::bundled_courses().remove(0);
         let chapter = 2;
         let path = "src/main.rs";
-        let (mut files, _) = crate::build_lesson_sessions(&course, chapter, 1, None, None);
+        let index = |id: &str| {
+            course.chapters[chapter]
+                .lessons
+                .iter()
+                .position(|l| l.id == id)
+                .unwrap()
+        };
+        let (mut files, _) =
+            crate::build_lesson_sessions(&course, chapter, index("rb_c3e02"), None, None);
         let guide = |files: &BTreeMap<String, TypingSession>| {
             guidance(chapter, "rb_c3e02", path, files, false, Run::Idle).unwrap()
         };
@@ -425,7 +434,13 @@ mod tests {
         files.get_mut(path).unwrap().auto_complete();
         assert_eq!(guide(&files).step, 2);
 
-        let (files, _) = crate::build_lesson_sessions(&course, chapter, 4, None, None);
+        let (files, _) = crate::build_lesson_sessions(
+            &course,
+            chapter,
+            index("rb_c3e02_booleans_chars"),
+            None,
+            None,
+        );
         let session = &files[path];
         for literal in ["'ℤ'", "'😻'"] {
             let row = session

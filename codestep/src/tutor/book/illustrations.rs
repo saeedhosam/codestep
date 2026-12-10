@@ -24,7 +24,7 @@ src/main.rs
 Cargo builds the source. The resulting program prints the greeting."#,
     },
     Illustration {
-        lesson: "rb_c3e03",
+        lesson: "rb_c3e03_block_value",
         file: "src/main.rs",
         title: "Block Expression",
         markdown: r#"```text
@@ -36,7 +36,7 @@ x + 1;          →    ()
 With `x = 3`, the last expression gives the block its value. A semicolon inside the block leaves it with `()` (unit); the semicolon after `}` still ends the `let` statement."#,
     },
     Illustration {
-        lesson: "rb_c4e02",
+        lesson: "rb_c4e02_last_use",
         file: "src/main.rs",
         title: "Non-Lexical Lifetimes",
         markdown: r#"```text
@@ -50,7 +50,7 @@ r3:                ●━━━━
 The two shared borrows end after their last use. The mutable borrow can start even though all three names are in the same block."#,
     },
     Illustration {
-        lesson: "rb_c8e02",
+        lesson: "rb_c8e02_utf8",
         file: "src/main.rs",
         title: "Bytes, Not Characters",
         markdown: r#"```text

@@ -53,7 +53,7 @@ static CHALLENGES: &[ChallengeSpec] = &[
     },
     ChallengeSpec {
         id: "rb_c3_challenge_total_minutes",
-        after_lesson: "rb_c3e03",
+        after_lesson: "rb_c3e03_returns",
         kind: ChallengeKind::TotalMinutes,
         title: "Turnaround timer",
         prompt: "A turnaround schedule gives hours and minutes separately. Write fn total_minutes(hours: i32, minutes: i32) -> i32 so another part of the program gets the total minutes. Inputs are nonnegative and minutes are 0–59. Return the number; don't print it. For example, (1, 15) returns 75 and (0, 45) returns 45.",

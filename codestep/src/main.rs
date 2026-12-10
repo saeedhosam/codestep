@@ -6,6 +6,7 @@ pub(crate) use codestep::{
 mod challenge;
 mod data_types_progress;
 mod home;
+mod pacing_progress;
 mod preview;
 mod selection;
 mod shortcuts;
@@ -555,7 +556,7 @@ impl CodeStepApp {
         let Some(cp) = saved else {
             return (0, total_lessons);
         };
-        let cp = data_types_progress::migrate(course, cp);
+        let cp = pacing_progress::migrate(course, cp);
         let mut completed = 0usize;
         for (ch_idx, chapter) in course.chapters.iter().enumerate() {
             for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
@@ -608,7 +609,7 @@ impl CodeStepApp {
             .get(&course.slug)
             .cloned()
             .unwrap_or_default();
-        let saved_course = data_types_progress::migrate(&course, &saved_course);
+        let saved_course = pacing_progress::migrate(&course, &saved_course);
 
         let candidate_chapter = saved_course
             .selected_chapter

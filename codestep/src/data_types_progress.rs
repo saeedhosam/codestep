@@ -124,7 +124,8 @@ mod tests {
 
     #[test]
     fn partial_input_resumes_in_the_matching_new_lesson() {
-        let course = codestep::courses::bundled_courses().remove(0);
+        let course: CourseBundle =
+            serde_json::from_str(include_str!("migrations/rust_book_v11.json")).unwrap();
         let mut old = legacy_session(&course).unwrap();
         let row = old
             .target_lines
@@ -154,7 +155,8 @@ mod tests {
 
     #[test]
     fn completed_input_and_the_old_functions_selection_are_preserved() {
-        let course = codestep::courses::bundled_courses().remove(0);
+        let course: CourseBundle =
+            serde_json::from_str(include_str!("migrations/rust_book_v11.json")).unwrap();
         let mut old = legacy_session(&course).unwrap();
         old.auto_complete();
         let cp = CourseProgress {
