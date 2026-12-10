@@ -34,6 +34,8 @@ pub struct CourseProgress {
     pub selected_chapter: usize,
     #[serde(default, alias = "selected_episode")]
     pub selected_lesson: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_version: Option<u32>,
     #[serde(default, alias = "typed_by_ep")]
     pub typed_by_lesson: HashMap<String, String>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -136,6 +138,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
                 CourseProgress {
                     selected_chapter: legacy.selected_season,
                     selected_lesson: legacy.selected_episode,
+                    bundle_version: None,
                     typed_by_lesson: legacy.typed_by_ep,
                     typed_files_by_lesson: HashMap::new(),
                 },
@@ -314,6 +317,7 @@ mod tests {
             CourseProgress {
                 selected_chapter: 0,
                 selected_lesson: 3,
+                bundle_version: Some(11),
                 typed_by_lesson: HashMap::from([(
                     "e1".to_string(),
                     "println!(\"hi\");".to_string(),
@@ -337,6 +341,7 @@ mod tests {
         let round_trip = parse_progress_json(&raw);
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
         assert_eq!(round_trip.courses["rust-cli"].selected_lesson, 3);
+        assert_eq!(round_trip.courses["rust-cli"].bundle_version, Some(11));
         assert_eq!(
             round_trip.courses["rust-cli"].typed_files_by_lesson["e2"]
                 .get("src/a.rs")
