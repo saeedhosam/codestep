@@ -266,10 +266,8 @@ impl CodeStepApp {
             .bg(rgb(chrome::CANVAS))
             .text_color(rgb(chrome::TEXT))
             .font_family(self.code_font_family)
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if this.handle_lesson_navigation(event, window, cx) {
-                    cx.stop_propagation();
-                } else if shortcuts::is_run_key(&event.keystroke) {
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if shortcuts::is_run_key(&event.keystroke) {
                     cx.stop_propagation();
                     if !event.is_held {
                         this.check_challenge(cx);

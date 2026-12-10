@@ -2445,62 +2445,6 @@ impl CodeStepApp {
         )
     }
 
-    pub(crate) fn render_tutor(
-        &self,
-        guidance: &tutor::Guidance,
-        pulse: Option<usize>,
-    ) -> impl IntoElement {
-        let card = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .min_w_0()
-            .w_full()
-            .bg(rgb(chrome::NOTE))
-            .border_1()
-            .border_color(rgb(chrome::LINE))
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .font_family(self.code_font_family)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(chrome::ACCENT))
-                    .child("TUTOR"),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .text_xs()
-                    .whitespace_normal()
-                    .text_color(rgb(chrome::TEXT))
-                    .child(guidance.cue.clone()),
-            );
-        let card = if let Some(sequence) = pulse {
-            card.with_animation(
-                ("tutor-checkpoint", sequence),
-                Animation::new(std::time::Duration::from_millis(1200)),
-                |card, phase| {
-                    let strength = (1.0 - phase).powi(2);
-                    let accent = rgb(chrome::ACCENT);
-                    card.bg(rgb(chrome::NOTE).blend(accent.opacity(0.40 * strength)))
-                        .border_color(rgb(chrome::LINE).blend(accent.opacity(0.95 * strength)))
-                },
-            )
-            .into_any_element()
-        } else {
-            card.into_any_element()
-        };
-        div()
-            .id("lesson-tutor")
-            .flex()
-            .min_w_0()
-            .flex_shrink_0()
-            .child(card)
-    }
-
     fn dismiss_checkpoint_pause(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.checkpoint_pause.dismiss() {
             window.focus(&self.focus_handle, cx);
