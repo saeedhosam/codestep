@@ -39,7 +39,7 @@ fn lesson(id: &str) -> Option<Lesson> {
                 Step {
                     through: r#"println!("Please input your guess.");"#,
                     cue: "Ask the player for a guess.",
-                    note: "`println!` writes a line to the terminal. The `!` means it's a macro. CodeStep has already imported `std::io`, the standard input/output module.",
+                    note: "`println!` writes a line to the terminal. The `!` means it’s a macro. CodeStep has already imported `std::io`, the standard input/output module.",
                 },
                 Step {
                     through: "let mut guess = String::new();",
@@ -49,7 +49,7 @@ fn lesson(id: &str) -> Option<Lesson> {
                 Step {
                     through: r#".expect("Failed to read line");"#,
                     cue: "Read one line into the string.",
-                    note: "`stdin().read_line(&mut guess)` borrows the string mutably and appends the input, including Enter's newline. It returns `Result`: `Ok` holds the byte count; `Err` holds the I/O error. `expect` stops the program with a message on `Err`.",
+                    note: "`io::stdin().read_line(&mut guess)` borrows the string mutably and appends the input, including Enter’s newline. It returns `Result`: `Ok` holds the byte count; `Err` holds the I/O error. `expect` stops the program with a message on `Err`.",
                 },
                 Step {
                     through: r#"println!("You guessed: {guess}");"#,
@@ -85,7 +85,7 @@ fn lesson(id: &str) -> Option<Lesson> {
                 Step {
                     through: r#"let guess: u32 = guess.trim().parse().expect("Please type a number!");"#,
                     cue: "Turn the input text into a number.",
-                    note: "`trim()` removes whitespace, including the newline. Rust can’t compare input text with a number directly. The `u32` annotation tells `parse()` to expect an unsigned 32-bit integer. The new `guess` shadows the string binding; Rust infers the secret’s type from the comparison. `expect` still stops the game on invalid input; you'll fix that next.",
+                    note: "`trim()` removes whitespace, including the newline. Rust can’t compare input text with a number directly. The `u32` annotation tells `parse()` to expect an unsigned 32-bit integer. The new `guess` shadows the string binding; Rust infers the secret’s type from the comparison. `expect` still stops the game on invalid input; you’ll fix that next.",
                 },
                 Step {
                     through: concat!(r#"Ordering::Equal => println!("You win!"),"#, "\n}"),
@@ -103,7 +103,7 @@ fn lesson(id: &str) -> Option<Lesson> {
                 Step {
                     through: r#"let mut guess = String::new();"#,
                     cue: "Start the loop and ask for a fresh guess.",
-                    note: "`loop` repeats until you leave it with `break`. Create a fresh string inside the loop so each line starts empty. The secret stays outside the loop, so it doesn't change on each guess.",
+                    note: "`loop` repeats until you leave it with `break`. Create a fresh string inside the loop so each line starts empty. The secret stays outside the loop, so it doesn’t change on each guess.",
                 },
                 Step {
                     through: "if bytes_read == 0 {\nbreak;\n}",
@@ -142,7 +142,7 @@ Each box is one byte. These examples use LF (`\n`). With CRLF (`\r\n`), Enter ad
                 },
             ],
             run: "Run and try text, then narrow down the secret.",
-            run_note: "Try **abc** to check that bad input doesn't stop the game. Then start at **50** and halve the remaining range after each hint. A correct guess should end the loop.",
+            run_note: "Try **abc** to check that bad input doesn’t stop the game. Then start at **50** and halve the remaining range after each hint. A correct guess should end the loop.",
             done_note: "You built a guessing game with input, randomness, comparisons, and retries.",
             output_prefix: "You win!",
         },

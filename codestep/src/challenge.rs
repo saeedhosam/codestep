@@ -38,10 +38,10 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Open the desk",
-        prompt: "Your terminal is the sign at a fictional travel desk. Write a Rust program that prints these two lines, in order, with no extra text:\n\nDepartures desk\nOpen for check-in",
+        prompt: "Write a complete Rust program that prints a two-line travel desk sign to standard output, in order, with exact spelling, capitalization, and no extra text:\n\nDepartures desk\nOpen for check-in",
         hints: &[
-            "A standalone Rust program starts in main.",
-            "Use the printing macro from Hello, Cargo! to print one line at a time.",
+            "Every standalone Rust executable starts in fn main() { ... }.",
+            "Call println!(...) twice inside main—once for each line—so each line ends with a newline.",
         ],
     },
     ChallengeSpec {
@@ -52,10 +52,10 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "One guess",
-        prompt: "The secret number is 50. Read one integer from standard input, then print only Too low, Too high, or Correct. No loop or random number needed. Aim for 10 minutes.",
+        prompt: "The secret number is 50. Write a program with fn main() that reads one integer from standard input, then prints only Too low, Too high, or Correct. No loop or random number is needed.",
         hints: &[
-            "Read a line into a String. Trim the newline before you parse the number.",
-            "Compare the number with 50 using if / else or match.",
+            "Read one line into a mutable String, then trim the newline before parsing it into an integer.",
+            "Compare the parsed number against 50 with match and cmp (or if / else) and print the exact label.",
         ],
     },
     ChallengeSpec {

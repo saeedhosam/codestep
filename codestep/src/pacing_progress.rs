@@ -74,24 +74,29 @@ pub(super) fn migrate<'a>(
             let mut complete = true;
             for (path, new_session) in &mut new_sessions {
                 if let Some(old_session) = old_sessions.get(path) {
-                    let row_map = layout.and_then(|m| m.rows.get(path));
-                    for row in 0..new_session.lines.len() {
-                        if !new_session.lines[row].is_editable() {
-                            continue;
-                        }
-                        let old_row = match row_map {
-                            Some(map) => map.get(row).and_then(|r| r.checked_sub(1)),
-                            None => Some(row),
-                        };
-                        let Some(old_row) = old_row else {
-                            // Newly introduced scaffolding is not learner work.
-                            continue;
-                        };
-                        if new_session.target_source_line(row)
-                            == old_session.target_source_line(old_row)
-                            && let Some(buffer) = old_session.line_buffers.get(old_row)
-                        {
-                            new_session.restore_legacy_line(row, buffer);
+                    let old_stats = old_session.stats();
+                    if old_stats.target_chars > 0 && old_stats.is_complete {
+                        new_session.auto_complete();
+                    } else {
+                        let row_map = layout.and_then(|m| m.rows.get(path));
+                        for row in 0..new_session.lines.len() {
+                            if !new_session.lines[row].is_editable() {
+                                continue;
+                            }
+                            let old_row = match row_map {
+                                Some(map) => map.get(row).and_then(|r| r.checked_sub(1)),
+                                None => Some(row),
+                            };
+                            let Some(old_row) = old_row else {
+                                // Newly introduced scaffolding is not learner work.
+                                continue;
+                            };
+                            if new_session.target_source_line(row)
+                                == old_session.target_source_line(old_row)
+                                && let Some(buffer) = old_session.line_buffers.get(old_row)
+                            {
+                                new_session.restore_legacy_line(row, buffer);
+                            }
                         }
                     }
                 }
