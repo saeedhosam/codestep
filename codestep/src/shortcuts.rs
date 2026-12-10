@@ -27,6 +27,7 @@ const EDITING: &[(&str, &str)] = &[
     ("Home / End", "Start / end of line"),
     ("Backspace / Del", "Delete a character"),
     ("Ctrl+W", "Delete previous word"),
+    ("F2", "Read inline explanations for the active file"),
     ("Esc", "Close the current overlay"),
 ];
 

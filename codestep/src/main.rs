@@ -5,7 +5,10 @@ pub(crate) use codestep::{
 };
 mod challenge;
 mod data_types_progress;
+#[cfg(feature = "desktop-smoke")]
+mod desktop_smoke;
 mod home;
+mod keyboard_notes;
 mod lesson_illustration;
 mod pacing_progress;
 mod preview;
@@ -417,8 +420,14 @@ impl CodeStepApp {
             pending_terminal_scroll: false,
             last_viewport_width: 0.0,
         };
-        app.refresh_catalog(cx);
-        app.schedule_catalog_refresh(cx);
+        #[cfg(feature = "desktop-smoke")]
+        let smoke = storage::desktop_smoke_data_dir().is_some();
+        #[cfg(not(feature = "desktop-smoke"))]
+        let smoke = false;
+        if !smoke {
+            app.refresh_catalog(cx);
+            app.schedule_catalog_refresh(cx);
+        }
         app
     }
 
@@ -1714,6 +1723,15 @@ impl CodeStepApp {
             return;
         }
 
+        if event.keystroke.key == "f2"
+            && !self.preview_open
+            && self.viewing_file.is_none()
+            && self.focus_handle.is_focused(window)
+        {
+            self.open_keyboard_notes(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.route_guided_vim(&event.keystroke, window, cx) {
             cx.stop_propagation();
             return;
@@ -3319,7 +3337,13 @@ fn dock_label(label: &'static str, active: bool) -> impl IntoElement {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some("--download")
+    let first_arg = args.next();
+    #[cfg(feature = "desktop-smoke")]
+    if first_arg.as_deref() == Some("--desktop-smoke") {
+        desktop_smoke::run(args.next().as_deref() == Some("resume"));
+        return;
+    }
+    if first_arg.as_deref() == Some("--download")
         && let Some(slug) = args.next()
     {
         match download_course(&slug) {

@@ -150,7 +150,18 @@ fn app_data_root(app_folder: &str) -> Option<PathBuf> {
 /// - macOS: `~/Library/Application Support/codestep`
 /// - Windows: `%APPDATA%\codestep`
 pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(feature = "desktop-smoke")]
+    if let Some(path) = desktop_smoke_data_dir() {
+        return Some(path);
+    }
     app_data_root("codestep")
+}
+
+#[cfg(feature = "desktop-smoke")]
+pub fn desktop_smoke_data_dir() -> Option<PathBuf> {
+    std::env::var_os("CODESTEP_SMOKE_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_dir())
 }
 
 pub fn courses_dir() -> Option<PathBuf> {
@@ -166,6 +177,10 @@ pub fn progress_path() -> Option<PathBuf> {
 }
 
 fn legacy_progress_path() -> Option<PathBuf> {
+    #[cfg(feature = "desktop-smoke")]
+    if desktop_smoke_data_dir().is_some() {
+        return None;
+    }
     app_data_root("learn-gpui").map(|d| d.join("progress.json"))
 }
 

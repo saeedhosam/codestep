@@ -77,6 +77,9 @@ jobs:
             libxkbcommon-x11-dev \
             libvulkan-dev
 
+      - name: Smoke-test learner run, challenge, and restart
+        run: cargo test --locked -p codestep --features desktop-smoke --test desktop_smoke
+
       - name: Build release binaries
         run: cargo build --release --locked -p codestep -p codestep-studio --bin codestep --bin codestep-studio
 

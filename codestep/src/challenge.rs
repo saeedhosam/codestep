@@ -144,6 +144,22 @@ impl ChallengeView {
 }
 
 impl CodeStepApp {
+    #[cfg(feature = "desktop-smoke")]
+    pub(crate) fn write_smoke_challenge_draft(
+        &self,
+        source: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.challenge
+            .editor
+            .as_ref()
+            .expect("challenge editor")
+            .update(cx, |state, cx| {
+                gpui::EntityInputHandler::replace_text_in_range(state, None, source, window, cx);
+            });
+    }
+
     pub(crate) fn challenge_is_open(&self) -> bool {
         self.challenge.active.is_some()
     }
