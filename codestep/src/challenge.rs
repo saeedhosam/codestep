@@ -19,13 +19,18 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+mod early_practice;
+
 pub(crate) struct ChallengeSpec {
     pub id: &'static str,
     pub after_lesson: &'static str,
     pub kind: ChallengeKind,
     title: &'static str,
+    starter: &'static str,
     prompt: &'static str,
     hints: &'static [&'static str],
+    #[cfg(test)]
+    reference_solution: Option<&'static str>,
 }
 
 static CHALLENGES: &[ChallengeSpec] = &[
@@ -33,6 +38,9 @@ static CHALLENGES: &[ChallengeSpec] = &[
         id: "rb_c1_challenge_desk_sign",
         after_lesson: "rb_c1e02",
         kind: ChallengeKind::DeskSign,
+        starter: "",
+        #[cfg(test)]
+        reference_solution: None,
         title: "Open the desk",
         prompt: "Your terminal is the sign at a fictional travel desk. Write a Rust program that prints these two lines, in order, with no extra text:\n\nDepartures desk\nOpen for check-in",
         hints: &[
@@ -44,6 +52,9 @@ static CHALLENGES: &[ChallengeSpec] = &[
         id: "rb_c2_challenge_one_guess",
         after_lesson: guessing_game::AFTER_LESSON_ID,
         kind: ChallengeKind::OneGuess,
+        starter: "",
+        #[cfg(test)]
+        reference_solution: None,
         title: "One guess",
         prompt: "The secret number is 50. Read one integer from standard input, then print only Too low, Too high, or Correct. No loop or random number needed. Aim for 10 minutes.",
         hints: &[
@@ -55,6 +66,9 @@ static CHALLENGES: &[ChallengeSpec] = &[
         id: "rb_c3_challenge_total_minutes",
         after_lesson: "rb_c3e03_returns",
         kind: ChallengeKind::TotalMinutes,
+        starter: "",
+        #[cfg(test)]
+        reference_solution: None,
         title: "Turnaround timer",
         prompt: "A turnaround schedule gives hours and minutes separately. Write fn total_minutes(hours: i32, minutes: i32) -> i32 so another part of the program gets the total minutes. Inputs are nonnegative and minutes are 0–59. Return the number; don't print it. For example, (1, 15) returns 75 and (0, 45) returns 45.",
         hints: &[
@@ -90,6 +104,7 @@ pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEn
                 .filter_map(move |(lesson, l)| {
                     CHALLENGES
                         .iter()
+                        .chain(early_practice::EARLY_PRACTICE)
                         .find(|s| {
                             s.after_lesson == l.id && course.slug == guessing_game::COURSE_SLUG
                         })
@@ -148,11 +163,10 @@ impl CodeStepApp {
         self.challenge.active = Some(entry);
         self.selector_open = false;
         self.preview_open = false;
-        let draft = self
-            .challenge
-            .drafts
-            .get(entry.spec.id)
-            .map_or_else(String::new, |saved| saved.draft.clone());
+        let draft = self.challenge.drafts.get(entry.spec.id).map_or_else(
+            || entry.spec.starter.to_owned(),
+            |saved| saved.draft.clone(),
+        );
         let editor = codestep::editor_kit::new_code_editor("rust", "", window, cx);
         if !draft.is_empty() {
             editor.update(cx, |state, cx| state.set_value(draft, window, cx));
@@ -398,18 +412,57 @@ mod tests {
     #[test]
     fn numbering_follows_the_whole_course_without_restarting() {
         let mut course = codestep::courses::bundled_courses().remove(0);
-        let records = entries(&course)
-            .map(|e| (e.chapter, e.number, e.label(), e.spec.kind))
-            .collect::<Vec<_>>();
+        use std::collections::BTreeSet;
+
+        let records = entries(&course).collect::<Vec<_>>();
+        let guided_count: usize = course.chapters[..4].iter().map(|c| c.lessons.len()).sum();
+        assert_eq!(guided_count, 40);
+        assert_eq!(records.len(), 36);
         assert_eq!(
-            records,
+            records
+                .iter()
+                .map(|entry| entry.spec.id)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            records.len(),
+            "every saved challenge needs its own stable id",
+        );
+        for (index, entry) in records.iter().enumerate() {
+            assert_eq!(entry.number, index + 1);
+            assert_eq!(entry.label(), format!("Challenge #{}", index + 1));
+            assert_eq!(
+                course.chapters[entry.chapter].lessons[entry.lesson].id,
+                entry.spec.after_lesson,
+            );
+        }
+        assert_eq!(
+            records
+                .iter()
+                .filter(|entry| entry.spec.reference_solution.is_none())
+                .map(|entry| (entry.spec.id, entry.spec.after_lesson))
+                .collect::<Vec<_>>(),
             [
-                (0, 1, "Challenge #1".into(), ChallengeKind::DeskSign),
-                (1, 2, "Challenge #2".into(), ChallengeKind::OneGuess),
-                (2, 3, "Challenge #3".into(), ChallengeKind::TotalMinutes),
-            ]
+                ("rb_c1_challenge_desk_sign", "rb_c1e02"),
+                ("rb_c2_challenge_one_guess", "rb_s2g04"),
+                ("rb_c3_challenge_total_minutes", "rb_c3e03_returns"),
+            ],
         );
         course.slug = "custom".into();
         assert!(entries(&course).next().is_none());
+    }
+
+    #[test]
+    fn early_exercises_accept_reference_solutions_but_not_unedited_starters() {
+        for spec in early_practice::EARLY_PRACTICE {
+            let cancel = AtomicBool::new(false);
+            let correct = guessing_game::check_challenge(
+                spec.kind,
+                spec.reference_solution.expect("a reference solution"),
+                &cancel,
+            );
+            assert!(correct.passed, "{}: {}", spec.id, correct.message);
+            let starter = guessing_game::check_challenge(spec.kind, spec.starter, &cancel);
+            assert!(!starter.passed, "{}: {}", spec.id, starter.message);
+        }
     }
 }
