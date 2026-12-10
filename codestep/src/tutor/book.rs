@@ -271,6 +271,16 @@ mod tests {
                     .unwrap_or_else(|| panic!("No guide for {}", lesson.id))
                 };
                 for (path, file) in &files {
+                    for line in file.lines.iter().filter(|line| line.is_editable()) {
+                        for span in &line.spans {
+                            assert!(
+                                span.text.is_ascii() || span.auto_skip,
+                                "{}: {path} requires typing {:?}",
+                                lesson.id,
+                                span.text
+                            );
+                        }
+                    }
                     let mut steps = Vec::new();
                     walk_file(path, file, &mut steps);
                     for step in steps {
