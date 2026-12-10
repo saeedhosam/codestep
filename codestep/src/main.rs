@@ -4,6 +4,7 @@ pub(crate) use codestep::{
     courses, curriculum, diff, layout, lore, sandbox, storage, syntax, typing,
 };
 mod challenge;
+mod data_types_progress;
 mod home;
 mod preview;
 mod selection;
@@ -550,6 +551,7 @@ impl CodeStepApp {
         let Some(cp) = saved else {
             return (0, total_lessons);
         };
+        let cp = data_types_progress::migrate(course, cp);
         let mut completed = 0usize;
         for (ch_idx, chapter) in course.chapters.iter().enumerate() {
             for (l_idx, lesson) in chapter.lessons.iter().enumerate() {
@@ -595,6 +597,7 @@ impl CodeStepApp {
             .get(&course.slug)
             .cloned()
             .unwrap_or_default();
+        let saved_course = data_types_progress::migrate(&course, &saved_course);
 
         let candidate_chapter = saved_course
             .selected_chapter
@@ -780,6 +783,7 @@ impl CodeStepApp {
                 CourseProgress {
                     selected_chapter: self.selected_chapter,
                     selected_lesson: self.selected_lesson,
+                    bundle_version: Some(course.version),
                     typed_by_lesson: typed_map,
                     typed_files_by_lesson: typed_files_map,
                 },

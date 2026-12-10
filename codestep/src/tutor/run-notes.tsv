@@ -1,7 +1,12 @@
 rb_c1e01	Look for **Hello, world!**. Rust starts at `main`; the `println!` macro writes a line to standard output.
 rb_c1e02	Look for **Hello, Cargo!**. CodeStep builds the existing Cargo project before running it; you don't need to create another project.
 rb_c3e01	Follow the printed values of `x`. Compare reassigning a mutable binding with introducing a new binding using `let`; then notice when the inner scope ends.
-rb_c3e02	Compare the tuple output with the indexed array output. Tuples can hold different types, while an array has one element type and a fixed length.
+rb_c3e02	Find the parsed value **42** in the terminal. The type annotation chooses what number type the text becomes.
+rb_c3e02_floats	Find the line that prints `x` and `y`. The output displays values; the binding declarations tell you the types.
+rb_c3e02_operations	Compare the two division results. Integer division truncates toward zero. Check your prediction for `43 % 5`.
+rb_c3e02_booleans_chars	Look for the two Boolean values and three characters in the last line. A `char` isn’t limited to ASCII.
+rb_c3e02_tuples	Compare the two tuple output lines. One unpacks the fields with a pattern; the other reads them by position.
+rb_c3e02_arrays	The final line uses valid indices 0 and 1. Compare arrays with tuples: an array has a single element type and a fixed length.
 rb_c3e03	Find the labeled measurement in the output. Then find a value returned by a tail expression without a semicolon.
 rb_c3e04	Check that the comments aren't printed. They explain the source to readers, while the statements still control the program's output.
 rb_c3e05	Watch the branch output and the countdown. Compare the explicit stopping conditions of `while` and `loop` with a `for` loop consuming a range.

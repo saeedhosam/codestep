@@ -353,6 +353,35 @@ mod tests {
     }
 
     #[test]
+    fn data_types_parts_keep_the_parse_and_print_pair_and_prefill_unicode() {
+        let course = codestep::courses::bundled_courses().remove(0);
+        let chapter = 2;
+        let path = "src/main.rs";
+        let (mut files, _) = crate::build_lesson_sessions(&course, chapter, 1, None, None);
+        let guide = |files| guidance(chapter, "rb_c3e02", path, files, false, Run::Idle).unwrap();
+        let first = guide(&files);
+        assert_eq!(first.total, 2);
+        assert_eq!(first.region.unwrap().lines_in(path), Some(&(1..=2)));
+        let session = files.get_mut(path).unwrap();
+        session.line_buffers[1] = session.target_lines[1].clone();
+        assert_eq!(guide(&files).step, 1, "parsing alone should not advance");
+        files.get_mut(path).unwrap().auto_complete();
+        assert_eq!(guide(&files).step, 2);
+
+        let (files, _) = crate::build_lesson_sessions(&course, chapter, 4, None, None);
+        let session = &files[path];
+        for literal in ["'ℤ'", "'😻'"] {
+            let row = session
+                .target_lines
+                .iter()
+                .position(|line| line.contains(literal))
+                .unwrap();
+            assert!(!session.lines[row].is_editable());
+            assert!(session.assemble_source().contains(literal));
+        }
+    }
+
+    #[test]
     fn an_earlier_typo_and_a_missing_second_file_both_block_progress() {
         let parse = |source| TypingSession::new(crate::syntax::parse_lesson_source(source));
         let main = "src/main.rs";

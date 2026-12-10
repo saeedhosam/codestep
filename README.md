@@ -20,7 +20,7 @@
 ## Why CodeStep?
 
 - **Hands-on, not passive reading:** Type real code with guided notes. Hover over underlined code for a short explanation when you want one.
-- **Checkpoint tutor:** Work through all 87 Rust Book lessons in short steps. The cue advances as you finish each checkpoint, and the Book pane shows just what you need for that step. Use **Full notes** for the original lesson reading.
+- **Checkpoint tutor:** Work through all 92 Rust Book lessons in short steps. The cue advances as you finish each checkpoint, and the Book pane shows just what you need for that step. Use **Full notes** for the longer explanation and reference.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **App zoom:** Hold Ctrl and scroll to resize the whole learner window, or press `Ctrl+0` to reset. The editor’s font buttons still adjust just the code.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
@@ -37,7 +37,7 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 87 bundled lessons, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 92 bundled lessons, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
 
 **Try it without the ghost text:** In the last lesson of Programming a Guessing Game, choose **Try the guessing-game challenge**. Start with a blank Rust editor and check your program against three inputs. The checker looks at your program’s output, not the way you write it.
 
