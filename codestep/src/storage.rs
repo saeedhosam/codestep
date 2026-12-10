@@ -29,6 +29,14 @@ impl fmt::Display for StorageError {
 impl std::error::Error for StorageError {}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ChallengeProgress {
+    #[serde(default)]
+    pub draft: String,
+    #[serde(default)]
+    pub passed: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CourseProgress {
     #[serde(default, alias = "selected_season")]
     pub selected_chapter: usize,
@@ -36,6 +44,10 @@ pub struct CourseProgress {
     pub selected_lesson: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_challenge: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub challenge_drafts: BTreeMap<String, ChallengeProgress>,
     #[serde(default, alias = "typed_by_ep")]
     pub typed_by_lesson: HashMap<String, String>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
@@ -139,6 +151,8 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
                     selected_chapter: legacy.selected_season,
                     selected_lesson: legacy.selected_episode,
                     bundle_version: None,
+                    selected_challenge: None,
+                    challenge_drafts: BTreeMap::new(),
                     typed_by_lesson: legacy.typed_by_ep,
                     typed_files_by_lesson: HashMap::new(),
                 },
@@ -318,6 +332,14 @@ mod tests {
                 selected_chapter: 0,
                 selected_lesson: 3,
                 bundle_version: Some(11),
+                selected_challenge: Some("challenge".into()),
+                challenge_drafts: BTreeMap::from([(
+                    "challenge".into(),
+                    ChallengeProgress {
+                        draft: "fn main() {}".into(),
+                        passed: true,
+                    },
+                )]),
                 typed_by_lesson: HashMap::from([(
                     "e1".to_string(),
                     "println!(\"hi\");".to_string(),
@@ -342,6 +364,10 @@ mod tests {
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
         assert_eq!(round_trip.courses["rust-cli"].selected_lesson, 3);
         assert_eq!(round_trip.courses["rust-cli"].bundle_version, Some(11));
+        let restored = &round_trip.courses["rust-cli"];
+        assert_eq!(restored.selected_challenge.as_deref(), Some("challenge"));
+        assert_eq!(restored.challenge_drafts["challenge"].draft, "fn main() {}");
+        assert!(restored.challenge_drafts["challenge"].passed);
         assert_eq!(
             round_trip.courses["rust-cli"].typed_files_by_lesson["e2"]
                 .get("src/a.rs")

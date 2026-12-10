@@ -20,6 +20,13 @@ impl CodeStepApp {
     ) -> impl IntoElement {
         let chapter = self.current_chapter();
         let lesson = self.current_lesson();
+        let challenge = self.challenge.active;
+        let entry_title = challenge.map_or_else(|| lesson.title.clone(), |entry| entry.label());
+        let entry_number = if challenge.is_some() {
+            chapter.number.clone()
+        } else {
+            format!("{}/{}", chapter.number, lesson.number)
+        };
         div()
             .flex()
             .flex_row()
@@ -86,14 +93,14 @@ impl CodeStepApp {
                                         div()
                                             .flex_shrink_0()
                                             .text_color(rgb(chrome::MUTED))
-                                            .child(format!("{}/{}", chapter.number, lesson.number)),
+                                            .child(entry_number),
                                     )
                                     .child(
                                         div()
                                             .min_w_0()
                                             .truncate()
                                             .text_color(rgb(chrome::TEXT))
-                                            .child(lesson.title.clone()),
+                                            .child(entry_title),
                                     )
                                     .child(
                                         Icon::new(IconName::ChevronDown)
@@ -114,7 +121,7 @@ impl CodeStepApp {
                     .flex_shrink_0()
                     .gap_2()
                     .when(done, |el| {
-                        el.when_some(self.next_lesson_target(), |el, (nc, nl, label)| {
+                        el.when_some(self.next_practice_label(), |el, label| {
                             el.child(
                                 Button::new("next-lesson-btn")
                                     .rounded(px(0.0))
@@ -123,7 +130,7 @@ impl CodeStepApp {
                                     .label(label)
                                     .tooltip(shortcuts::NEXT_HINT)
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.select_lesson(nc, nl, window, cx);
+                                        this.navigate_practice(true, window, cx);
                                     })),
                             )
                         })
@@ -136,10 +143,18 @@ impl CodeStepApp {
                             .border_1()
                             .border_color(rgba((chrome::ACCENT << 8) | 0x90))
                             .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
-                            .accessibility_label("Run lesson")
+                            .accessibility_label(if challenge.is_some() {
+                                "Check solution"
+                            } else {
+                                "Run lesson"
+                            })
                             .tooltip(shortcuts::RUN_HINT)
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.trigger_run(window, cx);
+                                if this.challenge_is_open() {
+                                    this.check_challenge(cx);
+                                } else {
+                                    this.trigger_run(window, cx);
+                                }
                             })),
                     ),
             )
@@ -161,8 +176,9 @@ impl CodeStepApp {
             let mut lesson_rows = Vec::new();
             if is_expanded {
                 for (lesson_idx, lesson) in chapter.lessons.iter().enumerate() {
-                    let is_selected =
-                        chapter_idx == self.selected_chapter && lesson_idx == self.selected_lesson;
+                    let is_selected = chapter_idx == self.selected_chapter
+                        && lesson_idx == self.selected_lesson
+                        && !self.challenge_is_open();
                     let pct = self.lesson_completion_pct(lesson);
                     let row_id: SharedString = format!("dd-{}", lesson.id).into();
 
@@ -229,8 +245,73 @@ impl CodeStepApp {
                                 Tag::secondary().outline().small().child(format!("{pct}%"))
                             } else {
                                 Tag::secondary().small().child("0%")
-                            }),
+                            })
+                            .into_any_element(),
                     );
+
+                    if let Some(entry) = self.challenge_after(chapter_idx, lesson_idx) {
+                        let selected = self
+                            .challenge
+                            .active
+                            .is_some_and(|e| e.spec.id == entry.spec.id);
+                        let passed = self
+                            .challenge
+                            .drafts
+                            .get(entry.spec.id)
+                            .is_some_and(|draft| draft.passed);
+                        lesson_rows.push(
+                            div()
+                                .id(SharedString::from(format!("dd-{}", entry.spec.id)))
+                                .ml_2()
+                                .px_2p5()
+                                .py_1p5()
+                                .border_1()
+                                .border_color(if selected {
+                                    rgb(chrome::ACCENT)
+                                } else {
+                                    rgba(0x00000000)
+                                })
+                                .bg(if selected {
+                                    rgba(chrome::ACCENT_SOFT)
+                                } else {
+                                    rgba(0x00000000)
+                                })
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_challenge_entry(entry, window, cx);
+                                }))
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .text_color(rgb(if selected {
+                                            chrome::TEXT
+                                        } else {
+                                            chrome::MUTED
+                                        }))
+                                        .child(
+                                            Icon::new(IconName::SquareTerminal)
+                                                .xsmall()
+                                                .text_color(rgb(chrome::ACCENT)),
+                                        )
+                                        .child(entry.label()),
+                                )
+                                .child(if passed {
+                                    Tag::success().outline().small().child("Passed")
+                                } else {
+                                    Tag::secondary().small().child("Practice")
+                                })
+                                .into_any_element(),
+                        );
+                    }
                 }
             }
 

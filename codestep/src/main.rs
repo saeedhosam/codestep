@@ -550,7 +550,7 @@ impl CodeStepApp {
         course: &CourseBundle,
         all_progress: &SavedProgress,
     ) -> (usize, usize) {
-        let total_lessons = course.total_lessons();
+        let total_lessons = course.total_lessons() + challenge::entries(course).count();
         let saved = all_progress.courses.get(&course.slug);
         let Some(cp) = saved else {
             return (0, total_lessons);
@@ -571,6 +571,13 @@ impl CodeStepApp {
                 }
             }
         }
+        completed += challenge::entries(course)
+            .filter(|entry| {
+                cp.challenge_drafts
+                    .get(entry.spec.id)
+                    .is_some_and(|d| d.passed)
+            })
+            .count();
         (completed, total_lessons)
     }
 
@@ -651,6 +658,14 @@ impl CodeStepApp {
 
         self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
+        let resume_challenge = saved_course
+            .selected_challenge
+            .as_deref()
+            .and_then(|id| challenge::entries(&course).find(|e| e.spec.id == id));
+        self.challenge.close();
+        self.challenge
+            .drafts
+            .clone_from(&saved_course.challenge_drafts);
         self.active_course = Some(course);
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -677,14 +692,19 @@ impl CodeStepApp {
         self.readonly_editor = None;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
-        self.persist_progress();
-        window.focus(&self.focus_handle, cx);
-        cx.notify();
+        if let Some(entry) = resume_challenge {
+            self.open_challenge_entry(entry, window, cx);
+        } else {
+            self.persist_progress();
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
     }
 
     pub(crate) fn return_to_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.code_selection.clear();
         self.persist_progress();
+        self.challenge.close();
         self.selector_open = false;
         self.preview_open = false;
         self.clear_note_hover();
@@ -778,8 +798,23 @@ impl CodeStepApp {
                     total > 0 && matched >= total
                 })
                 .count();
-            self.course_progress_cache
-                .insert(course.slug.clone(), (completed, course.total_lessons()));
+            let challenges = challenge::entries(&course).collect::<Vec<_>>();
+            let passed = challenges
+                .iter()
+                .filter(|e| {
+                    self.challenge
+                        .drafts
+                        .get(e.spec.id)
+                        .is_some_and(|d| d.passed)
+                })
+                .count();
+            self.course_progress_cache.insert(
+                course.slug.clone(),
+                (
+                    completed + passed,
+                    course.total_lessons() + challenges.len(),
+                ),
+            );
 
             self.all_progress.last_course = Some(course.slug.clone());
             self.all_progress.courses.insert(
@@ -788,6 +823,8 @@ impl CodeStepApp {
                     selected_chapter: self.selected_chapter,
                     selected_lesson: self.selected_lesson,
                     bundle_version: Some(course.version),
+                    selected_challenge: self.challenge.active.map(|entry| entry.spec.id.to_owned()),
+                    challenge_drafts: self.challenge.drafts.clone(),
                     typed_by_lesson: typed_map,
                     typed_files_by_lesson: typed_files_map,
                 },
@@ -1100,6 +1137,7 @@ impl CodeStepApp {
         }
 
         self.code_selection.clear();
+        self.challenge.close();
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -1526,17 +1564,53 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let target = match shortcuts::lesson_navigation(&event.keystroke) {
-            Some(shortcuts::LessonNavigation::Previous) => self.prev_lesson_target(),
-            Some(shortcuts::LessonNavigation::Next) => {
-                self.next_lesson_target().map(|(c, l, _)| (c, l))
-            }
+        let forward = match shortcuts::lesson_navigation(&event.keystroke) {
+            Some(shortcuts::LessonNavigation::Previous) => false,
+            Some(shortcuts::LessonNavigation::Next) => true,
             None => return false,
         };
-        if let Some((chapter, lesson)) = target {
-            self.select_lesson(chapter, lesson, window, cx);
-        }
+        self.navigate_practice(forward, window, cx);
         true
+    }
+
+    pub(crate) fn next_practice_label(&self) -> Option<&'static str> {
+        if !self.challenge_is_open()
+            && self
+                .challenge_after(self.selected_chapter, self.selected_lesson)
+                .is_some()
+        {
+            Some("Next Challenge")
+        } else {
+            self.next_lesson_target().map(|(_, _, label)| label)
+        }
+    }
+
+    pub(crate) fn navigate_practice(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if forward {
+            if !self.challenge_is_open()
+                && let Some(entry) =
+                    self.challenge_after(self.selected_chapter, self.selected_lesson)
+            {
+                self.open_challenge_entry(entry, window, cx);
+                return;
+            }
+            if let Some((chapter, lesson, _)) = self.next_lesson_target() {
+                self.select_lesson(chapter, lesson, window, cx);
+            }
+        } else if self.challenge_is_open() {
+            self.select_lesson(self.selected_chapter, self.selected_lesson, window, cx);
+        } else if let Some((chapter, lesson)) = self.prev_lesson_target() {
+            if let Some(entry) = self.challenge_after(chapter, lesson) {
+                self.open_challenge_entry(entry, window, cx);
+            } else {
+                self.select_lesson(chapter, lesson, window, cx);
+            }
+        }
     }
 
     fn handle_key_down(
@@ -2685,7 +2759,7 @@ impl Render for CodeStepApp {
         let screen = if self.screen == AppScreen::Home || self.active_course.is_none() {
             self.render_home(&metrics, cx).into_any_element()
         } else if self.challenge_is_open() {
-            self.render_challenge(cx).into_any_element()
+            self.render_challenge(&metrics, cx).into_any_element()
         } else {
             self.render_workspace(&metrics, window, cx)
                 .into_any_element()
@@ -2874,18 +2948,6 @@ impl CodeStepApp {
                                         })),
                                 )
                             })
-                            .when(self.can_open_challenge() && !is_readonly, |row| {
-                                row.child(
-                                    Button::new("try-lesson-challenge")
-                                        .rounded(px(0.0))
-                                        .xsmall()
-                                        .label("Challenge")
-                                        .tooltip("Open the practice challenge for this lesson")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.open_challenge(window, cx);
-                                        })),
-                                )
-                            })
                             .child(
                                 div()
                                     .flex()
@@ -3033,7 +3095,7 @@ impl CodeStepApp {
                                             this.trigger_run(w, cx);
                                         })),
                                 )
-                                .when_some(self.next_lesson_target(), |row, (nc, nl, label)| {
+                                .when_some(self.next_practice_label(), |row, label| {
                                     row.child(
                                         Button::new("inline-next-btn")
                                             .rounded(px(0.0))
@@ -3042,7 +3104,7 @@ impl CodeStepApp {
                                             .label(label)
                                             .tooltip(shortcuts::NEXT_HINT)
                                             .on_click(cx.listener(move |this, _, w, cx| {
-                                                this.select_lesson(nc, nl, w, cx);
+                                                this.navigate_practice(true, w, cx);
                                             })),
                                     )
                                 }),
@@ -3288,6 +3350,28 @@ fn main() {
                     let view = cx.new(CodeStepApp::new);
                     let weak_view = view.downgrade();
                     cx.intercept_keystrokes(move |event, window, cx| {
+                        // A free-code challenge uses the embedded Editor's
+                        // handlers; route these navigation chords before it.
+                        if let Some(direction) = shortcuts::lesson_navigation(&event.keystroke)
+                            && weak_view
+                                .update(cx, |view, cx| {
+                                    if view.screen != AppScreen::Workspace
+                                        || !view.challenge_is_open()
+                                    {
+                                        return false;
+                                    }
+                                    view.navigate_practice(
+                                        matches!(direction, shortcuts::LessonNavigation::Next),
+                                        window,
+                                        cx,
+                                    );
+                                    true
+                                })
+                                .unwrap_or(false)
+                        {
+                            cx.stop_propagation();
+                            return;
+                        }
                         if let Some(change) = zoom::keyboard(&event.keystroke)
                             && weak_view
                                 .update(cx, |view, cx| view.change_app_zoom(change, cx))

@@ -18,6 +18,22 @@ const CASES: [(&str, &str); 3] = [
     ("75\n", "Too high"),
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChallengeKind {
+    OneGuess,
+    DeskSign,
+    TotalMinutes,
+}
+
+const DESK_SIGN: &str = "Departures desk\nOpen for check-in\n";
+const MINUTE_CASES: [(i32, i32, i32); 5] = [
+    (1, 15, 75),
+    (0, 45, 45),
+    (0, 0, 0),
+    (2, 0, 120),
+    (3, 59, 239),
+];
+
 pub struct CheckResult {
     pub passed: bool,
     pub message: String,
@@ -34,19 +50,27 @@ impl CheckResult {
 
 /// Compile the learner's own file once, then run a fresh process for each input.
 pub fn check(source: &str, cancel: &AtomicBool) -> CheckResult {
+    check_challenge(ChallengeKind::OneGuess, source, cancel)
+}
+
+pub fn check_challenge(kind: ChallengeKind, source: &str, cancel: &AtomicBool) -> CheckResult {
     if source.trim().is_empty() {
         return CheckResult::fail("Write some Rust in main.rs before checking.");
     }
     if source.len() > MAX_SOURCE_BYTES {
         return CheckResult::fail("Keep this exercise under 64 KiB of source code.");
     }
-    match check_in_temp_project(source, cancel) {
+    match check_in_temp_project(kind, source, cancel) {
         Ok(result) => result,
         Err(error) => CheckResult::fail(format!("Could not check your code: {error}")),
     }
 }
 
-fn check_in_temp_project(source: &str, cancel: &AtomicBool) -> io::Result<CheckResult> {
+fn check_in_temp_project(
+    kind: ChallengeKind,
+    source: &str,
+    cancel: &AtomicBool,
+) -> io::Result<CheckResult> {
     if cancel.load(Ordering::Relaxed) {
         return Ok(CheckResult::fail("Check cancelled."));
     }
@@ -55,7 +79,11 @@ fn check_in_temp_project(source: &str, cancel: &AtomicBool) -> io::Result<CheckR
         .tempdir()?;
     let dir = std::path::absolute(temp.path())?;
     let main = dir.join("main.rs");
-    fs::write(&main, source)?;
+    if kind == ChallengeKind::TotalMinutes {
+        fs::write(&main, total_minutes_test_source(source))?;
+    } else {
+        fs::write(&main, source)?;
+    }
     let executable = dir.join(format!("{BIN_NAME}{}", std::env::consts::EXE_SUFFIX));
     let mut build = Command::new("rustc");
     build
@@ -68,6 +96,10 @@ fn check_in_temp_project(source: &str, cancel: &AtomicBool) -> io::Result<CheckR
             "-o",
         ])
         .arg(&executable);
+
+    if kind == ChallengeKind::TotalMinutes {
+        build.arg("--test");
+    }
 
     match run_command_with_timeout(build, BUILD_TIMEOUT, cancel, None) {
         Ok((RunTermination::Exited { ok: true, .. }, _, _)) => {}
@@ -85,6 +117,48 @@ fn check_in_temp_project(source: &str, cancel: &AtomicBool) -> io::Result<CheckR
                 "{error}\nMake sure the Rust toolchain is installed and rustc is on your PATH."
             )));
         }
+    }
+
+    if kind != ChallengeKind::OneGuess {
+        let mut command = Command::new(&executable);
+        command.current_dir(&dir);
+        if kind == ChallengeKind::TotalMinutes {
+            command.args(["--test-threads=1", "__codestep_total_minutes_checks::"]);
+        }
+        return Ok(
+            match run_command_with_timeout(command, CASE_TIMEOUT, cancel, None) {
+                Ok((RunTermination::Exited { ok: true, .. }, stdout, _))
+                    if kind == ChallengeKind::DeskSign =>
+                {
+                    desk_sign_result(&stdout)
+                }
+                Ok((RunTermination::Exited { ok: true, .. }, stdout, _)) => {
+                    let summary = format!("test result: ok. {} passed;", MINUTE_CASES.len());
+                    if stdout.lines().any(|line| line.starts_with(&summary)) {
+                        CheckResult {
+                            passed: true,
+                            message: format!("{0}/{0} checks passed", MINUTE_CASES.len()),
+                        }
+                    } else {
+                        CheckResult::fail("The program exited before all checks finished.")
+                    }
+                }
+                Ok((RunTermination::Exited { code, .. }, stdout, stderr)) => {
+                    if kind == ChallengeKind::TotalMinutes {
+                        CheckResult::fail(format!("Some checks failed.\n\n{stdout}{stderr}"))
+                    } else {
+                        CheckResult::fail(format!(
+                            "Your program exited with code {code}.\n{stderr}"
+                        ))
+                    }
+                }
+                Ok((RunTermination::TimedOut, _, _)) => CheckResult::fail(
+                    "The program timed out. Make sure it finishes without waiting for input.",
+                ),
+                Ok((RunTermination::Cancelled, _, _)) => CheckResult::fail("Check cancelled."),
+                Err(error) => CheckResult::fail(error.to_string()),
+            },
+        );
     }
 
     let mut passed = 0;
@@ -131,6 +205,53 @@ fn check_in_temp_project(source: &str, cancel: &AtomicBool) -> io::Result<CheckR
             feedback.join("\n")
         ),
     })
+}
+
+fn desk_sign_result(stdout: &str) -> CheckResult {
+    let actual = stdout.replace("\r\n", "\n");
+    if actual == DESK_SIGN {
+        return CheckResult {
+            passed: true,
+            message: "The desk sign matches both required lines.".into(),
+        };
+    }
+    let expected: Vec<_> = DESK_SIGN.split('\n').collect();
+    let shown: Vec<_> = actual.split('\n').collect();
+    for i in 0..expected.len().max(shown.len()) {
+        let expected = expected.get(i).copied();
+        let shown = shown.get(i).copied();
+        if expected != shown {
+            let show = |line: Option<&str>| {
+                line.map_or_else(
+                    || "<missing>".into(),
+                    |line| format!("{:?}", line.chars().take(120).collect::<String>()),
+                )
+            };
+            return CheckResult::fail(format!(
+                "Line {}: expected {}, got {}. Print exactly the two requested lines.",
+                i + 1,
+                show(expected),
+                show(shown),
+            ));
+        }
+    }
+    unreachable!("unequal output must differ on one line")
+}
+
+fn total_minutes_test_source(source: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut test_source =
+        format!("{source}\n\n#[cfg(test)]\nmod __codestep_total_minutes_checks {{\n");
+    for (hours, minutes, expected) in MINUTE_CASES {
+        writeln!(
+            test_source,
+            "    #[test]\n    fn input_{hours}h_{minutes}m() {{\n        let actual: i32 = super::total_minutes({hours}_i32, {minutes}_i32);\n        assert_eq!(actual, {expected}, \"For {hours} hours and {minutes} minutes\");\n    }}"
+        )
+        .expect("writing to String cannot fail");
+    }
+    test_source.push_str("}\n");
+    test_source
 }
 
 #[cfg(test)]
@@ -203,6 +324,44 @@ fn main() {
             result.message
         );
         assert!(result.message.contains("25: timed out"));
+    }
+
+    #[test]
+    fn desk_sign_requires_exact_lines_and_accepts_windows_newlines() {
+        let ok = check_challenge(
+            ChallengeKind::DeskSign,
+            r#"fn main() { print!("Departures desk\r\nOpen for check-in\r\n"); }"#,
+            &AtomicBool::new(false),
+        );
+        assert!(ok.passed, "{}", ok.message);
+
+        let extra = desk_sign_result("Departures desk\nOpen for check-in\nextra\n");
+        assert!(!extra.passed);
+        assert!(extra.message.contains("Line 3"), "{}", extra.message);
+        assert!(!desk_sign_result("Departures desk\nOpen for check-in").passed);
+    }
+
+    #[test]
+    fn minutes_harness_checks_values_without_running_main() {
+        let result = check_challenge(
+            ChallengeKind::TotalMinutes,
+            "fn main() { panic!(\"Do not run main\"); }\nfn total_minutes(h: i32, m: i32) -> i32 { m + 60 * h }",
+            &AtomicBool::new(false),
+        );
+        assert!(result.passed, "{}", result.message);
+        assert!(result.message.contains("5/5"));
+
+        let result = check_challenge(
+            ChallengeKind::TotalMinutes,
+            "fn total_minutes(_: i32, m: i32) -> i32 { m }",
+            &AtomicBool::new(false),
+        );
+        assert!(!result.passed);
+        assert!(
+            result.message.contains("For 1 hours and 15 minutes"),
+            "{}",
+            result.message
+        );
     }
 
     #[test]

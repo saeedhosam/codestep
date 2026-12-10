@@ -133,8 +133,14 @@ fn split_long_step<'a>(
     }
 }
 
-fn walk_file<'a>(file: &'a str, session: &'a TypingSession, steps: &mut Vec<Checkpoint<'a>>) {
-    const MAX_NOTES_PER_FILE: usize = 5;
+fn walk_file<'a>(
+    lesson: &str,
+    file: &'a str,
+    session: &'a TypingSession,
+    steps: &mut Vec<Checkpoint<'a>>,
+) {
+    // Control Flow deliberately marks seven complete runnable examples.
+    let max_notes = if lesson == "rb_c3e05" { 7 } else { 5 };
     let Some(last) = session.lines.iter().rposition(|line| line.is_editable()) else {
         return;
     };
@@ -157,7 +163,7 @@ fn walk_file<'a>(file: &'a str, session: &'a TypingSession, steps: &mut Vec<Chec
 
     // Spread the notes across longer files. Non-selected annotations stay
     // available on hover, along with the original full lesson notes.
-    let count = notes.len().min(MAX_NOTES_PER_FILE);
+    let count = notes.len().min(max_notes);
     let mut from = 0;
     for idx in 0..count {
         let note_idx = if count == 1 {
@@ -165,7 +171,15 @@ fn walk_file<'a>(file: &'a str, session: &'a TypingSession, steps: &mut Vec<Chec
         } else {
             idx * (notes.len() - 1) / (count - 1)
         };
-        let (line, note) = notes[note_idx];
+        let (mut line, note) = notes[note_idx];
+        if lesson == "rb_c3e05"
+            && idx + 1 == count
+            && session.target_lines[line + 1..=last]
+                .iter()
+                .all(|text| matches!(text.trim(), "" | "}" | "};"))
+        {
+            line = last;
+        }
         from = split_long_step(file, session, from, line, steps);
         steps.push(Checkpoint {
             file,
@@ -200,11 +214,11 @@ pub(super) fn guidance(
     let chapter_page = chapter_page(chapter)?;
     let mut steps = Vec::new();
     if let Some((file, session)) = sessions.get_key_value(active_file) {
-        walk_file(file, session, &mut steps);
+        walk_file(lesson_id, file, session, &mut steps);
     }
     for (file, session) in sessions {
         if file != active_file {
-            walk_file(file, session, &mut steps);
+            walk_file(lesson_id, file, session, &mut steps);
         }
     }
     let total = steps.len() + 1;
@@ -282,7 +296,7 @@ mod tests {
                         }
                     }
                     let mut steps = Vec::new();
-                    walk_file(path, file, &mut steps);
+                    walk_file(&lesson.id, path, file, &mut steps);
                     for step in steps {
                         let typed = (step.from..=step.through)
                             .filter(|&i| {
@@ -360,6 +374,37 @@ mod tests {
             RUN_NOTES.len(),
             "Run notes include unused lesson IDs"
         );
+    }
+
+    #[test]
+    fn control_flow_keeps_complete_examples_in_seven_checkpoints() {
+        let course = codestep::courses::bundled_courses().remove(0);
+        let chapter = 2;
+        let path = "src/main.rs";
+        let index = course.chapters[chapter]
+            .lessons
+            .iter()
+            .position(|lesson| lesson.id == "rb_c3e05")
+            .unwrap();
+        let (files, _) = crate::build_lesson_sessions(&course, chapter, index, None, None);
+        let session = &files[path];
+        let mut steps = Vec::new();
+        walk_file("rb_c3e05", path, session, &mut steps);
+        assert_eq!(
+            steps.len(),
+            7,
+            "{:?}",
+            steps.iter().map(Checkpoint::cue).collect::<Vec<_>>()
+        );
+        assert_eq!(steps[1].cue(), "Stop at the first matching branch");
+        assert!(steps.iter().all(|step| step.note.is_some()));
+        let ladder = &session.target_lines[steps[1].from..=steps[1].through];
+        assert!(
+            ladder
+                .iter()
+                .any(|line| line.contains("else if number % 3"))
+        );
+        assert!(ladder.iter().any(|line| line.contains("or 2")));
     }
 
     #[test]

@@ -9,7 +9,7 @@ rb_c3e02_tuples	Compare the two tuple output lines. One unpacks the fields with 
 rb_c3e02_arrays	The final line uses valid indices 0 and 1. Compare arrays with tuples: an array has a single element type and a fixed length.
 rb_c3e03	Find the labeled measurement in the output. Then find a value returned by a tail expression without a semicolon.
 rb_c3e04	Check that the comments aren't printed. They explain the source to readers, while the statements still control the program's output.
-rb_c3e05	Watch the branch output and the countdown. Compare the explicit stopping conditions of `while` and `loop` with a `for` loop consuming a range.
+rb_c3e05	Check that the divisibility chain prints only divisibility by 3, then look for 5 and 20. Both countdowns should reach 1!, not 0!, before liftoff.
 rb_c4e01	Look for the printed string length. Trace how ownership moves through a function, and why copying the integer doesn't move its original binding.
 rb_c4e02	Find the output after the mutable borrow. A shared borrow allows reading; a mutable borrow gives exclusive access while it is live.
 rb_c4e03	Find the first word and the array slice. Neither slice owns its data, and a string slice must begin and end on UTF-8 character boundaries.
