@@ -385,6 +385,7 @@ impl CodeStepApp {
         pulse: Option<usize>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let popups_enabled = self.all_progress.checkpoint_popups_enabled();
         let showing_checkpoint = !self.book_full && tutor.is_some();
         let checkpoint_note = tutor
             .filter(|_| showing_checkpoint)
@@ -490,6 +491,24 @@ impl CodeStepApp {
                             ),
                         )
                     }),
+            )
+            .child(
+                div().flex_shrink_0().child(
+                    Button::new("toggle-checkpoint-popups")
+                        .toggled(popups_enabled)
+                        .accessibility_label("Checkpoint popups")
+                        .ghost()
+                        .xsmall()
+                        .label(if popups_enabled {
+                            "Checkpoint popups: On"
+                        } else {
+                            "Checkpoint popups: Off"
+                        })
+                        .tooltip("Automatically show Book Notes when a checkpoint starts")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_checkpoint_popups(window, cx);
+                        })),
+                ),
             )
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(

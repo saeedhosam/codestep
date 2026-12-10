@@ -62,8 +62,16 @@ pub struct SavedProgress {
     pub code_font_px: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_zoom_percent: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_popups: Option<bool>,
     #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
+}
+
+impl SavedProgress {
+    pub fn checkpoint_popups_enabled(&self) -> bool {
+        self.checkpoint_popups.unwrap_or(true)
+    }
 }
 
 /// Legacy single-course schema from `learn-gpui/progress.json` for seamless migration.
@@ -135,7 +143,8 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
     if let Ok(parsed) = serde_json::from_str::<SavedProgress>(raw)
         && (!parsed.courses.is_empty()
             || parsed.last_course.is_some()
-            || parsed.app_zoom_percent.is_some())
+            || parsed.app_zoom_percent.is_some()
+            || parsed.checkpoint_popups.is_some())
     {
         return Ok(parsed);
     }
@@ -166,6 +175,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             },
             code_font_px: legacy.code_font_px,
             app_zoom_percent: None,
+            checkpoint_popups: None,
             courses,
         });
     }
@@ -357,6 +367,7 @@ mod tests {
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
             app_zoom_percent: Some(115),
+            checkpoint_popups: None,
             courses,
         };
         let raw = serde_json::to_string(&saved).unwrap();
@@ -421,6 +432,33 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_popups_default_to_on_and_round_trip_without_a_course() {
+        assert!(SavedProgress::default().checkpoint_popups_enabled());
+        for raw in [
+            r#"{"last_course":"rust-the-book","courses":{}}"#,
+            r#"{"selected_season":2}"#,
+        ] {
+            assert!(
+                parse_progress_json_strict(raw)
+                    .unwrap()
+                    .checkpoint_popups_enabled()
+            );
+        }
+
+        for enabled in [false, true] {
+            let saved = SavedProgress {
+                checkpoint_popups: Some(enabled),
+                ..Default::default()
+            };
+            let raw = serde_json::to_string(&saved).unwrap();
+            let restored = parse_progress_json_strict(&raw).unwrap();
+            assert_eq!(restored.checkpoint_popups, Some(enabled));
+            assert_eq!(restored.checkpoint_popups_enabled(), enabled);
+            assert!(restored.courses.is_empty());
+        }
+    }
+
+    #[test]
     fn atomic_save_and_reload_round_trips() {
         let dir =
             std::env::temp_dir().join(format!("codestep-storage-save-test-{}", std::process::id()));
@@ -430,6 +468,7 @@ mod tests {
             last_course: Some("rust-the-book".to_string()),
             code_font_px: 16.0,
             app_zoom_percent: Some(90),
+            checkpoint_popups: Some(false),
             courses: HashMap::new(),
         };
         save_progress_to_path(&path, &saved).unwrap();
@@ -438,6 +477,7 @@ mod tests {
         assert_eq!(reloaded.last_course.as_deref(), Some("rust-the-book"));
         assert_eq!(reloaded.code_font_px, 16.0);
         assert_eq!(reloaded.app_zoom_percent, Some(90));
+        assert!(!reloaded.checkpoint_popups_enabled());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

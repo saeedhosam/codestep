@@ -2445,6 +2445,25 @@ impl CodeStepApp {
         )
     }
 
+    fn toggle_checkpoint_popups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = !self.all_progress.checkpoint_popups_enabled();
+        // Record the current step before enabling, including when inspecting a
+        // read-only file (where automatic checkpoint observation is suspended).
+        if enabled {
+            let (_, _, _, _, _, done) = aggregate_sessions_stats(&self.file_sessions);
+            if let Some(guide) = self.tutor_guidance(done) {
+                self.checkpoint_pause
+                    .observe(guide.step, guide.complete, false);
+            }
+        }
+        self.all_progress.checkpoint_popups = Some(enabled);
+        if !enabled {
+            self.dismiss_checkpoint_pause(window, cx);
+        }
+        self.persist_progress();
+        cx.notify();
+    }
+
     fn dismiss_checkpoint_pause(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.checkpoint_pause.dismiss() {
             window.focus(&self.focus_handle, cx);
@@ -2770,7 +2789,11 @@ impl CodeStepApp {
         if !is_readonly
             && !self.preview_open
             && let Some(guide) = tutor.as_ref()
-            && self.checkpoint_pause.observe(guide.step, guide.complete)
+            && self.checkpoint_pause.observe(
+                guide.step,
+                guide.complete,
+                self.all_progress.checkpoint_popups_enabled(),
+            )
         {
             self.clear_note_hover();
             cx.on_next_frame(window, |this, window, cx| {
