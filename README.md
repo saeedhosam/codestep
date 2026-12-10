@@ -47,13 +47,12 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 ## Where CodeStep is headed
 
-The goal is to take you from your first `cargo run` to building Rust projects you can use. These tracks are planned, not available yet:
+**Build a Rust CLI · Line Ledger** is bundled with CodeStep. Read a local file, handle malformed entries, and finish with a Cargo project you can export, run, and test from your own terminal.
 
-- **Cargo and CLI tools:** Build a small command-line tool that reads a file, handles bad input, and has tests you can run before shipping it.
+These tracks are planned:
+
 - **Desktop apps with GPUI:** Build a small app with real keyboard shortcuts, state, and saved settings.
 - **Graphics with wgpu:** Start with a triangle, then turn it into a tiny interactive scene.
-
-Along the way, learn Rust crates by using them in a project. Start with a practical pair like `clap` and `serde` for the CLI track.
 
 ## Install CodeStep
 

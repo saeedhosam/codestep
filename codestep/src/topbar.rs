@@ -136,6 +136,9 @@ impl CodeStepApp {
                         })
                     })
                     .child(self.render_settings_button(cx))
+                    .when(self.is_export_lesson(), |actions| {
+                        actions.child(self.render_export_button(cx))
+                    })
                     .when(challenge.is_some(), |el| {
                         el.child(
                             Button::new("challenge-check")

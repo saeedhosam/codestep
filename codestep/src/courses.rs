@@ -13,6 +13,8 @@ pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co
 pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnPDw_109Hk1iJ";
 
 const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.json");
+const BUNDLED_LINE_LEDGER_JSON: &str = include_str!("../../courses/line-ledger.json");
+pub const LINE_LEDGER_SLUG: &str = "line-ledger";
 
 #[derive(Deserialize)]
 struct BundledCourseFile {
@@ -28,11 +30,12 @@ pub fn bundled_courses() -> Vec<CourseBundle> {
 fn bundled_catalog() -> &'static [CourseBundle] {
     static BUNDLED: OnceLock<Vec<CourseBundle>> = OnceLock::new();
     BUNDLED.get_or_init(|| {
-        serde_json::from_str::<BundledCourseFile>(BUNDLED_RUST_BOOK_JSON)
-            .ok()
+        [BUNDLED_RUST_BOOK_JSON, BUNDLED_LINE_LEDGER_JSON]
+            .into_iter()
+            .filter_map(|json| serde_json::from_str::<BundledCourseFile>(json).ok())
             .filter(|file| !file.bundle.chapters.is_empty())
-            .map(|file| vec![file.bundle])
-            .unwrap_or_default()
+            .map(|file| file.bundle)
+            .collect()
     })
 }
 

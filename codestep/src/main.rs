@@ -9,6 +9,7 @@ mod home;
 mod lesson_illustration;
 mod pacing_progress;
 mod preview;
+mod project_export;
 mod selection;
 mod settings;
 mod shortcuts;
