@@ -108,12 +108,32 @@ fn lesson(id: &str) -> Option<Lesson> {
                 Step {
                     through: "if bytes_read == 0 {\nbreak;\n}",
                     cue: "Read a line and check for end of input.",
-                    note: "A successful read returns a byte count. **Zero** means end of input, not a blank line. Break out of the loop in that case instead of repeatedly asking for input that will never arrive.",
+                    note: r#"`read_line` appends to the string. `Ok(n)` counts only the **new bytes** from this call.
+
+```text
+Input    Bytes added     Result
+42↵      [4][2][\n]      Ok(3)
+↵        [\n]            Ok(1)
+EOF      (no bytes)      Ok(0)
+```
+
+Each box is one byte. These examples use LF (`\n`). With CRLF (`\r\n`), Enter adds two bytes instead of one.
+
+`Ok(0)` means **end of input**. Zero is a count, not a special byte; the string may still hold earlier text. Break so the loop stops asking for input that won’t arrive."#,
                 },
                 Step {
                     through: "Err(_) => continue,\n};",
                     cue: "Skip invalid input and ask again.",
-                    note: "Replace `expect` on the parse with a `match`. `Ok(num)` gives you the number. `Err(_)` ignores the error value and `continue` restarts the loop.",
+                    note: r#"Replace `expect` on `.parse()` with `match` so a bad guess doesn’t end the game.
+
+```text
+.parse()
+  ├─ Ok(num) → use num
+  └─ Err(_)  → continue ↺
+                ask again
+```
+
+`_` ignores the error value. `continue` skips everything below it in this round and goes back to the top of the loop."#,
                 },
                 Step {
                     through: concat!(r#"println!("You win!");"#, "\nbreak;\n}"),
