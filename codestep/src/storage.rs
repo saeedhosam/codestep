@@ -54,6 +54,15 @@ pub struct CourseProgress {
     pub typed_files_by_lesson: HashMap<String, BTreeMap<String, String>>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TypingStyle {
+    Vim,
+    #[default]
+    #[serde(other)]
+    Normal,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SavedProgress {
     #[serde(default)]
@@ -64,11 +73,17 @@ pub struct SavedProgress {
     pub app_zoom_percent: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_popups: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typing_style: Option<TypingStyle>,
     #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
 }
 
 impl SavedProgress {
+    pub fn typing_style(&self) -> TypingStyle {
+        self.typing_style.unwrap_or_default()
+    }
+
     pub fn checkpoint_popups_enabled(&self) -> bool {
         self.checkpoint_popups.unwrap_or(true)
     }
@@ -144,7 +159,8 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
         && (!parsed.courses.is_empty()
             || parsed.last_course.is_some()
             || parsed.app_zoom_percent.is_some()
-            || parsed.checkpoint_popups.is_some())
+            || parsed.checkpoint_popups.is_some()
+            || parsed.typing_style.is_some())
     {
         return Ok(parsed);
     }
@@ -176,6 +192,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             code_font_px: legacy.code_font_px,
             app_zoom_percent: None,
             checkpoint_popups: None,
+            typing_style: None,
             courses,
         });
     }
@@ -368,6 +385,7 @@ mod tests {
             code_font_px: 15.0,
             app_zoom_percent: Some(115),
             checkpoint_popups: None,
+            typing_style: None,
             courses,
         };
         let raw = serde_json::to_string(&saved).unwrap();
@@ -432,6 +450,27 @@ mod tests {
     }
 
     #[test]
+    fn typing_style_defaults_to_normal_and_survives_without_course_data() {
+        let old = parse_progress_json_strict(r#"{"selected_season":2}"#).unwrap();
+        assert_eq!(old.typing_style(), TypingStyle::Normal);
+        let saved = parse_progress_json_strict(r#"{"typing_style":"vim"}"#).unwrap();
+        assert_eq!(saved.typing_style(), TypingStyle::Vim);
+        let serialized = serde_json::to_string(&saved).unwrap();
+        assert_eq!(
+            parse_progress_json_strict(&serialized)
+                .unwrap()
+                .typing_style(),
+            TypingStyle::Vim,
+        );
+        let future = parse_progress_json_strict(
+            r#"{"typing_style":"future","last_course":"rust-the-book"}"#,
+        )
+        .unwrap();
+        assert_eq!(future.typing_style(), TypingStyle::Normal);
+        assert_eq!(future.last_course.as_deref(), Some("rust-the-book"));
+    }
+
+    #[test]
     fn checkpoint_popups_default_to_on_and_round_trip_without_a_course() {
         assert!(SavedProgress::default().checkpoint_popups_enabled());
         for raw in [
@@ -469,6 +508,7 @@ mod tests {
             code_font_px: 16.0,
             app_zoom_percent: Some(90),
             checkpoint_popups: Some(false),
+            typing_style: None,
             courses: HashMap::new(),
         };
         save_progress_to_path(&path, &saved).unwrap();
