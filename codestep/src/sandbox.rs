@@ -2,16 +2,60 @@ use crate::curriculum::{DEFAULT_GPUI_CARGO_TOML, RunnerConfig, RunnerKind};
 use crate::storage::sandbox_root_dir;
 use course_validate::{sync_sandbox_files, validate_lesson_file_set};
 use std::collections::{BTreeMap, HashMap};
-use std::fmt;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use std::{fmt, fs};
 
 pub mod guessing_game;
 pub mod terminal;
+
+const RUST_SETUP_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug)]
+pub enum RustSetupError {
+    Tool { name: &'static str, detail: String },
+    Link(String),
+    Probe(String),
+}
+
+pub fn check_rust_setup() -> Result<(), RustSetupError> {
+    let temp = tempfile::tempdir().map_err(|err| RustSetupError::Probe(err.to_string()))?;
+    for name in ["cargo", "rustc"] {
+        let mut command = Command::new(name);
+        command.current_dir(temp.path()).arg("--version");
+        setup_command(command).map_err(|detail| RustSetupError::Tool { name, detail })?;
+    }
+
+    fs::write(temp.path().join("main.rs"), "fn main() {}\n")
+        .map_err(|err| RustSetupError::Probe(err.to_string()))?;
+    let mut command = Command::new("rustc");
+    command
+        .current_dir(temp.path())
+        .args(["--edition=2024", "main.rs", "-o"])
+        .arg(format!("setup-check{}", std::env::consts::EXE_SUFFIX));
+    setup_command(command).map_err(RustSetupError::Link)
+}
+
+fn setup_command(command: Command) -> Result<(), String> {
+    match run_command_with_timeout(command, RUST_SETUP_TIMEOUT, &AtomicBool::new(false), None) {
+        Ok((RunTermination::Exited { ok: true, .. }, _, _)) => Ok(()),
+        Ok((RunTermination::Exited { code, .. }, stdout, stderr)) => {
+            let detail = if stderr.trim().is_empty() {
+                &stdout
+            } else {
+                &stderr
+            };
+            Err(format!("Exited with code {code}. {}", detail.trim()))
+        }
+        Ok((RunTermination::TimedOut, _, _)) => Err("The command timed out.".into()),
+        Ok((RunTermination::Cancelled, _, _)) => Err("The check was cancelled.".into()),
+        Err(err) => Err(err.to_string()),
+    }
+}
 
 const CARGO_COLD_BUILD_TIMEOUT: Duration = Duration::from_secs(180);
 const CARGO_RUN_TIMEOUT: Duration = Duration::from_secs(20);
@@ -710,6 +754,11 @@ pub fn run_course_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rust_setup_finds_the_toolchain_and_links_a_binary() {
+        check_rust_setup().unwrap();
+    }
 
     #[test]
     fn detects_offline_dependency_failures() {

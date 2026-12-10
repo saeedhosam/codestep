@@ -169,6 +169,7 @@ impl CodeStepApp {
                             .flex()
                             .flex_col()
                             .gap_4()
+                            .child(self.render_rust_setup(cx))
                             .child(settings_section(
                                 "Code editor theme",
                                 "Changes the editor colors in lessons and challenges. The surrounding app keeps its current theme.",

@@ -9,6 +9,7 @@ mod home;
 mod lesson_illustration;
 mod pacing_progress;
 mod preview;
+mod rust_setup;
 mod selection;
 mod settings;
 mod shortcuts;
@@ -106,6 +107,7 @@ struct CheckpointRail {
 pub(crate) struct CodeStepApp {
     pub(crate) screen: AppScreen,
     settings_open: bool,
+    rust_setup: rust_setup::SetupState,
     pub(crate) installed_courses: Vec<CourseBundle>,
     pub(crate) remote_catalog: Vec<CourseSummary>,
     pub(crate) catalog_loading: bool,
@@ -353,6 +355,7 @@ impl CodeStepApp {
         let mut app = Self {
             screen: AppScreen::Home,
             settings_open: false,
+            rust_setup: rust_setup::SetupState::default(),
             installed_courses,
             remote_catalog: Vec::new(),
             catalog_loading: false,

@@ -137,6 +137,7 @@ impl CodeStepApp {
                     .flex()
                     .flex_col()
                     .gap_5()
+                    .child(self.render_rust_setup(cx))
                     .when_some(continue_course, |body, course| {
                         let slug = course.slug.clone();
                         let (done_lessons, total_lessons) = self.course_lesson_progress(course);
