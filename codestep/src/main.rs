@@ -195,7 +195,11 @@ fn build_lesson_sessions(
             .into_iter()
             .filter(|line| !line.is_removed())
             .collect();
-        let mut session = TypingSession::new(specs);
+        let mut session = if course.language.eq_ignore_ascii_case("rust") && path.ends_with(".rs") {
+            TypingSession::new_guided_rust(specs)
+        } else {
+            TypingSession::new(specs)
+        };
         let saved = saved_files
             .and_then(|files| files.get(path))
             .map(String::as_str)
@@ -2134,6 +2138,16 @@ impl CodeStepApp {
                     .text_color(rgb(chrome::ACCENT))
                     .text_xs()
                     .child("↵")
+                    .into_any_element(),
+            );
+        }
+
+        if let Some(comment) = session.comment_suffix(line_idx) {
+            span_elements.push(
+                div()
+                    .pl_2()
+                    .text_color(rgb(chrome::COMMENT))
+                    .child(comment.trim_start().to_owned())
                     .into_any_element(),
             );
         }

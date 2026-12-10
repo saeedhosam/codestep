@@ -72,12 +72,14 @@ pub(super) fn migrate<'a>(
         let Some(session) = files.get_mut(PATH) else {
             return Cow::Borrowed(progress);
         };
-        for (row, line) in session.lines.iter().enumerate() {
-            if line.is_editable() {
-                if legacy.target_lines.get(row) != session.target_lines.get(row) {
+        for row in 0..session.lines.len() {
+            if session.lines[row].is_editable() {
+                if legacy.target_lines.get(row).map(String::as_str)
+                    != session.target_source_line(row).as_deref()
+                {
                     return Cow::Borrowed(progress);
                 }
-                session.line_buffers[row].clone_from(&legacy.line_buffers[row]);
+                session.restore_legacy_line(row, &legacy.line_buffers[row]);
             }
         }
         if !session.stats().is_complete && first_unfinished.is_none() {
