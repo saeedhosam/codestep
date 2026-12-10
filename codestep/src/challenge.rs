@@ -148,6 +148,38 @@ impl CodeStepApp {
         self.challenge.active.is_some()
     }
 
+    pub(crate) fn restore_challenge_editor_focus(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some(editor) = &self.challenge.editor {
+            window.focus(&editor.read(cx).focus_handle(cx), cx);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn route_challenge_vim(
+        &mut self,
+        key: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.screen != crate::AppScreen::Workspace
+            || self.settings_open
+            || !self.challenge_is_open()
+            || !self.vim_enabled()
+        {
+            return false;
+        }
+        self.challenge
+            .editor
+            .clone()
+            .is_some_and(|editor| self.route_free_vim(key, editor, window, cx))
+    }
+
     pub(crate) fn challenge_after(&self, chapter: usize, lesson: usize) -> Option<ChallengeEntry> {
         entries(self.active_course()).find(|e| e.chapter == chapter && e.lesson == lesson)
     }
@@ -163,6 +195,7 @@ impl CodeStepApp {
         }
         self.cancel_active_run();
         self.challenge.close();
+        self.reset_vim_mode();
         self.challenge.active = Some(entry);
         self.selector_open = false;
         self.preview_open = false;

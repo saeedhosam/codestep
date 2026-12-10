@@ -154,6 +154,9 @@ impl CodeStepApp {
             .child(
                 header()
                     .child(heading(IconName::FileText, "main.rs"))
+                    .when(self.vim_enabled(), |el| {
+                        el.child(self.render_vim_indicator(false))
+                    })
                     .child(
                         div()
                             .text_color(rgb(if passed {

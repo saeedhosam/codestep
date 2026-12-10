@@ -114,6 +114,7 @@ impl CodeStepApp {
                             .items_center()
                             .gap_2()
                             .when_some(status_tag, |row, tag| row.child(tag))
+                            .child(self.render_settings_button(cx))
                             .child(
                                 Button::new("home-refresh-btn")
                                     .ghost()

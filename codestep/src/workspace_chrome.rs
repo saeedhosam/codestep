@@ -2,7 +2,10 @@
 //! Palette reference (UI colors and TextMate scopes):
 //! https://github.com/evondev/evondev-dracula/blob/388ada2140ec3ea78995308f0d1f4c3ea504ff67/themes/Dracula-high-contrast.json
 
-use crate::syntax::{TokenSpan, palette};
+use crate::{
+    storage::EditorTheme,
+    syntax::{TokenSpan, palette},
+};
 
 use gpui::{App, Axis, div, prelude::*, px, rgb, rgba};
 use gpui_component::{Theme, resizable::ResizablePanelGroup};
@@ -57,6 +60,107 @@ pub fn syntax_color(span: &TokenSpan) -> u32 {
         None if span.text.as_bytes().first().is_some_and(u8::is_ascii_digit) => ACCENT,
         None => TEXT,
     }
+}
+
+/// Editor-only appearance. Application surfaces deliberately keep their current chrome.
+#[derive(Clone, Copy)]
+pub(crate) struct EditorPalette {
+    pub background: u32,
+    pub foreground: u32,
+    pub border: u32,
+    pub accent: u32,
+    pub ghost: u32,
+    pub gutter: u32,
+    pub comment: u32,
+    pub error: u32,
+    pub warning: u32,
+    pub active_line: u32,
+    pub selection: u32,
+    pub caret_fill: u32,
+    graphite: bool,
+}
+
+pub(crate) fn editor_palette(preference: EditorTheme) -> EditorPalette {
+    match preference {
+        EditorTheme::Dracula => EditorPalette {
+            background: EDITOR,
+            foreground: TEXT,
+            border: LINE,
+            accent: ACCENT,
+            ghost: DIM,
+            gutter: MUTED,
+            comment: COMMENT,
+            error: ERROR,
+            warning: WARNING,
+            active_line: ACTIVE_LINE,
+            selection: 0xbd93f94d,
+            caret_fill: ACCENT_SOFT,
+            graphite: false,
+        },
+        EditorTheme::Graphite => EditorPalette {
+            background: 0x15191d,
+            foreground: 0xe8edf2,
+            border: 0x475661,
+            accent: 0x72dac4,
+            ghost: 0x8a96a0,
+            gutter: 0xacbbc7,
+            comment: 0x9babb9,
+            error: 0xff8585,
+            warning: 0xffda88,
+            active_line: 0x41505c79,
+            selection: 0x72dac44d,
+            caret_fill: 0x72dac428,
+            graphite: true,
+        },
+    }
+}
+
+impl EditorPalette {
+    pub fn syntax_color(self, span: &TokenSpan) -> u32 {
+        let original = syntax_color(span);
+        if !self.graphite {
+            return original;
+        }
+        match original {
+            KEYWORD => 0xffac9a,
+            STRING => 0xb4dfa3,
+            TYPE => 0xa4cdff,
+            PARAMETER => 0xffd495,
+            SUCCESS => 0x72dac4,
+            ACCENT => 0xbfb4fd,
+            COMMENT => self.comment,
+            TEXT => self.foreground,
+            preserved => preserved,
+        }
+    }
+}
+
+/// Keep the component-based challenge and read-only file editors in sync with
+/// the guided editor's background, foreground, and gutter treatment.
+pub(crate) fn apply_code_editor_theme(cx: &mut App, preference: EditorTheme) {
+    Theme::update(cx, |theme| configure_code_editor_theme(theme, preference));
+}
+
+fn configure_code_editor_theme(theme: &mut Theme, preference: EditorTheme) {
+    let colors = editor_palette(preference);
+    theme.colors.caret = rgb(colors.accent).into();
+    theme.colors.selection = if colors.graphite {
+        rgba(0x72dac438).into()
+    } else {
+        rgba(0xbd93f938).into()
+    };
+    let highlight = Arc::make_mut(&mut theme.highlight_theme);
+    highlight.name = match preference {
+        EditorTheme::Dracula => "CodeStep · Dracula",
+        EditorTheme::Graphite => "CodeStep · Graphite",
+    }
+    .to_owned();
+    highlight.style.editor_background = Some(rgb(colors.background).into());
+    highlight.style.editor_foreground = Some(rgb(colors.foreground).into());
+    highlight.style.editor_line_number = Some(rgb(colors.gutter).into());
+    highlight.style.editor_active_line_number = Some(rgb(colors.accent).into());
+    highlight.style.editor_active_line = Some(rgba(colors.active_line).into());
+    highlight.style.editor_gutter_background = Some(rgb(colors.background).into());
 }
 
 pub const MONO: &str = if cfg!(target_os = "windows") {
@@ -217,14 +321,7 @@ fn configure_learner_theme(theme: &mut Theme, font: &str) {
     c.scrollbar_thumb = tint(MUTED, 0x65);
     c.scrollbar_thumb_hover = tint(MUTED, 0xa0);
 
-    let highlight = Arc::make_mut(&mut theme.highlight_theme);
-    highlight.name = "CodeStep · Dracula".to_owned();
-    highlight.style.editor_background = Some(color(EDITOR));
-    highlight.style.editor_foreground = Some(color(TEXT));
-    highlight.style.editor_line_number = Some(color(MUTED));
-    highlight.style.editor_active_line_number = Some(color(ACCENT));
-    highlight.style.editor_active_line = Some(rgba(ACTIVE_LINE).into());
-    highlight.style.editor_gutter_background = Some(color(EDITOR));
+    configure_code_editor_theme(theme, EditorTheme::Dracula);
 }
 
 /// Leave the gutter empty at rest. Draw a small square-ended grip on hover
@@ -280,6 +377,32 @@ mod tests {
         assert_eq!(theme.mono_font_family.as_ref(), MONO);
         assert_eq!(theme.radius, px(0.0));
         assert_eq!(theme.radius_lg, px(0.0));
+    }
+
+    #[test]
+    fn changing_editor_theme_does_not_recolor_the_app_canvas() {
+        let mut theme = Theme::default();
+        configure_learner_theme(&mut theme, MONO);
+        let canvas = theme.colors.background;
+        let original = theme.highlight_theme.clone();
+        configure_code_editor_theme(&mut theme, EditorTheme::Graphite);
+        assert_eq!(theme.colors.background, canvas);
+        assert_ne!(
+            theme.highlight_theme.style.editor_background,
+            original.style.editor_background
+        );
+        assert_ne!(
+            theme.highlight_theme.style.editor_line_number,
+            original.style.editor_line_number
+        );
+        let spans = tokenize_rust_line("fn demo() {}");
+        let keyword = spans.iter().find(|span| span.text == "fn").unwrap();
+        assert_ne!(
+            editor_palette(EditorTheme::Graphite).syntax_color(keyword),
+            editor_palette(EditorTheme::Dracula).syntax_color(keyword),
+        );
+        configure_code_editor_theme(&mut theme, EditorTheme::Dracula);
+        assert_eq!(theme.highlight_theme, original);
     }
 
     #[test]

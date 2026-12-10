@@ -135,6 +135,7 @@ impl CodeStepApp {
                             )
                         })
                     })
+                    .child(self.render_settings_button(cx))
                     .when(challenge.is_some(), |el| {
                         el.child(
                             Button::new("challenge-check")
