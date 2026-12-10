@@ -20,7 +20,7 @@
 ## Why CodeStep?
 
 - **Hands-on, not passive reading:** Type real code with guided notes. Hover over underlined code for a short explanation when you want one.
-- **Checkpoint tutor:** Work through all 92 Rust Book lessons in short steps. The cue advances as you finish each checkpoint, and the Book pane shows just what you need for that step. Use **Full notes** for the longer explanation and reference.
+- **Guided checkpoints:** Work through the Rust Book in short steps. Book Notes shows the explanation for the current step; use **Full notes** for the longer reference.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.
 - **App zoom:** Hold Ctrl and scroll to resize the whole learner window, or press `Ctrl+0` to reset. The editor’s font buttons still adjust just the code.
 - **Courses bundled with the app:** Course definitions ship inside the `codestep` binary, so you can browse and start lessons without the catalog. The first run in a sandbox fetches the course's Rust dependencies from crates.io; after that it builds offline.
@@ -31,15 +31,17 @@
 
 Reading a line and writing one are different skills. You can recognize `match` in an example and still get stuck placing its braces, separating the arms, or figuring out why the compiler rejected what you wrote. The faint code keeps you from having to guess the syntax. Typing it lets you notice those details, and running it lets you see what each piece does.
 
-**Typing is practice, not proof.** Tracing a worked example is the first step. The next is to use the same idea in a different problem, from a blank editor, and debug it yourself. The goal is to get comfortable without the guide, not to get fast at copying it.
+**What “muscle memory” buys you:** Your muscles don't store Rust syntax. With practice, familiar movements can become automatic. In [experiments on skilled typing](https://pubmed.ncbi.nlm.nih.gov/20919783/), thinking at the word level helped typists execute the individual keystrokes. That's a reason to practice writing common patterns instead of only looking at them: the mechanics can get more familiar, leaving you one less thing to think about. Those experiments didn't test learning Rust, and getting the keystrokes right doesn't teach you when to use a `match`.
+
+**Typing is practice, not proof.** With faint code you're following a worked example, not recalling it. [Retrieval-practice experiments](https://pubmed.ncbi.nlm.nih.gov/16507066/) found that recalling studied material improved later retention more than rereading it. That's why CodeStep follows guided practice with challenges: start from a blank editor, retrieve what you can, and use compiler feedback to get unstuck. The goal is to build and debug without the guide, not to get fast at copying it.
 
 ## Start here: The Rust Book
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 92 bundled lessons, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 92 guided lessons and 3 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
 
-**Try it without the ghost text:** In the last lesson of Programming a Guessing Game, choose **Try the guessing-game challenge**. Start with a blank Rust editor and check your program against three inputs. The checker looks at your program’s output, not the way you write it.
+**Try it without the ghost text:** Open the lesson browser and choose a numbered **Challenge**. Each opens directly in a blank Rust editor, offers optional hints, and checks behavior rather than matching a reference solution.
 
 > **Book text attribution:** The lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 

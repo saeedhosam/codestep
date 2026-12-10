@@ -474,12 +474,12 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .tooltip(if self.book_full {
-                                        "Show the note for this part of the lesson"
+                                        "Show checkpoint notes"
                                     } else {
                                         "Show the original full lesson notes"
                                     })
                                     .label(if self.book_full {
-                                        "Current note"
+                                        "Checkpoint"
                                     } else {
                                         "Full notes"
                                     })
@@ -491,9 +491,6 @@ impl CodeStepApp {
                         )
                     }),
             )
-            .when_some(tutor, |panel, guide| {
-                panel.child(self.render_tutor(guide, pulse))
-            })
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
                 div()
