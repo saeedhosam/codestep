@@ -19,6 +19,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+mod core_practice;
 mod early_practice;
 
 pub(crate) struct ChallengeSpec {
@@ -105,6 +106,7 @@ pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEn
                     CHALLENGES
                         .iter()
                         .chain(early_practice::EARLY_PRACTICE)
+                        .chain(core_practice::CORE_PRACTICE)
                         .find(|s| {
                             s.after_lesson == l.id && course.slug == guessing_game::COURSE_SLUG
                         })
@@ -417,7 +419,13 @@ mod tests {
         let records = entries(&course).collect::<Vec<_>>();
         let guided_count: usize = course.chapters[..4].iter().map(|c| c.lessons.len()).sum();
         assert_eq!(guided_count, 40);
-        assert_eq!(records.len(), 36);
+        assert_eq!(records.len(), 86);
+        assert_eq!(
+            (4..10)
+                .map(|c| records.iter().filter(|entry| entry.chapter == c).count())
+                .collect::<Vec<_>>(),
+            [4, 9, 3, 12, 7, 15],
+        );
         assert_eq!(
             records
                 .iter()
@@ -452,8 +460,11 @@ mod tests {
     }
 
     #[test]
-    fn early_exercises_accept_reference_solutions_but_not_unedited_starters() {
-        for spec in early_practice::EARLY_PRACTICE {
+    fn exercises_accept_reference_solutions_but_not_unedited_starters() {
+        for spec in early_practice::EARLY_PRACTICE
+            .iter()
+            .chain(core_practice::CORE_PRACTICE)
+        {
             let cancel = AtomicBool::new(false);
             let correct = guessing_game::check_challenge(
                 spec.kind,
