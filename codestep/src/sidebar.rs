@@ -495,6 +495,8 @@ impl CodeStepApp {
             .child(
                 div().flex_shrink_0().child(
                     Button::new("toggle-checkpoint-popups")
+                        .toggled(popups_enabled)
+                        .accessibility_label("Checkpoint popups")
                         .ghost()
                         .xsmall()
                         .label(if popups_enabled {
