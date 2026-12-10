@@ -423,7 +423,8 @@ mod tests {
         assert!(rendered.starts_with(&guidance.note));
         assert!(!rendered.contains("Checkpoint"));
         assert!(
-            rendered.ends_with("https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html)")
+            rendered
+                .ends_with("https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html)")
         );
     }
 
