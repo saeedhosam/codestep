@@ -378,6 +378,8 @@ impl CodeStepApp {
 
         div().absolute().top_full().left_0().mt_2().child(
             deferred(
+                // Keep the blocking hitbox outside the scrollable. Putting it
+                // on the wrapped content blocks its own scroll area's hitbox.
                 div()
                     .id("lesson-selector-dropdown")
                     .occlude()
@@ -387,18 +389,22 @@ impl CodeStepApp {
                             cx.stop_propagation();
                         }),
                     )
-                    .w(px(metrics.selector_w))
-                    .max_h(px(metrics.selector_max_h))
-                    .p_3()
-                    .bg(rgb(chrome::PANEL))
-                    .border_1()
-                    .border_color(rgb(chrome::ACCENT))
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .overflow_y_scrollbar()
-                    .children(chapter_blocks),
+                    .child(
+                        div()
+                            .id("lesson-selector-scroll")
+                            .w(px(metrics.selector_w))
+                            .max_h(px(metrics.selector_max_h))
+                            .p_3()
+                            .bg(rgb(chrome::PANEL))
+                            .border_1()
+                            .border_color(rgb(chrome::ACCENT))
+                            .shadow_lg()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .overflow_y_scrollbar()
+                            .children(chapter_blocks),
+                    ),
             )
             .with_priority(8),
         )

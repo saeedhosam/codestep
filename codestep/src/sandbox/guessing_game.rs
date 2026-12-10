@@ -23,6 +23,32 @@ pub enum ChallengeKind {
     OneGuess,
     DeskSign,
     TotalMinutes,
+    /// A short function exercise with trusted, course-authored Rust test bodies.
+    Function {
+        support: &'static str,
+        cases: &'static [&'static str],
+    },
+}
+
+const FUNCTION_TEST_MODULE: &str = "__codestep_function_checks";
+const MINUTES_TEST_MODULE: &str = "__codestep_total_minutes_checks";
+
+impl ChallengeKind {
+    fn test_harness(self) -> Option<(&'static str, usize)> {
+        match self {
+            Self::TotalMinutes => Some((MINUTES_TEST_MODULE, MINUTE_CASES.len())),
+            Self::Function { cases, .. } => Some((FUNCTION_TEST_MODULE, cases.len())),
+            Self::DeskSign | Self::OneGuess => None,
+        }
+    }
+
+    fn wrapped_source(self, source: &str) -> String {
+        match self {
+            Self::TotalMinutes => total_minutes_test_source(source),
+            Self::Function { support, cases } => function_test_source(source, support, cases),
+            Self::DeskSign | Self::OneGuess => source.to_owned(),
+        }
+    }
 }
 
 const DESK_SIGN: &str = "Departures desk\nOpen for check-in\n";
@@ -79,11 +105,8 @@ fn check_in_temp_project(
         .tempdir()?;
     let dir = std::path::absolute(temp.path())?;
     let main = dir.join("main.rs");
-    if kind == ChallengeKind::TotalMinutes {
-        fs::write(&main, total_minutes_test_source(source))?;
-    } else {
-        fs::write(&main, source)?;
-    }
+    fs::write(&main, kind.wrapped_source(source))?;
+    let test_harness = kind.test_harness();
     let executable = dir.join(format!("{BIN_NAME}{}", std::env::consts::EXE_SUFFIX));
     let mut build = Command::new("rustc");
     build
@@ -97,7 +120,7 @@ fn check_in_temp_project(
         ])
         .arg(&executable);
 
-    if kind == ChallengeKind::TotalMinutes {
+    if test_harness.is_some() {
         build.arg("--test");
     }
 
@@ -122,8 +145,8 @@ fn check_in_temp_project(
     if kind != ChallengeKind::OneGuess {
         let mut command = Command::new(&executable);
         command.current_dir(&dir);
-        if kind == ChallengeKind::TotalMinutes {
-            command.args(["--test-threads=1", "__codestep_total_minutes_checks::"]);
+        if let Some((module, _)) = test_harness {
+            command.arg("--test-threads=1").arg(format!("{module}::"));
         }
         return Ok(
             match run_command_with_timeout(command, CASE_TIMEOUT, cancel, None) {
@@ -133,18 +156,11 @@ fn check_in_temp_project(
                     desk_sign_result(&stdout)
                 }
                 Ok((RunTermination::Exited { ok: true, .. }, stdout, _)) => {
-                    let summary = format!("test result: ok. {} passed;", MINUTE_CASES.len());
-                    if stdout.lines().any(|line| line.starts_with(&summary)) {
-                        CheckResult {
-                            passed: true,
-                            message: format!("{0}/{0} checks passed", MINUTE_CASES.len()),
-                        }
-                    } else {
-                        CheckResult::fail("The program exited before all checks finished.")
-                    }
+                    let count = test_harness.map_or(0, |(_, count)| count);
+                    harness_result(count, &stdout)
                 }
                 Ok((RunTermination::Exited { code, .. }, stdout, stderr)) => {
-                    if kind == ChallengeKind::TotalMinutes {
+                    if test_harness.is_some() {
                         CheckResult::fail(format!("Some checks failed.\n\n{stdout}{stderr}"))
                     } else {
                         CheckResult::fail(format!(
@@ -238,11 +254,40 @@ fn desk_sign_result(stdout: &str) -> CheckResult {
     unreachable!("unequal output must differ on one line")
 }
 
+fn harness_result(count: usize, stdout: &str) -> CheckResult {
+    let summary = format!("test result: ok. {count} passed;");
+    if count > 0 && stdout.lines().any(|line| line.starts_with(&summary)) {
+        CheckResult {
+            passed: true,
+            message: format!("{count}/{count} checks passed"),
+        }
+    } else {
+        CheckResult::fail("The program exited before all checks finished.")
+    }
+}
+
+fn function_test_source(source: &str, support: &str, cases: &[&str]) -> String {
+    use std::fmt::Write as _;
+
+    let mut test_source = format!(
+        "{source}\n\n{support}\n\n#[cfg(test)]\nmod {FUNCTION_TEST_MODULE} {{\n    use super::*;\n"
+    );
+    for (index, case) in cases.iter().enumerate() {
+        writeln!(
+            test_source,
+            "    #[test]\n    fn case_{}() {{\n        {case}\n    }}",
+            index + 1,
+        )
+        .expect("writing to String cannot fail");
+    }
+    test_source.push_str("}\n");
+    test_source
+}
+
 fn total_minutes_test_source(source: &str) -> String {
     use std::fmt::Write as _;
 
-    let mut test_source =
-        format!("{source}\n\n#[cfg(test)]\nmod __codestep_total_minutes_checks {{\n");
+    let mut test_source = format!("{source}\n\n#[cfg(test)]\nmod {MINUTES_TEST_MODULE} {{\n");
     for (hours, minutes, expected) in MINUTE_CASES {
         writeln!(
             test_source,
@@ -362,6 +407,45 @@ fn main() {
             "{}",
             result.message
         );
+    }
+
+    #[test]
+    fn function_harness_checks_multiple_inputs_without_running_main() {
+        let kind = ChallengeKind::Function {
+            support: "const SHIFT: i32 = 4;",
+            cases: &[
+                "assert_eq!(calculate(0), 4);",
+                "assert_eq!(calculate(2), 6);",
+                "assert_eq!(calculate(-4), 0);",
+            ],
+        };
+        let good = check_challenge(
+            kind,
+            "fn main() { panic!(\"must not run\"); } fn calculate(input: i32) -> i32 { input + SHIFT }",
+            &AtomicBool::new(false),
+        );
+        assert!(good.passed, "{}", good.message);
+        assert!(good.message.contains("3/3 checks passed"));
+
+        let hardcoded = check_challenge(
+            kind,
+            "fn calculate(_: i32) -> i32 { 4 }",
+            &AtomicBool::new(false),
+        );
+        assert!(!hardcoded.passed, "{}", hardcoded.message);
+        assert!(
+            hardcoded.message.contains("case_2"),
+            "{}",
+            hardcoded.message
+        );
+
+        let early_exit = check_challenge(
+            kind,
+            "fn calculate(_: i32) -> i32 { std::process::exit(0); }",
+            &AtomicBool::new(false),
+        );
+        assert!(!early_exit.passed, "{}", early_exit.message);
+        assert!(early_exit.message.contains("before all checks"));
     }
 
     #[test]
