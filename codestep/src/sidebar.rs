@@ -410,12 +410,7 @@ impl CodeStepApp {
             note.with_animation(
                 ("book-checkpoint-note", sequence),
                 Animation::new(std::time::Duration::from_millis(220)),
-                move |note, phase| {
-                    note.opacity(0.7 + 0.3 * phase)
-                        .when(!sequence.is_multiple_of(2), |note| {
-                            note.relative().right(px(10.0 * (1.0 - phase).powi(2)))
-                        })
-                },
+                |note, phase| note.opacity(0.7 + 0.3 * phase),
             )
             .into_any_element()
         } else {
@@ -496,6 +491,9 @@ impl CodeStepApp {
                         )
                     }),
             )
+            .when_some(tutor, |panel, guide| {
+                panel.child(self.render_tutor(guide, pulse))
+            })
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
                 div()

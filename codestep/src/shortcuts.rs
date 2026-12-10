@@ -20,6 +20,7 @@ const WINDOW: &[(&str, &str)] = &[
     ("Ctrl+0", "Reset app zoom"),
 ];
 const EDITING: &[(&str, &str)] = &[
+    ("Drag + Ctrl+C", "Copy selected typed or prefilled code"),
     ("Tab", "Insert suggested text / indent"),
     ("Enter", "Next editable line"),
     ("Arrow keys", "Move the cursor"),
@@ -28,6 +29,24 @@ const EDITING: &[(&str, &str)] = &[
     ("Ctrl+W", "Delete previous word"),
     ("Esc", "Close the current overlay"),
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LessonNavigation {
+    Previous,
+    Next,
+}
+
+pub(crate) fn lesson_navigation(keystroke: &Keystroke) -> Option<LessonNavigation> {
+    let mods = &keystroke.modifiers;
+    if !(mods.control || mods.platform) || mods.alt {
+        return None;
+    }
+    match keystroke.key.as_str() {
+        "," => Some(LessonNavigation::Previous),
+        "." => Some(LessonNavigation::Next),
+        _ => None,
+    }
+}
 
 pub fn is_run_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
@@ -128,6 +147,27 @@ fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> im
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lesson_navigation_uses_only_modified_comma_and_period() {
+        for (key, expected) in [
+            ("ctrl-,", Some(LessonNavigation::Previous)),
+            ("ctrl-.", Some(LessonNavigation::Next)),
+            ("cmd-,", Some(LessonNavigation::Previous)),
+            (",", None),
+            (".", None),
+            ("ctrl-alt-.", None),
+            ("enter", None),
+            ("esc", None),
+            ("ctrl-enter", None),
+        ] {
+            assert_eq!(
+                lesson_navigation(&Keystroke::parse(key).unwrap()),
+                expected,
+                "{key}",
+            );
+        }
+    }
 
     #[test]
     fn run_chord_does_not_capture_terminal_input() {

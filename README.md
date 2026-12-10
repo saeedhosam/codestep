@@ -27,6 +27,12 @@
 
 ![CodeStep’s interactive terminal running the guessing-game lesson and printing You guessed: 42](assets/interactive-terminal.png)
 
+## Why type the code if you can already see it?
+
+Reading a line and writing one are different skills. You can recognize `match` in an example and still get stuck placing its braces, separating the arms, or figuring out why the compiler rejected what you wrote. The faint code keeps you from having to guess the syntax. Typing it lets you notice those details, and running it lets you see what each piece does.
+
+**Typing is practice, not proof.** Tracing a worked example is the first step. The next is to use the same idea in a different problem, from a blank editor, and debug it yourself. The goal is to get comfortable without the guide, not to get fast at copying it.
+
 ## Start here: The Rust Book
 
 | Course | Scope | Runner |

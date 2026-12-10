@@ -1,5 +1,7 @@
 //! Checkpoints for the rest of the bundled Rust Book. Use existing authored
 //! token annotations on editable lines so the Book and hover help stay in sync.
+mod illustrations;
+
 use super::{CheckpointRegion, Guidance, Run};
 use crate::{curriculum::TokenNote, typing::TypingSession};
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -59,22 +61,37 @@ impl Checkpoint<'_> {
         })
     }
 
-    fn note(&self) -> String {
-        let location = format!(
-            "In `{}`, type through line **{}**.",
-            self.file,
-            self.through + 1
-        );
+    fn cue(&self) -> &str {
         match self.note {
-            Some(note) => match &note.title {
-                Some(title) => format!("{location}\n\n**{title}**\n\n{}", note.body),
-                None => format!("{location}\n\n{}", note.body),
-            },
-            None => {
-                location
-                    + "\n\nFinish the editable lines. Prefilled lines are already part of the program."
-            }
+            Some(note) => note
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or("See what this code does"),
+            None => "Put this part together",
         }
+    }
+
+    fn note(&self, lesson_id: &str, active_file: &str) -> String {
+        let body = self.note.map_or(
+            "Follow the marked code. The prefilled code is already part of the program.",
+            |note| note.body.as_str(),
+        );
+        let mut text = if self.file == active_file {
+            body.to_owned()
+        } else {
+            format!("Work in `{}`.\n\n{body}", self.file)
+        };
+        if let Some(illustration) = self
+            .note
+            .and_then(|note| note.title.as_deref())
+            .and_then(|title| illustrations::find(lesson_id, self.file, title.trim()))
+        {
+            text.push_str("\n\n");
+            text.push_str(illustration.markdown);
+        }
+        text
     }
 }
 
@@ -192,15 +209,9 @@ pub(super) fn guidance(
     }
     let total = steps.len() + 1;
     if let Some((step, checkpoint)) = steps.iter().enumerate().find(|(_, step)| !step.matched()) {
-        let line = checkpoint.through + 1;
-        let cue = if sessions.len() > 1 {
-            format!("Type through {}:{line}.", checkpoint.file)
-        } else {
-            format!("Type through line {line}.")
-        };
         return Some(Guidance {
-            cue,
-            note: checkpoint.note(),
+            cue: checkpoint.cue().into(),
+            note: checkpoint.note(lesson_id, active_file),
             step: step + 1,
             total,
             complete: false,
@@ -243,6 +254,7 @@ mod tests {
             .find(|course| course.slug == "rust-the-book")
             .unwrap();
         let mut covered = 0;
+        let mut seen_illustrations = BTreeMap::new();
         for (c, chapter) in course.chapters.iter().enumerate() {
             for (l, lesson) in chapter.lessons.iter().enumerate() {
                 let (mut files, _) = crate::build_lesson_sessions(&course, c, l, None, None);
@@ -270,10 +282,20 @@ mod tests {
                             .count();
                         assert!(typed <= 12, "{}: {path}", lesson.id);
                         assert!(
-                            step.note().split_whitespace().count() <= 130,
-                            "{}",
+                            !step.cue().to_ascii_lowercase().contains("type through"),
+                            "{}: {path}",
                             lesson.id
                         );
+                        let rendered = step.note(&lesson.id, path);
+                        if let Some(note) = step.note {
+                            assert!(rendered.starts_with(&note.body));
+                        }
+                        if rendered.contains("```text\n") {
+                            *seen_illustrations
+                                .entry((lesson.id.clone(), path.clone(), step.cue().to_owned()))
+                                .or_insert(0) += 1;
+                        }
+                        assert!(rendered.split_whitespace().count() <= 130, "{}", lesson.id);
                     }
                 }
                 let first = guide(&files, false, Run::Idle);
@@ -306,6 +328,23 @@ mod tests {
                 assert!(guide(&files, true, Run::Passed).complete, "{}", lesson.id);
             }
         }
+        let expected: BTreeMap<_, _> = illustrations::ALL
+            .iter()
+            .map(|entry| {
+                (
+                    (
+                        entry.lesson.to_owned(),
+                        entry.file.to_owned(),
+                        entry.title.to_owned(),
+                    ),
+                    1,
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen_illustrations, expected,
+            "illustration checkpoint anchors"
+        );
         assert_eq!(
             covered,
             RUN_NOTES.len(),
@@ -331,21 +370,26 @@ mod tests {
             guidance(6, "rb_c7e02", main, files, false, Run::Idle).unwrap()
         };
         let first = guide(&files);
-        assert!(first.cue.contains(main));
+        assert_eq!(first.cue, "Put this part together");
+        assert!(!first.note.contains(main));
         let first_region = first.region.as_ref().unwrap();
         assert_eq!(first_region.lines_in(main), Some(&(0..=1)));
         assert!(first_region.lines_in(module).is_none());
         let session = files.get_mut(main).unwrap();
         session.line_buffers[1] = session.target_lines[1].clone();
-        assert!(
-            guide(&files).cue.contains(main),
+        assert_eq!(
+            guide(&files).step,
+            first.step,
             "a later line must not skip the first one"
         );
         files.get_mut(main).unwrap().auto_complete();
         let second = guide(&files);
         assert_eq!(second.step, 2);
-        assert!(second.cue.contains(module));
-        assert!(second.note.contains("Public function"));
+        assert_eq!(second.cue, "Public function");
+        assert_eq!(
+            second.note,
+            "Work in `src/garden.rs`.\n\nExpose it to the parent."
+        );
         let second_region = second.region.as_ref().unwrap();
         assert!(second_region.lines_in(main).is_none());
         assert_eq!(second_region.lines_in(module), Some(&(0..=0)));
