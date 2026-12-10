@@ -2,11 +2,11 @@
 use super::ChallengeEntry;
 use crate::{CodeStepApp, chrome, layout::LayoutMetrics, shortcuts};
 use gpui::{
-    Context, Div, FontWeight, IntoElement, KeyDownEvent, MouseButton, ScrollHandle, Window, div,
-    prelude::*, px, rgb,
+    Context, Div, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton, ScrollHandle,
+    Window, div, prelude::*, px, rgb,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::Editor;
+use gpui_component::input::{Editor, RopeExt};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
 
@@ -285,8 +285,10 @@ impl CodeStepApp {
         let message = result.map_or("Compiling and checking your draft…", |r| {
             r.message.as_str()
         });
+        let comparisons = result.into_iter().flat_map(|r| &r.comparisons);
+        let lines = message.lines().count() + 3 * comparisons.clone().count();
         panel()
-            .h(px(output_height(height, message.lines().count(), scale)))
+            .h(px(output_height(height, lines, scale)))
             .flex_shrink_0()
             .child(
                 header()
@@ -315,13 +317,61 @@ impl CodeStepApp {
                             .overflow_scroll()
                             .track_scroll(&scroll)
                             .text_sm()
-                            .children(message.lines().map(|line| {
+                            .children(comparisons.map(|comparison| {
+                                div()
+                                    .mb_2()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(comparison.case.clone()),
+                                    )
+                                    .child(format!("Expected  {}", comparison.expected))
+                                    .child(format!("Actual    {}", comparison.actual))
+                            }))
+                            .children(message.lines().enumerate().map(|(index, line)| {
+                                if let Some((row, col)) =
+                                    result.and_then(|r| r.diagnostic_location(line))
+                                {
+                                    return Button::new(("challenge-diagnostic", index))
+                                        .ghost()
+                                        .small()
+                                        .label(line.trim().to_owned())
+                                        .accessibility_label(format!(
+                                            "Go to line {}, column {}",
+                                            row + 1,
+                                            col + 1
+                                        ))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if let Some(editor) = &this.challenge.editor {
+                                                editor.update(cx, |state, cx| {
+                                                    let rope = state.text();
+                                                    if row < rope.lines_len() {
+                                                        let line = rope.slice_line(row).to_string();
+                                                        let byte =
+                                                            line.char_indices().nth(col).map_or(
+                                                                line.trim_end_matches('\r').len(),
+                                                                |(offset, _)| offset,
+                                                            );
+                                                        let pos = rope.offset_to_position(
+                                                            rope.line_start_offset(row) + byte,
+                                                        );
+                                                        state.set_cursor_position(pos, window, cx);
+                                                        window.focus(&state.focus_handle(cx), cx);
+                                                    }
+                                                });
+                                            }
+                                        }))
+                                        .into_any_element();
+                                }
                                 // Preserve indentation and caret placement in Rust
                                 // diagnostics. Wide code excerpts scroll sideways.
                                 div()
                                     .flex_shrink_0()
                                     .whitespace_nowrap()
                                     .child(if line.is_empty() { " " } else { line }.to_owned())
+                                    .into_any_element()
                             })),
                     )
                     .vertical_scrollbar(&scroll)

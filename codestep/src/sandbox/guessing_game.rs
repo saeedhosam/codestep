@@ -63,6 +63,14 @@ const MINUTE_CASES: [(i32, i32, i32); 5] = [
 pub struct CheckResult {
     pub passed: bool,
     pub message: String,
+    pub comparisons: Vec<Comparison>,
+    source_lines: Option<usize>,
+}
+
+pub struct Comparison {
+    pub case: String,
+    pub actual: String,
+    pub expected: String,
 }
 
 impl CheckResult {
@@ -70,7 +78,17 @@ impl CheckResult {
         Self {
             passed: false,
             message: message.into(),
+            comparisons: Vec::new(),
+            source_lines: None,
         }
+    }
+
+    pub fn diagnostic_location(&self, line: &str) -> Option<(usize, usize)> {
+        let source_lines = self.source_lines?;
+        let (line, column) = line.trim().strip_prefix("--> main.rs:")?.split_once(':')?;
+        let line: usize = line.parse().ok()?;
+        let column: usize = column.parse().ok()?;
+        (line <= source_lines).then_some((line.checked_sub(1)?, column.checked_sub(1)?))
     }
 }
 
@@ -127,9 +145,10 @@ fn check_in_temp_project(
     match run_command_with_timeout(build, BUILD_TIMEOUT, cancel, None) {
         Ok((RunTermination::Exited { ok: true, .. }, _, _)) => {}
         Ok((RunTermination::Exited { .. }, _, stderr)) => {
-            return Ok(CheckResult::fail(format!(
-                "Your code didn't compile.\n\n{stderr}"
-            )));
+            return Ok(CheckResult {
+                source_lines: Some(source.split('\n').count()),
+                ..CheckResult::fail(format!("Your code didn't compile.\n\n{stderr}"))
+            });
         }
         Ok((RunTermination::Cancelled, _, _)) => return Ok(CheckResult::fail("Check cancelled.")),
         Ok((RunTermination::TimedOut, _, _)) => {
@@ -161,7 +180,10 @@ fn check_in_temp_project(
                 }
                 Ok((RunTermination::Exited { code, .. }, stdout, stderr)) => {
                     if test_harness.is_some() {
-                        CheckResult::fail(format!("Some checks failed.\n\n{stdout}{stderr}"))
+                        CheckResult {
+                            comparisons: harness_comparisons(&stdout, kind),
+                            ..CheckResult::fail(format!("Some checks failed.\n\n{stdout}{stderr}"))
+                        }
                     } else {
                         CheckResult::fail(format!(
                             "Your program exited with code {code}.\n{stderr}"
@@ -179,6 +201,7 @@ fn check_in_temp_project(
 
     let mut passed = 0;
     let mut feedback = Vec::new();
+    let mut comparisons = Vec::new();
     for (input, expected) in CASES {
         if cancel.load(Ordering::Relaxed) {
             return Ok(CheckResult::fail("Check cancelled."));
@@ -198,6 +221,11 @@ fn check_in_temp_project(
                 feedback.push(format!(
                     "FAIL  {guess}: expected {expected:?}, got {shown:?}"
                 ));
+                comparisons.push(Comparison {
+                    case: format!("Input {guess}"),
+                    actual: format!("{shown:?}"),
+                    expected: format!("{expected:?}"),
+                });
             }
             Ok((RunTermination::Exited { code, .. }, _, stderr)) => {
                 feedback.push(format!("FAIL  {guess}: exit {code}\n{stderr}"));
@@ -220,6 +248,8 @@ fn check_in_temp_project(
             CASES.len(),
             feedback.join("\n")
         ),
+        comparisons,
+        source_lines: None,
     })
 }
 
@@ -229,6 +259,8 @@ fn desk_sign_result(stdout: &str) -> CheckResult {
         return CheckResult {
             passed: true,
             message: "The desk sign matches both required lines.".into(),
+            comparisons: Vec::new(),
+            source_lines: None,
         };
     }
     let expected: Vec<_> = DESK_SIGN.split('\n').collect();
@@ -243,12 +275,19 @@ fn desk_sign_result(stdout: &str) -> CheckResult {
                     |line| format!("{:?}", line.chars().take(120).collect::<String>()),
                 )
             };
-            return CheckResult::fail(format!(
-                "Line {}: expected {}, got {}. Print exactly the two requested lines.",
-                i + 1,
-                show(expected),
-                show(shown),
-            ));
+            return CheckResult {
+                comparisons: vec![Comparison {
+                    case: format!("Output line {}", i + 1),
+                    actual: show(shown),
+                    expected: show(expected),
+                }],
+                ..CheckResult::fail(format!(
+                    "Line {}: expected {}, got {}. Print exactly the two requested lines.",
+                    i + 1,
+                    show(expected),
+                    show(shown),
+                ))
+            };
         }
     }
     unreachable!("unequal output must differ on one line")
@@ -260,10 +299,44 @@ fn harness_result(count: usize, stdout: &str) -> CheckResult {
         CheckResult {
             passed: true,
             message: format!("{count}/{count} checks passed"),
+            comparisons: Vec::new(),
+            source_lines: None,
         }
     } else {
         CheckResult::fail("The program exited before all checks finished.")
     }
+}
+
+fn harness_comparisons(stdout: &str, kind: ChallengeKind) -> Vec<Comparison> {
+    let Some((module, _)) = kind.test_harness() else {
+        return Vec::new();
+    };
+    let prefix = format!("---- {module}::");
+    stdout
+        .split(&prefix)
+        .skip(1)
+        .filter_map(|section| {
+            let (name, output) = section.split_once(" stdout ----")?;
+            let mut lines = output.lines().map(str::trim_start);
+            lines.find(|line| line.starts_with("assertion `left == right` failed"))?;
+            let actual = lines.next()?.strip_prefix("left: ")?;
+            let expected = lines.next()?.strip_prefix("right: ")?;
+            let case = match kind {
+                ChallengeKind::TotalMinutes => {
+                    MINUTE_CASES.iter().find_map(|(hours, minutes, _)| {
+                        (name == format!("input_{hours}h_{minutes}m"))
+                            .then(|| format!("Input {hours} hours and {minutes} minutes"))
+                    })?
+                }
+                _ => format!("Case {}", name.strip_prefix("case_")?),
+            };
+            Some(Comparison {
+                case,
+                actual: actual.into(),
+                expected: expected.into(),
+            })
+        })
+        .collect()
 }
 
 fn function_test_source(source: &str, support: &str, cases: &[&str]) -> String {
@@ -305,6 +378,37 @@ mod tests {
 
     fn run(source: &str) -> CheckResult {
         check(source, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn compiler_locations_only_link_to_the_learner_file() {
+        let result = run("fn main() { let n: u32 = \"bad\"; }");
+        assert!(
+            result
+                .message
+                .lines()
+                .any(|line| result.diagnostic_location(line).is_some())
+        );
+        assert_eq!(result.diagnostic_location(" --> main.rs:1:4"), Some((0, 3)));
+        assert_eq!(result.diagnostic_location(" --> main.rs:2:4"), None);
+        assert_eq!(result.diagnostic_location(" --> helper.rs:1:4"), None);
+    }
+
+    #[test]
+    fn harness_feedback_shows_failed_input_and_both_values() {
+        let result = check_challenge(
+            ChallengeKind::TotalMinutes,
+            "fn total_minutes(_: i32, _: i32) -> i32 { 0 }",
+            &AtomicBool::new(false),
+        );
+        let failed = result
+            .comparisons
+            .iter()
+            .find(|case| case.case == "Input 1 hours and 15 minutes")
+            .unwrap();
+        assert_eq!(failed.actual, "0");
+        assert_eq!(failed.expected, "75");
+        assert!(result.message.contains("Some checks failed."));
     }
 
     #[test]
