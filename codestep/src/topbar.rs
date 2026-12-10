@@ -9,7 +9,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
-use gpui_component::{Icon, IconName, Sizable as _};
+use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 
 impl CodeStepApp {
     pub(crate) fn render_topbar(
@@ -136,28 +136,38 @@ impl CodeStepApp {
                         })
                     })
                     .child(self.render_settings_button(cx))
-                    .child(
-                        Button::new("run-btn")
-                            .rounded(px(0.0))
-                            .ghost()
-                            .small()
-                            .border_1()
-                            .border_color(rgba((chrome::ACCENT << 8) | 0x90))
-                            .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
-                            .accessibility_label(if challenge.is_some() {
-                                "Check solution"
-                            } else {
-                                "Run lesson"
-                            })
-                            .tooltip(shortcuts::RUN_HINT)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.challenge_is_open() {
-                                    this.check_challenge(cx);
+                    .when(challenge.is_some(), |el| {
+                        el.child(
+                            Button::new("challenge-check")
+                                .rounded(px(0.0))
+                                .primary()
+                                .small()
+                                .disabled(self.terminal_running)
+                                .label(if self.terminal_running {
+                                    "Checking…"
                                 } else {
+                                    "Check solution"
+                                })
+                                .tooltip("Check solution (Ctrl+Enter)")
+                                .on_click(cx.listener(|this, _, _, cx| this.check_challenge(cx))),
+                        )
+                    })
+                    .when(challenge.is_none(), |el| {
+                        el.child(
+                            Button::new("run-btn")
+                                .rounded(px(0.0))
+                                .ghost()
+                                .small()
+                                .border_1()
+                                .border_color(rgba((chrome::ACCENT << 8) | 0x90))
+                                .icon(Icon::new(IconName::Play).text_color(rgb(chrome::ACCENT)))
+                                .accessibility_label("Run lesson")
+                                .tooltip(shortcuts::RUN_HINT)
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     this.trigger_run(window, cx);
-                                }
-                            })),
-                    ),
+                                })),
+                        )
+                    }),
             )
     }
 
@@ -377,12 +387,22 @@ impl CodeStepApp {
             );
         }
 
+        // The border belongs to the fixed viewport, outside the scroll content.
+        // Subtract both edges so the frame still fits the dropdown's height budget.
+        let frame_border = px(1.0);
+        let scroll_max_h = px(metrics.selector_max_h) - frame_border * 2.0;
+
         div().absolute().top_full().left_0().mt_2().child(
             deferred(
                 // Keep the blocking hitbox outside the scrollable. Putting it
                 // on the wrapped content blocks its own scroll area's hitbox.
                 div()
                     .id("lesson-selector-dropdown")
+                    .w(px(metrics.selector_w))
+                    .bg(rgb(chrome::PANEL))
+                    .border(frame_border)
+                    .border_color(rgb(chrome::ACCENT))
+                    .shadow_lg()
                     .occlude()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -393,13 +413,9 @@ impl CodeStepApp {
                     .child(
                         div()
                             .id("lesson-selector-scroll")
-                            .w(px(metrics.selector_w))
-                            .max_h(px(metrics.selector_max_h))
+                            .w_full()
+                            .max_h(scroll_max_h)
                             .p_3()
-                            .bg(rgb(chrome::PANEL))
-                            .border_1()
-                            .border_color(rgb(chrome::ACCENT))
-                            .shadow_lg()
                             .flex()
                             .flex_col()
                             .gap_2()

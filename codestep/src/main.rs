@@ -6,6 +6,7 @@ pub(crate) use codestep::{
 mod challenge;
 mod data_types_progress;
 mod home;
+mod lesson_illustration;
 mod pacing_progress;
 mod preview;
 mod selection;
@@ -131,6 +132,7 @@ pub(crate) struct CodeStepApp {
     checkpoint_pause: tutor::CheckpointPause,
     checkpoint_focus: FocusHandle,
     book_full: bool,
+    illustration_replay: Option<lesson_illustration::Replay>,
     run_task: Option<Task<()>>,
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
@@ -377,6 +379,7 @@ impl CodeStepApp {
             checkpoint_pause: tutor::CheckpointPause::default(),
             checkpoint_focus: cx.focus_handle(),
             book_full: false,
+            illustration_replay: None,
             run_task: None,
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
@@ -679,6 +682,7 @@ impl CodeStepApp {
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
         self.book_full = false;
+        self.illustration_replay = None;
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -1152,6 +1156,7 @@ impl CodeStepApp {
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
         self.book_full = false;
+        self.illustration_replay = None;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -2582,7 +2587,15 @@ impl CodeStepApp {
                             mono: self.code_font_family,
                             radius: 0.0,
                         },
-                    )),
+                    ))
+                    .when_some(guidance.illustration, |note, kind| {
+                        note.child(self.render_lesson_illustration(
+                            kind,
+                            lesson_illustration::Surface::Popup,
+                            window,
+                            cx,
+                        ))
+                    }),
             )
             .child(
                 div()
@@ -2751,7 +2764,8 @@ impl Render for CodeStepApp {
         } else if self.screen == AppScreen::Home || self.active_course.is_none() {
             self.render_home(&metrics, cx).into_any_element()
         } else if self.challenge_is_open() {
-            self.render_challenge(&metrics, cx).into_any_element()
+            self.render_challenge(&metrics, window, cx)
+                .into_any_element()
         } else {
             self.render_workspace(&metrics, window, cx)
                 .into_any_element()
@@ -3142,6 +3156,7 @@ impl CodeStepApp {
                             metrics,
                             tutor.as_ref(),
                             panel_pulse,
+                            window,
                             cx,
                         ))
                     }),
