@@ -15,6 +15,7 @@ mod sidebar;
 mod terminal;
 mod topbar;
 mod tutor;
+mod vim_edit;
 mod workspace_chrome;
 mod zoom;
 
@@ -111,6 +112,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) downloading_slugs: HashSet<String>,
     pub(crate) active_course: Option<CourseBundle>,
     pub(crate) all_progress: SavedProgress,
+    vim_mode: vim_edit::Mode,
     pub(crate) focus_handle: FocusHandle,
     focused_once: bool,
     pub(crate) selected_chapter: usize,
@@ -356,6 +358,7 @@ impl CodeStepApp {
             downloading_slugs: HashSet::new(),
             active_course: None,
             all_progress,
+            vim_mode: vim_edit::Mode::default(),
             focus_handle: cx.focus_handle(),
             focused_once: false,
             selected_chapter: 0,
@@ -607,6 +610,7 @@ impl CodeStepApp {
             return;
         };
 
+        self.reset_vim_mode();
         let saved_course = self
             .all_progress
             .courses
@@ -1143,6 +1147,7 @@ impl CodeStepApp {
 
         self.code_selection.clear();
         self.challenge.close();
+        self.reset_vim_mode();
         self.selected_chapter = chapter_idx;
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -1555,6 +1560,9 @@ impl CodeStepApp {
             return false;
         }
 
+        if self.vim_enabled() && self.vim_mode == vim_edit::Mode::Normal {
+            return true;
+        }
         self.code_selection.clear();
         self.edit_with_lesson_notes(TypingSession::handle_tab);
         self.sync_active_compiler_errors();
@@ -1657,7 +1665,10 @@ impl CodeStepApp {
             }
         }
         if mods.control && !mods.alt && !mods.platform && event.keystroke.key.as_str() == "w" {
-            if self.preview_open || self.viewing_file.is_some() {
+            if self.preview_open
+                || self.viewing_file.is_some()
+                || (self.vim_enabled() && self.vim_mode == vim_edit::Mode::Normal)
+            {
                 return;
             }
             self.code_selection.clear();
@@ -1690,12 +1701,18 @@ impl CodeStepApp {
                 self.pending_scroll_sync = true;
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
-            } else if self.code_selection.clear() {
+            } else if !self.route_guided_vim(&event.keystroke, window, cx)
+                && self.code_selection.clear()
+            {
                 cx.notify();
             }
             return;
         }
 
+        if self.route_guided_vim(&event.keystroke, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.preview_open || self.viewing_file.is_some() {
             return;
         }
@@ -2408,6 +2425,9 @@ impl CodeStepApp {
                 row.child(div().text_color(rgb(chrome::ERROR)).child("Build errors"))
             })
             .when(is_readonly, |row| row.child("Read-only"))
+            .when(!is_readonly && self.vim_enabled(), |row| {
+                row.child(self.render_vim_indicator(true))
+            })
             .when_some(line_pos, |row, pos| row.child(pos))
             .child(
                 Button::new("shortcut-guide-btn")
@@ -3354,6 +3374,15 @@ fn main() {
                             && weak_view
                                 .update(cx, |view, cx| view.change_app_zoom(change, cx))
                                 .is_ok()
+                        {
+                            cx.stop_propagation();
+                            return;
+                        }
+                        if weak_view
+                            .update(cx, |view, cx| {
+                                view.route_challenge_vim(&event.keystroke, window, cx)
+                            })
+                            .unwrap_or(false)
                         {
                             cx.stop_propagation();
                             return;

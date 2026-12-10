@@ -100,6 +100,7 @@ impl CodeStepApp {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.all_progress.typing_style() != option {
                         this.all_progress.typing_style = Some(option);
+                        this.reset_vim_mode();
                         this.persist_progress();
                         cx.notify();
                     }

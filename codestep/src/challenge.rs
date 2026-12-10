@@ -7,7 +7,7 @@ use crate::{
     storage::ChallengeProgress,
 };
 use gpui::{
-    Context, Entity, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton,
+    Context, Entity, Focusable as _, FontWeight, IntoElement, KeyDownEvent, Keystroke, MouseButton,
     Subscription, Window, div, prelude::*, px, rgb,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -145,6 +145,24 @@ impl CodeStepApp {
         self.challenge.active.is_some()
     }
 
+    pub(crate) fn route_challenge_vim(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.screen != crate::AppScreen::Workspace
+            || !self.challenge_is_open()
+            || !self.vim_enabled()
+        {
+            return false;
+        }
+        self.challenge
+            .editor
+            .clone()
+            .is_some_and(|editor| self.route_free_vim(key, editor, window, cx))
+    }
+
     pub(crate) fn challenge_after(&self, chapter: usize, lesson: usize) -> Option<ChallengeEntry> {
         entries(self.active_course()).find(|e| e.chapter == chapter && e.lesson == lesson)
     }
@@ -160,6 +178,7 @@ impl CodeStepApp {
         }
         self.cancel_active_run();
         self.challenge.close();
+        self.reset_vim_mode();
         self.challenge.active = Some(entry);
         self.selector_open = false;
         self.preview_open = false;
@@ -316,7 +335,16 @@ impl CodeStepApp {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child("main.rs")
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child("main.rs")
+                            .when(self.vim_enabled(), |el| {
+                                el.child(self.render_vim_indicator(false))
+                            }),
+                    )
                     .child(
                         Button::new("challenge-hint")
                             .small()
