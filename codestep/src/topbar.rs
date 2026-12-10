@@ -386,12 +386,22 @@ impl CodeStepApp {
             );
         }
 
+        // The border belongs to the fixed viewport, outside the scroll content.
+        // Subtract both edges so the frame still fits the dropdown's height budget.
+        let frame_border = px(1.0);
+        let scroll_max_h = px(metrics.selector_max_h) - frame_border * 2.0;
+
         div().absolute().top_full().left_0().mt_2().child(
             deferred(
                 // Keep the blocking hitbox outside the scrollable. Putting it
                 // on the wrapped content blocks its own scroll area's hitbox.
                 div()
                     .id("lesson-selector-dropdown")
+                    .w(px(metrics.selector_w))
+                    .bg(rgb(chrome::PANEL))
+                    .border(frame_border)
+                    .border_color(rgb(chrome::ACCENT))
+                    .shadow_lg()
                     .occlude()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -402,13 +412,9 @@ impl CodeStepApp {
                     .child(
                         div()
                             .id("lesson-selector-scroll")
-                            .w(px(metrics.selector_w))
-                            .max_h(px(metrics.selector_max_h))
+                            .w_full()
+                            .max_h(scroll_max_h)
                             .p_3()
-                            .bg(rgb(chrome::PANEL))
-                            .border_1()
-                            .border_color(rgb(chrome::ACCENT))
-                            .shadow_lg()
                             .flex()
                             .flex_col()
                             .gap_2()
