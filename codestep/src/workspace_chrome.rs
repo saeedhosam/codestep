@@ -18,6 +18,7 @@ pub const TEXT: u32 = 0xf8f8f2;
 // Lift muted controls above the upstream comment tone for small UI text.
 pub const MUTED: u32 = 0xa6accd;
 pub const DIM: u32 = 0x7f848e;
+pub const COMMENT: u32 = 0x91b9ba;
 pub const ACCENT: u32 = 0xbd93f9;
 pub const ACCENT_SOFT: u32 = 0xbd93f928;
 pub const ACTIVE_LINE: u32 = 0x44475a75;
@@ -49,7 +50,7 @@ pub fn syntax_color(span: &TokenSpan) -> u32 {
         Some(palette::ACCENT_INDIGO) => ACCENT,
         Some(palette::ACCENT_PINK) => KEYWORD,
         Some(color) => color,
-        None if span.text.starts_with("//") => DIM,
+        None if span.text.starts_with("//") => COMMENT,
         None if span.text.starts_with('\'') && span.text.ends_with('\'') && span.text.len() > 2 => {
             STRING
         }
@@ -290,7 +291,7 @@ mod tests {
             ("println!", SUCCESS),
             ("\"Dracula\"", STRING),
             ("42", ACCENT),
-            ("// note", DIM),
+            ("// note", COMMENT),
         ] {
             let span = spans.iter().find(|span| span.text == token).unwrap();
             assert_eq!(syntax_color(span), color, "{token}");

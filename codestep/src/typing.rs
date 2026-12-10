@@ -2,7 +2,7 @@
 //! `codestep-studio` Learner Preview.
 
 use crate::syntax::{LineKind, LineSpec, TokenSpan};
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet};
 
 /// Aggregate typing progress and accuracy statistics for a [`TypingSession`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub struct TypingSession {
     pub lines: Vec<LineSpec>,
     pub target_lines: Vec<String>,
     pub line_buffers: Vec<String>,
+    saved_rows: Vec<bool>,
+    comment_suffixes: Vec<Option<String>>,
     pub cursor_line: usize,
     pub cursor_col: usize,
     /// Display-line indices (0-based into `self.lines`) flagged by `rustc`.
@@ -95,15 +97,95 @@ pub fn find_active_skip_run(
     None
 }
 
+// Rust's parser identifies comments without matching `//` inside URLs, raw
+// strings, or multiline literals. Its line indices match the compiled file.
+fn rust_line_comment_offsets(lines: &[LineSpec]) -> Vec<Option<usize>> {
+    let mut offsets = vec![None; lines.len()];
+    let source = lines.iter().map(line_text).collect::<Vec<_>>().join("\n");
+    let mut parser = tree_sitter::Parser::new();
+    if parser
+        .set_language(&tree_sitter_rust::LANGUAGE.into())
+        .is_err()
+    {
+        return offsets;
+    }
+    let Some(tree) = parser.parse(&source, None) else {
+        return offsets;
+    };
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        if node.kind() == "line_comment" {
+            let pos = node.start_position();
+            if let Some(offset) = offsets.get_mut(pos.row) {
+                *offset = Some(pos.column);
+            }
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return offsets;
+            }
+        }
+    }
+}
+
 impl TypingSession {
     /// Creates a fresh typing session from parsed [`LineSpec`]s.
     pub fn new(lines: Vec<LineSpec>) -> Self {
+        Self::new_with_comments(lines, false)
+    }
+
+    /// Rust's line comments are reference text in guided learner lessons,
+    /// while Studio editing and non-Rust sessions keep the existing behavior.
+    pub fn new_guided_rust(lines: Vec<LineSpec>) -> Self {
+        Self::new_with_comments(lines, true)
+    }
+
+    fn new_with_comments(mut lines: Vec<LineSpec>, guide_rust: bool) -> Self {
+        // Keep one stored buffer per formerly editable row. Old saves will
+        // still line up even if a whole comment row becomes read-only.
+        let saved_rows = lines.iter().map(LineSpec::is_editable).collect();
+        let mut comment_suffixes = vec![None; lines.len()];
+        if guide_rust && !lines.iter().any(LineSpec::is_removed) {
+            for (row, offset) in rust_line_comment_offsets(&lines).into_iter().enumerate() {
+                let Some(comment_start) = offset.filter(|_| lines[row].is_editable()) else {
+                    continue;
+                };
+                let line = &mut lines[row];
+                let text = line_text(line);
+                let Some(before) = text.get(..comment_start) else {
+                    continue;
+                };
+                let cut = before.trim_end().len();
+                if cut == 0 {
+                    line.kind = LineKind::Context;
+                    continue;
+                }
+                let mut start = 0;
+                line.spans.retain_mut(|span| {
+                    let end = start + span.text.len();
+                    let keep = start < cut;
+                    if keep && end > cut {
+                        span.text.truncate(cut - start);
+                    }
+                    start = end;
+                    keep
+                });
+                comment_suffixes[row] = Some(text[cut..].to_owned());
+            }
+        }
+
         let target_lines: Vec<String> = lines.iter().map(line_text).collect();
         let line_buffers = build_empty_buffers(&lines, &target_lines);
         let mut session = Self {
             lines,
             target_lines,
             line_buffers,
+            saved_rows,
+            comment_suffixes,
             cursor_line: 0,
             cursor_col: 0,
             compiler_error_lines: HashSet::new(),
@@ -158,11 +240,12 @@ impl TypingSession {
         self.compiler_error_lines.clear();
         if !saved_source.is_empty() {
             let mut saved_iter = saved_source.split('\n');
-            for (i, line) in self.lines.iter().enumerate() {
-                if line.is_editable()
+            for i in 0..self.lines.len() {
+                if self.saved_rows[i]
                     && let Some(s) = saved_iter.next()
+                    && self.lines[i].is_editable()
                 {
-                    self.line_buffers[i] = s.to_string();
+                    self.restore_legacy_line(i, s);
                 }
             }
         }
@@ -181,14 +264,54 @@ impl TypingSession {
         if self.is_pristine() {
             return String::new();
         }
-        let editable: Vec<&str> = self
-            .lines
+        self.saved_rows
             .iter()
             .enumerate()
-            .filter(|(_, l)| l.is_editable())
-            .map(|(i, _)| self.line_buffers[i].as_str())
-            .collect();
-        editable.join("\n")
+            .filter(|(_, stored)| **stored)
+            .map(|(row, _)| {
+                let buffer = self.line_buffers[row].as_str();
+                if buffer == self.target_lines[row] {
+                    self.with_comment(row, buffer)
+                } else {
+                    Cow::Borrowed(buffer)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    pub fn comment_suffix(&self, row: usize) -> Option<&str> {
+        self.comment_suffixes.get(row).and_then(Option::as_deref)
+    }
+
+    fn with_comment<'a>(&self, row: usize, code: &'a str) -> Cow<'a, str> {
+        if let Some(comment) = self.comment_suffix(row) {
+            Cow::Owned(format!("{code}{comment}"))
+        } else {
+            Cow::Borrowed(code)
+        }
+    }
+
+    /// Full expected source, including the read-only comment if present.
+    pub fn target_source_line(&self, row: usize) -> Option<Cow<'_, str>> {
+        self.target_lines
+            .get(row)
+            .map(|s| self.with_comment(row, s))
+    }
+
+    /// Drop an old saved comment only after the original expected code. Keep
+    /// partial input and typos in the code itself.
+    pub fn restore_legacy_line(&mut self, row: usize, saved: &str) {
+        let target = self.target_lines[row].as_str();
+        let code = if let Some(comment) = self.comment_suffix(row)
+            && let Some(tail) = saved.strip_prefix(target)
+            && (comment.starts_with(tail) || tail.trim_start().starts_with("//"))
+        {
+            target
+        } else {
+            saved
+        };
+        self.line_buffers[row] = code.to_owned();
     }
 
     /// Clears learner edits and puts the cursor at the first editable token.
@@ -221,7 +344,7 @@ impl TypingSession {
             .iter()
             .enumerate()
             .filter(|(_, l)| !l.is_removed())
-            .map(|(i, _)| self.line_buffers[i].as_str())
+            .map(|(i, _)| self.with_comment(i, &self.line_buffers[i]))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -605,6 +728,54 @@ mod tests {
         );
         assert!(session.stats().is_complete);
         assert_eq!(session.stats().error_count, 0);
+    }
+
+    #[test]
+    fn guided_comments_are_visible_source_and_never_typing_work() {
+        let annotated = r##"/// @static fn main() {
+    // Think of this as a reminder.
+    let url = "https://example.com"; // Leave the URL intact.
+    let literal = r#"
+// text within a raw string, not a comment
+"#;
+    println!("{url}: {literal}");
+/// @static }"##;
+        let specs = crate::syntax::parse_lesson_source(annotated);
+        let mut old = TypingSession::new(specs.clone());
+        old.auto_complete();
+        let mut guide = TypingSession::new_guided_rust(specs);
+        assert_eq!(guide.cursor_line, 2, "a comment should not receive focus");
+        assert!(!guide.lines[1].is_editable());
+        assert!(guide.lines[4].is_editable());
+        assert_eq!(guide.comment_suffix(2), Some(" // Leave the URL intact."));
+        assert_eq!(
+            guide.target_lines[2],
+            "    let url = \"https://example.com\";"
+        );
+        assert!(!guide.target_lines[2].contains("Leave"));
+        guide.restore(&old.serialize_progress());
+        assert!(guide.stats().is_complete);
+        assert_eq!(guide.assemble_source(), old.assemble_source());
+        assert_eq!(guide.serialize_progress(), old.serialize_progress());
+    }
+
+    #[test]
+    fn comments_do_not_shift_partial_saved_input_or_block_a_completed_line() {
+        let source = "// explanation\nlet x = 42; // trailing note\nprintln!(\"{x}\");";
+        let specs = crate::syntax::parse_lesson_source(source);
+        let mut guide = TypingSession::new_guided_rust(specs);
+        guide.restore("// explan\nlet x = 42; // trail\nprintl");
+        assert_eq!(guide.line_buffers[1], "let x = 42;");
+        assert_eq!(guide.line_buffers[2], "printl");
+        assert_eq!(guide.stats().error_count, 0);
+        guide.restore("// explan\nlet x = 42;\n");
+        guide.move_cursor(1, guide.target_lines[1].len());
+        guide.handle_enter();
+        assert_eq!(guide.cursor_line, 2);
+        assert_eq!(
+            guide.assemble_source().lines().nth(1),
+            Some("let x = 42; // trailing note")
+        );
     }
 
     #[test]
