@@ -63,6 +63,15 @@ pub enum TypingStyle {
     Normal,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditorTheme {
+    Graphite,
+    #[default]
+    #[serde(other)]
+    Dracula,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SavedProgress {
     #[serde(default)]
@@ -75,11 +84,17 @@ pub struct SavedProgress {
     pub checkpoint_popups: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing_style: Option<TypingStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_theme: Option<EditorTheme>,
     #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
 }
 
 impl SavedProgress {
+    pub fn editor_theme(&self) -> EditorTheme {
+        self.editor_theme.unwrap_or_default()
+    }
+
     pub fn typing_style(&self) -> TypingStyle {
         self.typing_style.unwrap_or_default()
     }
@@ -160,7 +175,8 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             || parsed.last_course.is_some()
             || parsed.app_zoom_percent.is_some()
             || parsed.checkpoint_popups.is_some()
-            || parsed.typing_style.is_some())
+            || parsed.typing_style.is_some()
+            || parsed.editor_theme.is_some())
     {
         return Ok(parsed);
     }
@@ -193,6 +209,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             app_zoom_percent: None,
             checkpoint_popups: None,
             typing_style: None,
+            editor_theme: None,
             courses,
         });
     }
@@ -386,6 +403,7 @@ mod tests {
             app_zoom_percent: Some(115),
             checkpoint_popups: None,
             typing_style: None,
+            editor_theme: None,
             courses,
         };
         let raw = serde_json::to_string(&saved).unwrap();
@@ -450,6 +468,24 @@ mod tests {
     }
 
     #[test]
+    fn code_editor_theme_persists_separately_from_course_data() {
+        let old = parse_progress_json_strict(r#"{"code_font_px":15}"#).unwrap();
+        assert_eq!(old.editor_theme(), EditorTheme::Dracula);
+        let graphite = parse_progress_json_strict(r#"{"editor_theme":"graphite"}"#).unwrap();
+        assert_eq!(graphite.editor_theme(), EditorTheme::Graphite);
+        let saved = serde_json::to_string(&graphite).unwrap();
+        assert_eq!(
+            parse_progress_json_strict(&saved).unwrap().editor_theme(),
+            EditorTheme::Graphite,
+        );
+        let future =
+            parse_progress_json_strict(r#"{"editor_theme":"future","typing_style":"vim"}"#)
+                .unwrap();
+        assert_eq!(future.editor_theme(), EditorTheme::Dracula);
+        assert_eq!(future.typing_style(), TypingStyle::Vim);
+    }
+
+    #[test]
     fn typing_style_defaults_to_normal_and_survives_without_course_data() {
         let old = parse_progress_json_strict(r#"{"selected_season":2}"#).unwrap();
         assert_eq!(old.typing_style(), TypingStyle::Normal);
@@ -509,6 +545,7 @@ mod tests {
             app_zoom_percent: Some(90),
             checkpoint_popups: Some(false),
             typing_style: None,
+            editor_theme: None,
             courses: HashMap::new(),
         };
         save_progress_to_path(&path, &saved).unwrap();

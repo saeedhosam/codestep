@@ -9,6 +9,7 @@ mod home;
 mod pacing_progress;
 mod preview;
 mod selection;
+mod settings;
 mod shortcuts;
 mod sidebar;
 mod terminal;
@@ -102,6 +103,7 @@ struct CheckpointRail {
 
 pub(crate) struct CodeStepApp {
     pub(crate) screen: AppScreen,
+    settings_open: bool,
     pub(crate) installed_courses: Vec<CourseBundle>,
     pub(crate) remote_catalog: Vec<CourseSummary>,
     pub(crate) catalog_loading: bool,
@@ -323,6 +325,7 @@ fn aggregate_sessions_stats(
 impl CodeStepApp {
     fn new(cx: &mut Context<Self>) -> Self {
         let (all_progress, load_warning) = load_progress_with_warning();
+        chrome::apply_code_editor_theme(cx, all_progress.editor_theme());
         let installed_courses = list_installed_courses();
         let app_zoom_percent = zoom::clamp(all_progress.app_zoom_percent.unwrap_or(zoom::DEFAULT));
         let code_font_px = if all_progress.code_font_px >= 10.0 && all_progress.code_font_px <= 32.0
@@ -345,6 +348,7 @@ impl CodeStepApp {
 
         let mut app = Self {
             screen: AppScreen::Home,
+            settings_open: false,
             installed_courses,
             remote_catalog: Vec::new(),
             catalog_loading: false,
@@ -1522,7 +1526,8 @@ impl CodeStepApp {
     /// The app-wide Tab action runs before raw key handlers. Claim bare Tab
     /// only when the guided editor or a live terminal actually owns focus.
     fn route_workspace_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.screen != AppScreen::Workspace
+        if self.settings_open
+            || self.screen != AppScreen::Workspace
             || self.challenge_is_open()
             || self.preview_open
             || self.selector_open
@@ -1987,6 +1992,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let palette = chrome::editor_palette(self.all_progress.editor_theme());
         let is_editable = line.is_editable();
         let is_removed = line.kind == codestep::syntax::LineKind::Removed;
         let is_active_line = is_editable && line_idx == session.cursor_line;
@@ -2054,14 +2060,14 @@ impl CodeStepApp {
                         let ch_el = div()
                             .border_b_2()
                             .border_color(rgba(0x00000000))
-                            .text_color(rgb(chrome::syntax_color(span)))
+                            .text_color(rgb(palette.syntax_color(span)))
                             .when(group_info.is_some(), |el| el.cursor_pointer())
                             .child(target_ch.to_string());
                         let ch_el = if is_removed {
                             ch_el
                         } else {
                             self.code_cell_mouse(
-                                ch_el.when(selected, |el| el.bg(rgba(0xbd93f94d))),
+                                ch_el.when(selected, |el| el.bg(rgba(palette.selection))),
                                 cell,
                                 false,
                                 cx,
@@ -2076,36 +2082,36 @@ impl CodeStepApp {
                     let (display_ch, text_color, is_err) =
                         if let Some(&actual_ch) = actual_chars.get(c) {
                             if actual_ch == target_ch {
-                                (actual_ch, chrome::syntax_color(span), false)
+                                (actual_ch, palette.syntax_color(span), false)
                             } else {
                                 // Show what the learner ACTUALLY typed; render wrong spaces as `·` so they are never invisible.
                                 let visible = if actual_ch == ' ' { '·' } else { actual_ch };
-                                (visible, chrome::ERROR, true)
+                                (visible, palette.error, true)
                             }
                         } else {
-                            (target_ch, chrome::DIM, false)
+                            (target_ch, palette.ghost, false)
                         };
 
                     let mut ch_el = div()
                         .border_b_2()
                         .border_color(if is_err {
-                            rgb(chrome::ERROR)
+                            rgb(palette.error)
                         } else {
                             rgba(0x00000000)
                         })
-                        .when(is_err, |el| el.bg(rgba((chrome::ERROR << 8) | 0x33)))
+                        .when(is_err, |el| el.bg(rgba((palette.error << 8) | 0x33)))
                         .text_color(rgb(text_color))
                         .child(display_ch.to_string());
 
                     if is_cursor {
                         ch_el = ch_el
-                            .bg(rgba(chrome::ACCENT_SOFT))
-                            .border_color(rgb(chrome::ACCENT));
+                            .bg(rgba(palette.caret_fill))
+                            .border_color(rgb(palette.accent));
                     }
 
                     char_elements.push(
                         self.code_cell_mouse(
-                            ch_el.when(selected, |el| el.bg(rgba(0xbd93f94d))),
+                            ch_el.when(selected, |el| el.bg(rgba(palette.selection))),
                             cell,
                             true,
                             cx,
@@ -2119,10 +2125,10 @@ impl CodeStepApp {
                         div()
                             .ml_1()
                             .px_1()
-                            .bg(rgba(chrome::ACCENT_SOFT))
+                            .bg(rgba(palette.caret_fill))
                             .border_b_2()
-                            .border_color(rgb(chrome::WARNING))
-                            .text_color(rgb(chrome::WARNING))
+                            .border_color(rgb(palette.warning))
+                            .text_color(rgb(palette.warning))
                             .text_xs()
                             .child("⇥"),
                     );
@@ -2133,7 +2139,7 @@ impl CodeStepApp {
                 let group_id: SharedString = format!("tok-{line_idx}-{note_group}").into();
                 // Notes are not diagnostics. Keep their visual cues separate
                 // from error and warning colors, even for imported courses.
-                let accent = chrome::ACCENT;
+                let accent = palette.accent;
                 let key = (line_idx, note_group);
                 let is_hovered = !self.code_selection.dragging() && self.hovered_note == Some(key);
                 let token_el = div()
@@ -2146,7 +2152,7 @@ impl CodeStepApp {
                     .border_color(rgba(if is_hovered {
                         (accent << 8) | 0xa8
                     } else {
-                        (chrome::MUTED << 8) | 0x86
+                        (palette.gutter << 8) | 0x86
                     }))
                     .when(is_hovered, |el| el.bg(rgba((accent << 8) | 0x0d)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
@@ -2185,18 +2191,18 @@ impl CodeStepApp {
                 let visible = if extra_ch == ' ' { '·' } else { extra_ch };
                 let mut el = div()
                     .border_b_2()
-                    .border_color(rgb(chrome::ERROR))
-                    .bg(rgba((chrome::ERROR << 8) | 0x33))
-                    .text_color(rgb(chrome::ERROR))
+                    .border_color(rgb(palette.error))
+                    .bg(rgba((palette.error << 8) | 0x33))
+                    .text_color(rgb(palette.error))
                     .child(visible.to_string());
                 if is_cursor {
                     el = el
-                        .bg(rgba(chrome::ACCENT_SOFT))
-                        .border_color(rgb(chrome::ACCENT));
+                        .bg(rgba(palette.caret_fill))
+                        .border_color(rgb(palette.accent));
                 }
                 let cell = Cell(line_idx, c);
                 let el = el.when(self.code_selection.includes(cell), |el| {
-                    el.bg(rgba(0xbd93f94d))
+                    el.bg(rgba(palette.selection))
                 });
                 span_elements.push(self.code_cell_mouse(el, cell, true, cx).into_any_element());
             }
@@ -2207,10 +2213,10 @@ impl CodeStepApp {
             span_elements.push(
                 div()
                     .px_1()
-                    .bg(rgba(chrome::ACCENT_SOFT))
+                    .bg(rgba(palette.caret_fill))
                     .border_b_2()
-                    .border_color(rgb(chrome::ACCENT))
-                    .text_color(rgb(chrome::ACCENT))
+                    .border_color(rgb(palette.accent))
+                    .text_color(rgb(palette.accent))
                     .text_xs()
                     .child("↵")
                     .into_any_element(),
@@ -2221,7 +2227,7 @@ impl CodeStepApp {
             span_elements.push(
                 div()
                     .pl_2()
-                    .text_color(rgb(chrome::COMMENT))
+                    .text_color(rgb(palette.comment))
                     .child(comment.trim_start().to_owned())
                     .into_any_element(),
             );
@@ -2229,11 +2235,11 @@ impl CodeStepApp {
 
         let line_num_label = format!("{:02}", line_idx + 1);
         let line_num_color = if line_has_error {
-            chrome::ERROR
+            palette.error
         } else if is_active_line {
-            chrome::ACCENT
+            palette.accent
         } else {
-            chrome::MUTED
+            palette.gutter
         };
 
         let line_height = (self.code_font_px * 1.85).max(20.0) * self.app_scale();
@@ -2241,11 +2247,11 @@ impl CodeStepApp {
         let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
         let gutter_color = if line_has_error {
-            Some(rgb(chrome::ERROR))
+            Some(rgb(palette.error))
         } else if is_active_line {
-            Some(rgb(chrome::ACCENT))
+            Some(rgb(palette.accent))
         } else if rail.is_some() {
-            Some(rgba((chrome::ACCENT << 8) | 0xa0))
+            Some(rgba((palette.accent << 8) | 0xa0))
         } else {
             None
         };
@@ -2264,10 +2270,10 @@ impl CodeStepApp {
             .border_l_2()
             .border_color(rgba(0x00000000))
             .when(line_has_error, |el| {
-                el.bg(rgba((chrome::ERROR << 8) | 0x14))
+                el.bg(rgba((palette.error << 8) | 0x14))
             })
             .when(is_active_line && !line_has_error, |el| {
-                el.bg(rgba(chrome::ACTIVE_LINE))
+                el.bg(rgba(palette.active_line))
             })
             .when(!is_removed, |el| {
                 let end_col = session
@@ -2304,9 +2310,9 @@ impl CodeStepApp {
                         .with_animation(
                             ("checkpoint-rail-pulse", sequence),
                             Animation::new(Duration::from_millis(700)),
-                            |marker, phase| {
+                            move |marker, phase| {
                                 let alpha = 160 + (95.0 * (1.0 - phase).powi(2)) as u32;
-                                marker.bg(rgba((chrome::ACCENT << 8) | alpha))
+                                marker.bg(rgba((palette.accent << 8) | alpha))
                             },
                         )
                         .into_any_element()
@@ -2322,7 +2328,7 @@ impl CodeStepApp {
                     .pt_0p5()
                     .text_size(px(line_num_px))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(chrome::ERROR))
+                    .text_color(rgb(palette.error))
                     .child(if line_has_error { "✕" } else { "" }),
             )
             .child(
@@ -2720,7 +2726,9 @@ impl Render for CodeStepApp {
         .absolute()
         .size_full();
 
-        let screen = if self.screen == AppScreen::Home || self.active_course.is_none() {
+        let screen = if self.settings_open {
+            self.render_settings(&metrics, cx).into_any_element()
+        } else if self.screen == AppScreen::Home || self.active_course.is_none() {
             self.render_home(&metrics, cx).into_any_element()
         } else if self.challenge_is_open() {
             self.render_challenge(&metrics, cx).into_any_element()
@@ -2823,13 +2831,14 @@ impl CodeStepApp {
         }
         let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
 
+        let editor_palette = chrome::editor_palette(self.all_progress.editor_theme());
         let code_card = div()
             .id("code-card")
             .size_full()
             .p(px(metrics.code_card_pad))
-            .bg(rgb(chrome::EDITOR))
+            .bg(rgb(editor_palette.background))
             .border_1()
-            .border_color(rgb(chrome::LINE))
+            .border_color(rgb(editor_palette.border))
             .flex()
             .flex_col()
             .child(
@@ -2837,7 +2846,7 @@ impl CodeStepApp {
                     .pb_2p5()
                     .mb_2p5()
                     .border_b_1()
-                    .border_color(rgb(chrome::LINE))
+                    .border_color(rgb(editor_palette.border))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -2856,7 +2865,7 @@ impl CodeStepApp {
                                 div()
                                     .flex_shrink_0()
                                     .text_xs()
-                                    .text_color(rgb(chrome::ACCENT))
+                                    .text_color(rgb(editor_palette.accent))
                                     .child("~/"),
                             )
                             .child(
@@ -2864,7 +2873,7 @@ impl CodeStepApp {
                                     .min_w_0()
                                     .truncate()
                                     .text_xs()
-                                    .text_color(rgb(chrome::TEXT))
+                                    .text_color(rgb(editor_palette.foreground))
                                     .child(format!("{project_root}/{displayed_file}")),
                             )
                             .when(is_readonly, |row| {
@@ -3323,7 +3332,8 @@ fn main() {
                         if let Some(direction) = shortcuts::lesson_navigation(&event.keystroke)
                             && weak_view
                                 .update(cx, |view, cx| {
-                                    if view.screen != AppScreen::Workspace
+                                    if view.settings_open
+                                        || view.screen != AppScreen::Workspace
                                         || !view.challenge_is_open()
                                     {
                                         return false;

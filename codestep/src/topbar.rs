@@ -135,6 +135,7 @@ impl CodeStepApp {
                             )
                         })
                     })
+                    .child(self.render_settings_button(cx))
                     .child(
                         Button::new("run-btn")
                             .rounded(px(0.0))
