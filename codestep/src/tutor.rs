@@ -193,9 +193,15 @@ impl CheckpointRegion {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NativeIllustration {
+    BorrowTimeline,
+}
+
 pub(crate) struct Guidance {
     pub cue: String,
     pub note: String,
+    pub illustration: Option<NativeIllustration>,
     chapter_page: &'static str,
     pub step: usize,
     pub total: usize,
@@ -371,6 +377,7 @@ fn guessing_game(
                 cue: task.cue.into(),
                 note: task.note.into(),
                 chapter_page: GUESSING_GAME_PAGE,
+                illustration: None,
                 step: step + 1,
                 total,
                 complete: false,
@@ -399,6 +406,7 @@ fn guessing_game(
         cue: cue.into(),
         note: note.into(),
         chapter_page: GUESSING_GAME_PAGE,
+        illustration: None,
         step: total,
         total,
         complete,
@@ -435,6 +443,7 @@ mod tests {
             cue: "Practice the concept".into(),
             note: "Read the explanation.\n\n```text\ninput -> output\n```".into(),
             chapter_page: GUESSING_GAME_PAGE,
+            illustration: None,
             step: 2,
             total: 5,
             complete: false,
@@ -520,6 +529,7 @@ mod tests {
             cue: "Write a line.".into(),
             note: String::new(),
             chapter_page: GUESSING_GAME_PAGE,
+            illustration: None,
             step: 1,
             total: 2,
             complete: false,
