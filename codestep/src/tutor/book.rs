@@ -358,7 +358,9 @@ mod tests {
         let chapter = 2;
         let path = "src/main.rs";
         let (mut files, _) = crate::build_lesson_sessions(&course, chapter, 1, None, None);
-        let guide = |files| guidance(chapter, "rb_c3e02", path, files, false, Run::Idle).unwrap();
+        let guide = |files: &BTreeMap<String, TypingSession>| {
+            guidance(chapter, "rb_c3e02", path, files, false, Run::Idle).unwrap()
+        };
         let first = guide(&files);
         assert_eq!(first.total, 2);
         assert_eq!(first.region.unwrap().lines_in(path), Some(&(1..=2)));
