@@ -134,9 +134,10 @@ impl CodeStepApp {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
                     if this.selector_open {
                         this.selector_open = false;
+                        this.restore_challenge_editor_focus(window, cx);
                         cx.notify();
                     }
                 }),

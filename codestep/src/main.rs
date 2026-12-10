@@ -119,6 +119,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) selected_chapter: usize,
     pub(crate) selected_lesson: usize,
     pub(crate) selector_open: bool,
+    lesson_browser: topbar::LessonBrowser,
     pub(crate) expanded_chapter: Option<usize>,
     pub(crate) sidebar_open: bool,
     pub(crate) lore_open: bool,
@@ -366,6 +367,7 @@ impl CodeStepApp {
             selected_chapter: 0,
             selected_lesson: 0,
             selector_open: false,
+            lesson_browser: topbar::LessonBrowser::default(),
             expanded_chapter: Some(0),
             sidebar_open: true,
             lore_open: true,
@@ -1638,6 +1640,9 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.selector_open && event.keystroke.key != "escape" {
+            return;
+        }
         if self.handle_lesson_navigation(event, window, cx) {
             return;
         }
@@ -3207,9 +3212,10 @@ impl CodeStepApp {
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
                     if this.selector_open {
                         this.selector_open = false;
+                        window.focus(&this.focus_handle, cx);
                         cx.notify();
                     }
                 }),

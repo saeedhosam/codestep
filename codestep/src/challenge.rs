@@ -86,6 +86,10 @@ impl ChallengeEntry {
     pub fn label(self) -> String {
         format!("Challenge #{}", self.number)
     }
+
+    pub fn title(self) -> &'static str {
+        self.spec.title
+    }
 }
 
 fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
