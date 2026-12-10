@@ -33,15 +33,15 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 **What “muscle memory” buys you:** Your muscles don't store Rust syntax. With practice, familiar movements can become automatic. In [experiments on skilled typing](https://pubmed.ncbi.nlm.nih.gov/20919783/), thinking at the word level helped typists execute the individual keystrokes. That's a reason to practice writing common patterns instead of only looking at them: the mechanics can get more familiar, leaving you one less thing to think about. Those experiments didn't test learning Rust, and getting the keystrokes right doesn't teach you when to use a `match`.
 
-**Typing is practice, not proof.** With faint code you're following a worked example, not recalling it. [Retrieval-practice experiments](https://pubmed.ncbi.nlm.nih.gov/16507066/) found that recalling studied material improved later retention more than rereading it. That's why CodeStep follows guided practice with challenges: start from a blank editor, retrieve what you can, and use compiler feedback to get unstuck. The goal is to build and debug without the guide, not to get fast at copying it.
+**Typing is practice, not proof.** With faint code you're following a worked example, not recalling it. [Retrieval-practice experiments](https://pubmed.ncbi.nlm.nih.gov/16507066/) found that recalling studied material improved later retention more than rereading it. That's why CodeStep follows guided practice with challenges: work without faint reference code, retrieve what you can, and use compiler feedback to get unstuck. The goal is to build and debug without the guide, not to get fast at copying it.
 
 ## Start here: The Rust Book
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 92 guided lessons and 3 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 36 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
 
-**Try it without the ghost text:** Open the lesson browser and choose a numbered **Challenge**. Each opens directly in a blank Rust editor, offers optional hints, and checks behavior rather than matching a reference solution.
+**Try it without the ghost text:** Open the lesson browser and choose a numbered **Challenge**. Each opens in a Rust editor without faint reference code, offers optional hints, and checks behavior rather than matching a reference solution. Some give you a function signature so you can focus on its implementation.
 
 > **Book text attribution:** The lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
