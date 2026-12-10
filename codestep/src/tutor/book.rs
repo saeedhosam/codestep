@@ -83,15 +83,16 @@ impl Checkpoint<'_> {
         } else {
             format!("Work in `{}`.\n\n{body}", self.file)
         };
-        if let Some(illustration) = self
-            .note
-            .and_then(|note| note.title.as_deref())
-            .and_then(|title| illustrations::find(lesson_id, self.file, title.trim()))
-        {
+        if let Some(illustrations::Content::Markdown(markdown)) = self.illustration(lesson_id) {
             text.push_str("\n\n");
-            text.push_str(illustration.markdown);
+            text.push_str(markdown);
         }
         text
+    }
+
+    fn illustration(&self, lesson_id: &str) -> Option<&'static illustrations::Content> {
+        let title = self.note?.title.as_deref()?.trim();
+        illustrations::find(lesson_id, self.file, title).map(|entry| &entry.content)
     }
 }
 
@@ -226,6 +227,10 @@ pub(super) fn guidance(
         return Some(Guidance {
             cue: checkpoint.cue().into(),
             note: checkpoint.note(lesson_id, active_file),
+            illustration: match checkpoint.illustration(lesson_id) {
+                Some(illustrations::Content::Native(kind)) => Some(*kind),
+                _ => None,
+            },
             step: step + 1,
             total,
             complete: false,
@@ -249,6 +254,7 @@ pub(super) fn guidance(
     Some(Guidance {
         cue: cue.into(),
         note: run_note.into(),
+        illustration: None,
         step: total,
         total,
         complete,
@@ -314,7 +320,12 @@ mod tests {
                         if let Some(note) = step.note {
                             assert!(rendered.starts_with(&note.body));
                         }
-                        if rendered.contains("```text\n") {
+                        if let Some(content) = step.illustration(&lesson.id) {
+                            assert_eq!(
+                                rendered.contains("```text\n"),
+                                matches!(content, illustrations::Content::Markdown(_)),
+                                "native visual must replace, not duplicate, the text diagram"
+                            );
                             *seen_illustrations
                                 .entry((lesson.id.clone(), path.clone(), step.cue().to_owned()))
                                 .or_insert(0) += 1;

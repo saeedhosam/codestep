@@ -3,8 +3,8 @@ use crate::curriculum::LessonData;
 use crate::layout::{LayoutMetrics, ScreenTier};
 use crate::workspace_chrome as chrome;
 use gpui::{
-    Animation, AnimationExt as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*,
-    px, rgb, rgba,
+    Animation, AnimationExt as _, Context, FontWeight, IntoElement, SharedString, Window, div,
+    prelude::*, px, rgb, rgba,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::ScrollableElement as _;
@@ -383,6 +383,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         tutor: Option<&crate::tutor::Guidance>,
         pulse: Option<usize>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let popups_enabled = self.all_progress.checkpoint_popups_enabled();
@@ -390,21 +391,34 @@ impl CodeStepApp {
         let checkpoint_note = tutor
             .filter(|_| showing_checkpoint)
             .map(crate::tutor::Guidance::book_note);
-        let note = div().w_full().child(crate::lore::render_lore_with_style(
-            "lore-sidebar",
-            checkpoint_note.as_deref().unwrap_or(&lesson.lore),
-            false,
-            crate::lore::LoreStyle {
-                text: chrome::TEXT,
-                muted: chrome::MUTED,
-                dim: chrome::MUTED,
-                code: chrome::INFO,
-                quote: chrome::ACCENT,
-                warm: chrome::WARNING,
-                mono: self.code_font_family,
-                radius: 0.0,
-            },
-        ));
+        let illustration = tutor
+            .filter(|_| showing_checkpoint)
+            .and_then(|guide| guide.illustration);
+        let note = div()
+            .w_full()
+            .child(crate::lore::render_lore_with_style(
+                "lore-sidebar",
+                checkpoint_note.as_deref().unwrap_or(&lesson.lore),
+                false,
+                crate::lore::LoreStyle {
+                    text: chrome::TEXT,
+                    muted: chrome::MUTED,
+                    dim: chrome::MUTED,
+                    code: chrome::INFO,
+                    quote: chrome::ACCENT,
+                    warm: chrome::WARNING,
+                    mono: self.code_font_family,
+                    radius: 0.0,
+                },
+            ))
+            .when_some(illustration, |note, kind| {
+                note.child(self.render_lesson_illustration(
+                    kind,
+                    crate::lesson_illustration::Surface::BookNotes,
+                    window,
+                    cx,
+                ))
+            });
         // Reveal only the new note. The whole Markdown tree is already laid
         // out and readable; neither the scrollbar nor the heading animates.
         let note = if let Some(sequence) = pulse.filter(|_| showing_checkpoint) {
