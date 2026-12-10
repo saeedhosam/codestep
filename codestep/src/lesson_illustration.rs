@@ -142,7 +142,7 @@ impl CodeStepApp {
             )
             .child(lane(
                 "r1, r2",
-                "Shared · ends at last read",
+                "Shared · ends at last println!",
                 0.0,
                 HANDOFF,
                 shared,
@@ -150,7 +150,7 @@ impl CodeStepApp {
             ))
             .child(lane(
                 "r3",
-                "Mutable · starts at &mut s",
+                "Mutable · starts at let r3 = &mut s",
                 MUTABLE_START,
                 1.0 - MUTABLE_START,
                 mutable,

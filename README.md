@@ -39,7 +39,7 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 92 guided lessons and 3 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 3 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
 
 **Try it without the ghost text:** Open the lesson browser and choose a numbered **Challenge**. Each opens directly in a blank Rust editor, offers optional hints, and checks behavior rather than matching a reference solution.
 
