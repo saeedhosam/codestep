@@ -192,7 +192,7 @@ impl CodeStepApp {
     pub(super) fn route_guided_vim(
         &mut self,
         key: &Keystroke,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.vim_enabled()
