@@ -279,8 +279,8 @@ impl CheckpointPause {
 impl Guidance {
     pub fn book_note(&self) -> String {
         format!(
-            "**Checkpoint {}/{}**\n\n{}\n\n[Read the full Rust Book chapter](https://doc.rust-lang.org/book/{})",
-            self.step, self.total, self.note, self.chapter_page
+            "{}\n\n[Read the full Rust Book chapter](https://doc.rust-lang.org/book/{})",
+            self.note, self.chapter_page
         )
     }
 }
@@ -406,6 +406,26 @@ fn guessing_game(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn book_note_preserves_the_explanation_without_a_progress_heading() {
+        let guidance = Guidance {
+            cue: "Practice the concept".into(),
+            note: "Read the explanation.\n\n```text\ninput -> output\n```".into(),
+            chapter_page: GUESSING_GAME_PAGE,
+            step: 2,
+            total: 5,
+            complete: false,
+            region: None,
+        };
+
+        let rendered = guidance.book_note();
+        assert!(rendered.starts_with(&guidance.note));
+        assert!(!rendered.contains("Checkpoint"));
+        assert!(
+            rendered.ends_with("https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html)")
+        );
+    }
 
     #[test]
     fn reading_pause_shows_the_first_and_each_new_checkpoint_once() {
