@@ -474,12 +474,12 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .tooltip(if self.book_full {
-                                        "Show checkpoint notes"
+                                        "Show the note for this part of the lesson"
                                     } else {
                                         "Show the original full lesson notes"
                                     })
                                     .label(if self.book_full {
-                                        "Checkpoint"
+                                        "Current note"
                                     } else {
                                         "Full notes"
                                     })
