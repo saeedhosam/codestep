@@ -19,7 +19,10 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+mod core_practice;
 mod early_practice;
+mod late_practice;
+mod middle_practice;
 
 pub(crate) struct ChallengeSpec {
     pub id: &'static str,
@@ -92,6 +95,15 @@ impl ChallengeEntry {
     }
 }
 
+fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
+    CHALLENGES
+        .iter()
+        .chain(early_practice::EARLY_PRACTICE)
+        .chain(core_practice::CORE_PRACTICE)
+        .chain(middle_practice::MIDDLE_PRACTICE)
+        .chain(late_practice::LATE_PRACTICE)
+}
+
 pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEntry> + '_ {
     course
         .chapters
@@ -102,9 +114,7 @@ pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEn
                 .iter()
                 .enumerate()
                 .filter_map(move |(lesson, l)| {
-                    CHALLENGES
-                        .iter()
-                        .chain(early_practice::EARLY_PRACTICE)
+                    challenge_specs()
                         .find(|s| {
                             s.after_lesson == l.id && course.slug == guessing_game::COURSE_SLUG
                         })
@@ -415,9 +425,21 @@ mod tests {
         use std::collections::BTreeSet;
 
         let records = entries(&course).collect::<Vec<_>>();
-        let guided_count: usize = course.chapters[..4].iter().map(|c| c.lessons.len()).sum();
-        assert_eq!(guided_count, 40);
-        assert_eq!(records.len(), 36);
+        let guided_count: usize = course.chapters.iter().map(|c| c.lessons.len()).sum();
+        assert_eq!(guided_count, 213);
+        assert_eq!(records.len(), 192);
+        assert_eq!(
+            records.len(),
+            challenge_specs().count(),
+            "every challenge must have one unique, existing lesson anchor",
+        );
+        assert_eq!(records.iter().filter(|entry| entry.chapter < 4).count(), 36);
+        assert_eq!(
+            (4..course.chapters.len())
+                .map(|c| records.iter().filter(|entry| entry.chapter == c).count())
+                .collect::<Vec<_>>(),
+            [4, 9, 3, 12, 7, 15, 8, 6, 9, 3, 7, 7, 10, 5, 23, 25, 3],
+        );
         assert_eq!(
             records
                 .iter()
@@ -452,8 +474,8 @@ mod tests {
     }
 
     #[test]
-    fn early_exercises_accept_reference_solutions_but_not_unedited_starters() {
-        for spec in early_practice::EARLY_PRACTICE {
+    fn exercises_accept_reference_solutions_but_not_unedited_starters() {
+        for spec in challenge_specs().filter(|spec| spec.reference_solution.is_some()) {
             let cancel = AtomicBool::new(false);
             let correct = guessing_game::check_challenge(
                 spec.kind,
