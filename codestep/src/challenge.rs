@@ -12,6 +12,30 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+macro_rules! practice {
+    ($id:literal, $after:literal, $title:literal, $prompt:literal,
+     $(rules[$($rule:literal),+ $(,)?],)?
+     example($input:literal, $expected:literal), $hint:literal,
+     $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?] $(,)?) => {
+        ChallengeSpec {
+            id: $id,
+            after_lesson: $after,
+            kind: ChallengeKind::Function {
+                support: $support,
+                cases: &[$($case),+],
+            },
+            title: $title,
+            starter: $starter,
+            prompt: $prompt,
+            rules: &[$($($rule),+)?],
+            example: ($input, $expected),
+            hints: &[$hint],
+            #[cfg(test)]
+            reference_solution: Some($solution),
+        }
+    };
+}
+
 mod core_practice;
 mod early_practice;
 mod gpui_practice;
@@ -26,6 +50,8 @@ pub(crate) struct ChallengeSpec {
     title: &'static str,
     starter: &'static str,
     prompt: &'static str,
+    rules: &'static [&'static str],
+    example: (&'static str, &'static str),
     hints: &'static [&'static str],
     #[cfg(test)]
     reference_solution: Option<&'static str>,
@@ -40,7 +66,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Open the desk",
-        prompt: "Write a complete Rust program that prints a two-line travel desk sign to standard output, in order, with exact spelling, capitalization, and no extra text:\n\nDepartures desk\nOpen for check-in",
+        prompt: "Print a two-line sign for the departures desk.",
+        rules: &[
+            "Match the spelling, capitalization and line breaks exactly.",
+            "Include no extra text.",
+        ],
+        example: ("No input", "Departures desk\nOpen for check-in"),
         hints: &[
             "Every standalone Rust executable starts in fn main() { ... }.",
             "Call println!(...) twice inside main—once for each line—so each line ends with a newline.",
@@ -54,7 +85,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "One guess",
-        prompt: "The secret number is 50. Write a program with fn main() that reads one integer from standard input, then prints only Too low, Too high, or Correct. No loop or random number is needed.",
+        prompt: "Read one integer from standard input and compare it with the secret number, `50`.",
+        rules: &[
+            "Print `Too low` below 50, `Too high` above 50 or `Correct` for a match.",
+            "Read just one guess and print only the matching label.",
+        ],
+        example: ("25", "Too low"),
         hints: &[
             "Read one line into a mutable String, then trim the newline before parsing it into an integer.",
             "Compare the parsed number against 50 with match and cmp (or if / else) and print the exact label.",
@@ -68,7 +104,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Turnaround timer",
-        prompt: "A turnaround schedule gives hours and minutes separately. Write fn total_minutes(hours: i32, minutes: i32) -> i32 so another part of the program gets the total minutes. Inputs are nonnegative and minutes are 0–59. Return the number; don't print it. For example, (1, 15) returns 75 and (0, 45) returns 45.",
+        prompt: "Convert a turnaround time from hours and minutes to total minutes.",
+        rules: &[
+            "Both inputs are nonnegative. The minutes range from 0 to 59.",
+            "Return the total without printing it.",
+        ],
+        example: ("total_minutes(1, 15)", "75"),
         hints: &[
             "Put both inputs in the same unit before adding them.",
             "The final expression of an i32 function can return the number without the return keyword.",

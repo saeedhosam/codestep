@@ -1,5 +1,4 @@
 //! Challenge presentation only. Entry selection, persistence, and checks live in the parent.
-use super::ChallengeEntry;
 use crate::{CodeStepApp, chrome, layout::LayoutMetrics, shortcuts};
 use gpui::{
     Context, Div, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton, ScrollHandle,
@@ -9,6 +8,8 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, RopeExt};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
+
+mod brief;
 
 const BRIEF_BREAKPOINT: f32 = 1000.0;
 
@@ -96,7 +97,7 @@ impl CodeStepApp {
         let brief = self
             .render_challenge_brief(active, cx)
             .when(wide, |el| {
-                let w = (metrics.vp_w * 0.32).clamp(308.0, 450.0);
+                let w = (metrics.vp_w * 0.35).clamp(340.0 * scale, 500.0 * scale);
                 el.w(px(w)).flex_shrink_0().h_full()
             })
             .when(!wide, |el| {
@@ -188,79 +189,6 @@ impl CodeStepApp {
                     ),
                 )
             })
-    }
-
-    fn render_challenge_brief(&self, active: ChallengeEntry, cx: &mut Context<Self>) -> Div {
-        let app_colors = self.app_palette();
-        let shown = self.challenge.hints_visible;
-        let hints = active.spec.hints;
-        panel(app_colors)
-            .child(
-                header(app_colors)
-                    .child(heading(app_colors, IconName::BookOpen, "Challenge brief"))
-                    .when(!hints.is_empty(), |el| {
-                        el.child(
-                            Button::new("challenge-hint")
-                                .rounded(px(0.0))
-                                .ghost()
-                                .xsmall()
-                                .label(if shown >= hints.len() {
-                                    "Hide hints"
-                                } else if shown > 0 {
-                                    "Next hint"
-                                } else {
-                                    "Show hint"
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.challenge.hints_visible =
-                                        if shown >= hints.len() { 0 } else { shown + 1 };
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .gap_3()
-                    .p_3()
-                    .pr_4()
-                    .overflow_y_scrollbar()
-                    .id(("challenge-brief-scroll", active.number))
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(active.spec.title),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .whitespace_normal()
-                            .child(active.spec.prompt),
-                    )
-                    .children(hints.iter().take(shown).enumerate().map(|(i, hint)| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .border_t_1()
-                            .border_color(rgb(app_colors.line))
-                            .pt_2()
-                            .text_sm()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(app_colors.accent))
-                                    .child(format!("Hint {}", i + 1)),
-                            )
-                            .child(*hint)
-                    })),
-            )
     }
 
     fn render_challenge_output(
