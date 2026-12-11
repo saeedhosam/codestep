@@ -111,6 +111,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) remote_catalog: Vec<CourseSummary>,
     pub(crate) catalog_loading: bool,
     pub(crate) catalog_error: Option<SharedString>,
+    pub(crate) progress_warning: Option<SharedString>,
     pub(crate) downloading_slugs: HashSet<String>,
     pub(crate) active_course: Option<CourseBundle>,
     pub(crate) all_progress: SavedProgress,
@@ -357,7 +358,8 @@ impl CodeStepApp {
             installed_courses,
             remote_catalog: Vec::new(),
             catalog_loading: false,
-            catalog_error: load_warning.map(SharedString::from),
+            catalog_error: None,
+            progress_warning: load_warning.map(SharedString::from),
             downloading_slugs: HashSet::new(),
             active_course: None,
             all_progress,
@@ -597,7 +599,12 @@ impl CodeStepApp {
         self.course_progress_cache
             .get(&course.slug)
             .copied()
-            .unwrap_or_else(|| (0, course.total_lessons()))
+            .unwrap_or_else(|| {
+                (
+                    0,
+                    course.total_lessons() + challenge::entries(course).count(),
+                )
+            })
     }
 
     pub(crate) fn open_course(&mut self, slug: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -847,8 +854,11 @@ impl CodeStepApp {
 
         self.all_progress.code_font_px = self.code_font_px;
         self.all_progress.app_zoom_percent = Some(self.app_zoom_percent);
-        if let Err(err) = save_progress(&self.all_progress) {
-            self.catalog_error = Some(format!("Progress save failed: {err}").into());
+        match save_progress(&self.all_progress) {
+            Ok(()) => self.progress_warning = None,
+            Err(err) => {
+                self.progress_warning = Some(format!("Progress save failed: {err}").into());
+            }
         }
     }
 

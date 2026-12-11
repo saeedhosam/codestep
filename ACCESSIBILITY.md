@@ -4,7 +4,7 @@ CodeStep is a desktop app for practicing Rust on Windows, Linux, and macOS. We w
 
 ## What you can use now
 
-- Open the in-app keyboard shortcut guide with **Ctrl+/**.
+- Open the in-app keyboard shortcut guide with **Ctrl+/** (or **Cmd+/** on macOS).
 - Run the current lesson with **Ctrl+Enter**. In the terminal, plain **Enter** submits program input.
 - Use the editor's text-size controls and open Book Notes separately from the editor when you need them.
 

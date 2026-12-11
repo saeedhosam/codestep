@@ -35,19 +35,18 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 **Typing is practice, not proof.** With faint code you're following a worked example, not recalling it. [Retrieval-practice experiments](https://pubmed.ncbi.nlm.nih.gov/16507066/) found that recalling studied material improved later retention more than rereading it. That's why CodeStep follows guided practice with challenges: work without faint reference code, retrieve what you can, and use compiler feedback to get unstuck. The goal is to build and debug without the guide, not to get fast at copying it.
 
-## Start here: The Rust Book
+## Start here
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
 | **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
+| **Build a Rust CLI · Line Ledger** | 1 chapter · 3 guided lessons. Read a supply file, summarize its entries, add tests, and export the finished Cargo project. | `cargo run` |
 
-**Try it without the ghost text:** About 9 in 10 guided lessons have a follow-up challenge. Open the lesson browser and choose a numbered **Challenge**. Each opens in a Rust editor without faint reference code, offers optional hints, and checks behavior rather than matching a reference solution. Some give you a function signature so you can focus on its implementation.
+**Try it without the ghost text:** In the Rust Book course, about 9 in 10 guided lessons have a follow-up challenge. Open the lesson browser and choose a numbered **Challenge**. Each opens in a Rust editor without faint reference code, offers optional hints, and checks behavior rather than matching a reference solution. Some give you a function signature so you can focus on its implementation.
 
 > **Book text attribution:** The lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
 ## Where CodeStep is headed
-
-**Build a Rust CLI · Line Ledger** is bundled with CodeStep. Read a local file, handle malformed entries, and finish with a Cargo project you can export, run, and test from your own terminal.
 
 These tracks are planned:
 

@@ -32,7 +32,15 @@ fn bundled_catalog() -> &'static [CourseBundle] {
     BUNDLED.get_or_init(|| {
         [BUNDLED_RUST_BOOK_JSON, BUNDLED_LINE_LEDGER_JSON]
             .into_iter()
-            .filter_map(|json| serde_json::from_str::<BundledCourseFile>(json).ok())
+            .filter_map(
+                |json| match serde_json::from_str::<BundledCourseFile>(json) {
+                    Ok(file) => Some(file),
+                    Err(err) => {
+                        eprintln!("codestep: skipping invalid bundled course JSON: {err}");
+                        None
+                    }
+                },
+            )
             .filter(|file| !file.bundle.chapters.is_empty())
             .map(|file| file.bundle)
             .collect()
@@ -554,9 +562,61 @@ mod tests {
         assert!(!courses.is_empty(), "expected at least 1 bundled course");
         let slugs: Vec<&str> = courses.iter().map(|c| c.slug.as_str()).collect();
         assert!(slugs.contains(&"rust-the-book"));
+        assert!(slugs.contains(&LINE_LEDGER_SLUG));
         for c in &courses {
             assert!(!c.chapters.is_empty());
             assert!(c.total_lessons() > 0);
+        }
+    }
+
+    #[test]
+    fn every_bundled_course_json_parses() {
+        for json in [BUNDLED_RUST_BOOK_JSON, BUNDLED_LINE_LEDGER_JSON] {
+            let parsed: BundledCourseFile =
+                serde_json::from_str(json).expect("bundled course JSON must parse");
+            assert!(!parsed.bundle.chapters.is_empty());
+        }
+    }
+
+    #[test]
+    fn bundled_lesson_files_start_with_code_not_a_blank_spacer() {
+        for course in bundled_courses() {
+            for chapter in &course.chapters {
+                for lesson in &chapter.lessons {
+                    for (path, source) in lesson.resolved_files() {
+                        let first = source.lines().next().unwrap_or_default();
+                        assert!(
+                            !first.trim().is_empty(),
+                            "{} {path} starts with a blank line",
+                            lesson.id
+                        );
+                        assert_ne!(
+                            first.trim(),
+                            "/// @static",
+                            "{} {path} starts with a bare static marker",
+                            lesson.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn line_ledger_lessons_have_subtitles_and_inline_notes() {
+        let course = bundled_course(LINE_LEDGER_SLUG).expect("line-ledger must be bundled");
+        for chapter in &course.chapters {
+            for lesson in &chapter.lessons {
+                assert!(!lesson.subtitle.trim().is_empty(), "{}", lesson.id);
+                assert!(
+                    lesson
+                        .resolved_files()
+                        .values()
+                        .any(|source| source.contains("/*@note")),
+                    "{} needs at least one inline note",
+                    lesson.id
+                );
+            }
         }
     }
 

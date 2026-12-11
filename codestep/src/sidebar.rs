@@ -28,9 +28,7 @@ impl CodeStepApp {
         for path in lesson.resolved_files().into_keys() {
             all_files.insert(path);
         }
-        if course.slug == codestep::courses::LINE_LEDGER_SLUG {
-            all_files.extend(course.runner_config.extra_files.keys().cloned());
-        }
+        all_files.extend(course.runner_config.extra_files.keys().cloned());
         if course.runner_kind != crate::curriculum::RunnerKind::None {
             all_files.insert("Cargo.toml".into());
             if self.cargo_lock_source().is_some() {
@@ -389,6 +387,8 @@ impl CodeStepApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let is_rust_book = self.active_course().slug == "rust-the-book";
+        let course_title = self.active_course().title.clone();
         let popups_enabled = self.all_progress.checkpoint_popups_enabled();
         let showing_checkpoint = !self.book_full && tutor.is_some();
         let checkpoint_note = tutor
@@ -476,14 +476,19 @@ impl CodeStepApp {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(chrome::ACCENT))
-                                    .child("book notes"),
+                                    .child(if is_rust_book {
+                                        "book notes"
+                                    } else {
+                                        "lesson notes"
+                                    }),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(chrome::MUTED))
-                                    .child("Source: The Rust Book"),
-                            ),
+                            .child(div().text_xs().text_color(rgb(chrome::MUTED)).child(
+                                if is_rust_book {
+                                    "Source: The Rust Book".to_string()
+                                } else {
+                                    format!("Source: {course_title}")
+                                },
+                            )),
                     )
                     .when(tutor.is_some(), |heading| {
                         heading.child(
@@ -509,24 +514,26 @@ impl CodeStepApp {
                         )
                     }),
             )
-            .child(
-                div().flex_shrink_0().child(
-                    Button::new("toggle-checkpoint-popups")
-                        .toggled(popups_enabled)
-                        .accessibility_label("Checkpoint popups")
-                        .ghost()
-                        .xsmall()
-                        .label(if popups_enabled {
-                            "Checkpoint popups: On"
-                        } else {
-                            "Checkpoint popups: Off"
-                        })
-                        .tooltip("Automatically show Book Notes when a checkpoint starts")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_checkpoint_popups(window, cx);
-                        })),
-                ),
-            )
+            .when(is_rust_book, |panel| {
+                panel.child(
+                    div().flex_shrink_0().child(
+                        Button::new("toggle-checkpoint-popups")
+                            .toggled(popups_enabled)
+                            .accessibility_label("Checkpoint popups")
+                            .ghost()
+                            .xsmall()
+                            .label(if popups_enabled {
+                                "Checkpoint popups: On"
+                            } else {
+                                "Checkpoint popups: Off"
+                            })
+                            .tooltip("Automatically show Book Notes when a checkpoint starts")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_checkpoint_popups(window, cx);
+                            })),
+                    ),
+                )
+            })
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
                 div()

@@ -55,7 +55,7 @@ pub fn is_run_key(keystroke: &Keystroke) -> bool {
 
 fn is_guide_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
-    mods.control && !mods.alt && !mods.platform && !mods.shift && keystroke.key.as_str() == "/"
+    (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key.as_str() == "/"
 }
 
 pub fn register(cx: &mut App) {
@@ -92,7 +92,7 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
                     .text_xs()
                     .text_color(rgb(chrome::MUTED))
                     .mb_3()
-                    .child("Ctrl+/ opens this guide from any screen."),
+                    .child("Ctrl+/ (Cmd+/ on macOS) opens this guide from any screen."),
             )
             .child(div().mb_4().child(shortcut_section("APP ZOOM", WINDOW)))
             .child(
@@ -187,9 +187,17 @@ mod tests {
     }
 
     #[test]
-    fn help_key_requires_ctrl_slash_without_conflicting_modifiers() {
+    fn help_key_accepts_control_or_command_slash_without_conflicting_modifiers() {
         assert!(is_guide_key(&Keystroke::parse("ctrl-/").unwrap()));
-        for input in ["/", "alt-/", "ctrl-alt-/", "ctrl-shift-/", "ctrl-enter"] {
+        assert!(is_guide_key(&Keystroke::parse("cmd-/").unwrap()));
+        for input in [
+            "/",
+            "alt-/",
+            "ctrl-alt-/",
+            "cmd-alt-/",
+            "ctrl-shift-/",
+            "ctrl-enter",
+        ] {
             assert!(!is_guide_key(&Keystroke::parse(input).unwrap()), "{input}");
         }
     }
