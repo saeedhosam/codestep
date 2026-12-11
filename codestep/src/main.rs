@@ -3,6 +3,7 @@
 pub(crate) use codestep::{
     courses, curriculum, diff, layout, lore, sandbox, storage, syntax, typing,
 };
+mod bottom_pane;
 mod challenge;
 mod data_types_progress;
 #[cfg(feature = "desktop-smoke")]
@@ -43,7 +44,7 @@ use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
 use gpui_component::text::{MarkdownExtensions, TextView};
-use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable};
+use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel};
 use gpui_platform::application;
 use layout::{
     EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
@@ -144,6 +145,7 @@ pub(crate) struct CodeStepApp {
     pending_trigger_run: bool,
     _preview_subscription: gpui::Subscription,
     pub(crate) terminal_open: bool,
+    bottom_pane_resize: Option<bottom_pane::PaneResize>,
     pub(crate) terminal_running: bool,
     run_generation: u64,
     tutor_run: tutor::Run,
@@ -445,6 +447,7 @@ impl CodeStepApp {
             pending_trigger_run: false,
             _preview_subscription: preview_subscription,
             terminal_open: false,
+            bottom_pane_resize: None,
             terminal_running: false,
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
@@ -3691,30 +3694,21 @@ impl CodeStepApp {
                     }),
             );
 
-        // Clamp a drawer that was opened or enlarged before the window was resized.
-        let viewport_h = f32::from(window.viewport_size().height);
-        let terminal_max_h = if viewport_h < 660.0 {
-            (viewport_h * 0.28).max(120.0)
-        } else {
-            460.0
-        };
-        let main_area = chrome::with_gutter_grip(v_resizable("workspace-v-split"))
-            .child(
-                resizable_panel()
-                    .size_range(px(180.0)..px(2000.0))
-                    .when(self.terminal_open, |p| p.pb(half_gutter))
-                    .child(h_split),
-            )
-            .child(
-                resizable_panel()
-                    .visible(self.terminal_open)
-                    .fixed()
-                    .size(px(metrics.terminal_h.min(terminal_max_h)))
-                    .size_range(px(120.0)..px(terminal_max_h))
-                    .when(self.terminal_open, |p| {
-                        p.pt(half_gutter).child(self.render_terminal_drawer(cx))
-                    }),
-            );
+        let main_area = div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.panel_gap))
+            .child(div().flex_1().min_h_0().w_full().child(h_split))
+            .when(self.terminal_open, |body| {
+                let content = self.render_terminal_drawer(cx).into_any_element();
+                body.child(self.render_bottom_pane(
+                    f32::from(window.viewport_size().height),
+                    content,
+                    cx,
+                ))
+            });
 
         div()
             .id("ghost-proto-root")

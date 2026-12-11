@@ -81,6 +81,8 @@ pub struct SavedProgress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_zoom_percent: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom_pane_height: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_popups: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing_style: Option<TypingStyle>,
@@ -226,6 +228,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             },
             code_font_px: legacy.code_font_px,
             app_zoom_percent: None,
+            bottom_pane_height: None,
             checkpoint_popups: None,
             typing_style: None,
             app_theme: None,
@@ -474,6 +477,7 @@ mod tests {
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
             app_zoom_percent: Some(115),
+            bottom_pane_height: Some(240),
             checkpoint_popups: None,
             typing_style: None,
             app_theme: None,
@@ -482,6 +486,7 @@ mod tests {
         let raw = serde_json::to_string(&saved).unwrap();
         let round_trip = parse_progress_json(&raw);
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
+        assert_eq!(round_trip.bottom_pane_height, Some(240));
         assert_eq!(round_trip.courses["rust-cli"].selected_lesson, 3);
         assert_eq!(round_trip.courses["rust-cli"].bundle_version, Some(11));
         let restored = &round_trip.courses["rust-cli"];
@@ -620,6 +625,7 @@ mod tests {
             typing_style: None,
             app_theme: None,
             courses: HashMap::new(),
+            bottom_pane_height: None,
         };
         save_progress_to_path(&path, &saved).unwrap();
         let (reloaded, warn) = load_progress_from_path(&path);

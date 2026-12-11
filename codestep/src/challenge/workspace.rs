@@ -22,15 +22,6 @@ fn brief_height(height: f32) -> f32 {
     (height * 0.25).clamp(112.0, 180.0)
 }
 
-fn output_height(height: f32, lines: usize, scale: f32) -> f32 {
-    let available = (height * 0.32).clamp(138.0, 300.0);
-    // Keep short feedback compact, but let diagnostics take a meaningful
-    // fraction of the viewport, including at the app's minimum height.
-    ((58.0 + 19.0 * lines.min(25) as f32) * scale)
-        .max(76.0)
-        .min(available)
-}
-
 fn panel(app_colors: &chrome::AppPalette) -> Div {
     div()
         .min_h_0()
@@ -147,7 +138,8 @@ impl CodeStepApp {
             .children(self.render_progress_warning("challenge-progress-warning"))
             .child(work_area)
             .when(checking || self.challenge.result.is_some(), |el| {
-                el.child(self.render_challenge_output(height, scale, checking, window, cx))
+                let content = self.render_challenge_output(checking, window, cx);
+                el.child(self.render_bottom_pane(height, content, cx))
             })
     }
 
@@ -265,8 +257,6 @@ impl CodeStepApp {
 
     fn render_challenge_output(
         &self,
-        height: f32,
-        scale: f32,
         checking: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -292,10 +282,8 @@ impl CodeStepApp {
             r.message.as_str()
         });
         let comparisons = result.into_iter().flat_map(|r| &r.comparisons);
-        let lines = message.lines().count() + 3 * comparisons.clone().count();
         panel(app_colors)
-            .h(px(output_height(height, lines, scale)))
-            .flex_shrink_0()
+            .size_full()
             .child(
                 header(app_colors)
                     .child(heading(
@@ -399,8 +387,5 @@ mod tests {
         assert!(brief_beside(1280.0, 1.0));
         assert!(!brief_beside(760.0, 1.0));
         assert!(!brief_beside(1280.0, 1.5));
-        assert!(brief_height(520.0) + output_height(520.0, 80, 1.0) < 310.0);
-        assert!(output_height(740.0, 80, 1.0) > output_height(520.0, 80, 1.0));
-        assert!(output_height(740.0, 2, 1.0) < output_height(740.0, 80, 1.0));
     }
 }
