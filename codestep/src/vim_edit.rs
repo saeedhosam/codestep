@@ -286,7 +286,7 @@ fn finish_change(
 ) {
     let state = editor.read(cx);
     let final_text = state.text().clone();
-    if final_text == change.after_delete || final_text == change.original {
+    if change.after_delete == change.original {
         return;
     }
     let final_cursor = state.cursor();
@@ -294,7 +294,9 @@ fn finish_change(
     let mut rewound = 0;
     // Bounded so a broken/missing native history boundary cannot stall input.
     // Native redo of those same steps restores the final draft on failure.
-    while rewound < 128 && editor.read(cx).text() != &change.original {
+    // Always unwind the first change even when the learner retyped the exact
+    // original. Buffer equality alone cannot tell those history positions apart.
+    while rewound < 128 && (rewound == 0 || editor.read(cx).text() != &change.original) {
         let previous = editor.read(cx).text().clone();
         focus.dispatch_action(&Undo, window, cx);
         if editor.read(cx).text() == &previous {
@@ -308,6 +310,12 @@ fn finish_change(
         }
         editor.update(cx, |state, cx| {
             restore_final_draft(state, &final_text, final_cursor, window, cx);
+        });
+        return;
+    }
+    if final_text == change.original {
+        editor.update(cx, |state, cx| {
+            move_to_byte(state, final_cursor, window, cx)
         });
         return;
     }
