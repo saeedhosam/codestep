@@ -194,9 +194,7 @@ impl CodeStepApp {
                                 ),
                         )
                     })
-                    .when_some(self.progress_warning.clone(), |body, warning| {
-                        body.child(Alert::warning("home-progress-warning", warning).small())
-                    })
+                    .children(self.render_progress_warning("home-progress-warning"))
                     .when_some(self.catalog_error.clone(), |body, err| {
                         body.child(
                             div()

@@ -33,6 +33,7 @@ use gpui::{
     StyleRefinement, Task, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas, deferred,
     div, point, prelude::*, px, rgb, rgba,
 };
+use gpui_component::alert::Alert;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
@@ -111,7 +112,7 @@ pub(crate) struct CodeStepApp {
     pub(crate) remote_catalog: Vec<CourseSummary>,
     pub(crate) catalog_loading: bool,
     pub(crate) catalog_error: Option<SharedString>,
-    pub(crate) progress_warning: Option<SharedString>,
+    progress_warning: Option<SharedString>,
     pub(crate) downloading_slugs: HashSet<String>,
     pub(crate) active_course: Option<CourseBundle>,
     pub(crate) all_progress: SavedProgress,
@@ -768,6 +769,12 @@ impl CodeStepApp {
             .active_session()
             .map(|s| s.compiler_error_lines.clone())
             .unwrap_or_default();
+    }
+
+    pub(crate) fn render_progress_warning(&self, id: &'static str) -> Option<Alert> {
+        self.progress_warning
+            .clone()
+            .map(|warning| Alert::warning(id, warning).small())
     }
 
     fn persist_progress(&mut self) {
@@ -3234,6 +3241,7 @@ impl CodeStepApp {
             .font_family(self.code_font_family)
             .text_color(rgb(chrome::TEXT))
             .child(self.render_topbar(metrics, done, cx))
+            .children(self.render_progress_warning("lesson-progress-warning"))
             .child(div().flex_1().min_h_0().min_w_0().child(main_area))
             .child(
                 div()

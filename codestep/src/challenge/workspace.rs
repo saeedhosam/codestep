@@ -142,6 +142,7 @@ impl CodeStepApp {
                 }),
             )
             .child(self.render_topbar(metrics, passed, cx))
+            .children(self.render_progress_warning("challenge-progress-warning"))
             .child(work_area)
             .when(checking || self.challenge.result.is_some(), |el| {
                 el.child(self.render_challenge_output(height, scale, checking, window, cx))
