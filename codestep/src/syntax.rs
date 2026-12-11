@@ -1205,7 +1205,7 @@ mod tests {
         assert!(line0.iter().any(|s| s.text == "SERVICE"
             && s.auto_skip
             && s.accent == Some(palette::ACCENT_EMERALD)));
-        assert!(line0.iter().any(|s| s.text == "-OS\""
+        assert!(line0.iter().any(|s| s.text == "-STATUS\""
             && !s.auto_skip
             && s.accent == Some(palette::ACCENT_EMERALD)));
 
