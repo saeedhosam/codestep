@@ -7,14 +7,15 @@ pub(super) static CORE_PRACTICE: &[ChallengeSpec] = &[
         "rb_c5e01_challenge_badge",
         "rb_c5e01",
         "Build a check-in badge",
-        "Define Badge with name: String and lane: u8.",
-        rules["Implement badge(name: String) -> Badge returning a Badge with travelers placed in lane 1 by default."],
+        "A check-in badge needs a traveler name and a lane. Define `Badge` with `name: String` and `lane: u8`.",
+        rules["Implement `badge(name: String) -> Badge` using the supplied name unchanged and lane `1`."],
         example(
             "badge(\"Mina\".into())",
             "Badge { name: \"Mina\", lane: 1 }"
         ),
-        "Declare struct Badge with name and lane, then construct and return an instance using the supplied String and default lane 1.",
-        r##"fn badge(name: String) -> Badge {
+        "Start with the struct definition, then build an instance in the function. When a field and a variable share a name, try field init shorthand.",
+        r##"// Define the named-field Badge above this function.
+fn badge(name: String) -> Badge {
     todo!("Replace this with your code");
 }
 "##,
@@ -31,7 +32,7 @@ fn badge(name: String) -> Badge {
         [
             r##"let b = badge(String::from("Mina")); assert_eq!((b.name, b.lane), (String::from("Mina"), 1));"##,
             r##"let b = badge(String::new()); assert_eq!((b.name, b.lane), (String::new(), 1));"##,
-            r##"let b = badge(String::from("Ali")); assert_eq!(b.lane, 1);"##,
+            r##"let b = badge(String::from("Ali")); assert_eq!((b.name, b.lane), (String::from("Ali"), 1));"##,
             r##"let mut b = badge(String::from("Kai")); b.lane = 2; assert_eq!((b.name, b.lane), (String::from("Kai"), 2));"##,
         ],
     ),
@@ -39,11 +40,12 @@ fn badge(name: String) -> Badge {
         "rb_c5e01_tuple_and_unit_challenge_dimensions",
         "rb_c5e01_tuple_and_unit",
         "Distinguish dimensions from a marker",
-        "Define tuple struct Dimensions(u32, u32) and unit-like struct Ready.",
-        rules["Implement orient to return a Dimensions value with width and height swapped, paired with Ready."],
+        "A layout tool rotates a panel. Define tuple struct `Dimensions(u32, u32)` in width-then-height order and a fieldless `Ready` marker.",
+        rules["Return the swapped dimensions and the marker as a pair."],
         example("orient(Dimensions(3, 8))", "(Dimensions(8, 3), Ready)"),
         "Tuple struct fields use zero-based indices like .0 and .1, and a unit-like struct has no fields or parentheses.",
-        r##"fn orient(input: Dimensions) -> (Dimensions, Ready) {
+        r##"// Define Dimensions and Ready above this function.
+fn orient(input: Dimensions) -> (Dimensions, Ready) {
     todo!("Replace this with your code");
 }
 "##,
@@ -66,14 +68,15 @@ fn orient(input: Dimensions) -> (Dimensions, Ready) {
         "rb_c5e02_challenge_canvas_area",
         "rb_c5e02",
         "Measure a canvas from one record",
-        "Define Canvas with width and height fields of type u32.",
-        rules["Implement area to compute the area without taking ownership.", "The product fits in u32."],
+        "A caller needs to measure the same canvas more than once. Define `Canvas` with `width: u32` and `height: u32`.",
+        rules["Implement `area` using the borrowed canvas. Multiply its width by its height.", "The product fits in u32."],
         example(
             "Canvas with width 3 and height 7",
             "Two calls to area both return 21."
         ),
         "Read the borrowed struct's named fields with dot notation so the caller keeps ownership of the Canvas.",
-        r##"fn area(canvas: &Canvas) -> u32 {
+        r##"// Define Canvas above this function.
+fn area(canvas: &Canvas) -> u32 {
     todo!("Replace this with your code");
 }
 "##,
@@ -98,10 +101,10 @@ fn area(canvas: &Canvas) -> u32 {
         "rb_c5e03_challenge_locker",
         "rb_c5e03",
         "Give a locker its own operations",
-        "Define Locker { used: u32, limit: u32 }.",
-        rules["Add an associated function Locker::new(limit: u32) -> Self setting used to zero, and a method remaining(&self) -> u32.", "Assume used never exceeds limit."],
+        "Model a storage locker with `used: u32` slots out of a `limit: u32`.",
+        rules["Define `Locker::new(limit: u32) -> Self` to start empty at the supplied limit. `remaining(&self) -> u32` returns capacity minus used slots.", "Assume used never exceeds limit."],
         example("Locker::new(5)", "0 used, 5 remaining"),
-        "Put both in an impl Locker block. A constructor has no self parameter; remaining borrows self.",
+        "Which operation needs a locker that already exists? Put both in one `impl Locker`, with `&self` on the method that reads the current fields.",
         r##"impl Locker {
     // Add the declarations from the prompt.
 }
@@ -137,7 +140,8 @@ impl Locker {
         rules["Implement metro_stop to construct the Metro variant from the supplied stop number."],
         example("metro_stop(12)", "Stop::Metro(12)"),
         "The enum type and the variant are joined by double colons.",
-        r##"fn metro_stop(number: u8) -> Stop {
+        r##"// Define the Stop enum above this function.
+fn metro_stop(number: u8) -> Stop {
     todo!("Replace this with your code");
 }
 "##,
@@ -169,7 +173,8 @@ fn metro_stop(number: u8) -> Stop {
         rules["Implement move_by to construct the Move variant from x and y."],
         example("move_by(4, 1)", "Event::Move { x: 4, y: 1 }"),
         "Use the named fields in the Move variant so the caller can tell its coordinates apart.",
-        r##"fn move_by(x: i32, y: i32) -> Event {
+        r##"// Define the Event enum above this function.
+fn move_by(x: i32, y: i32) -> Event {
     todo!("Replace this with your code");
 }
 "##,
@@ -223,10 +228,11 @@ fn move_by(x: i32, y: i32) -> Event {
         "rb_c6e02",
         "Assign points from an event",
         "Define Event with Idle, Pickup(u16), and Delivery(u16).",
-        rules["Use match to return 0 for Idle, the payload for Pickup, and twice the payload for Delivery.", "Results fit in u32."],
+        rules["Return zero for `Idle`, the payload for `Pickup`, and twice the payload for `Delivery`.", "A doubled `u16` need not fit in `u16`; return points as `u32`."],
         example("points(Event::Pickup(14))", "14"),
-        "In each tuple-variant arm, bind the u16 payload inside parentheses and widen it to u32 before multiplying.",
-        r##"fn points(event: Event) -> u32 {
+        "Try a `match` with one arm per event. Widen the bound payload before multiplying, not after.",
+        r##"// Define the Event enum above this function.
+fn points(event: Event) -> u32 {
     todo!("Replace this with your code");
 }
 "##,
@@ -256,10 +262,10 @@ fn points(event: Event) -> u32 {
         "rb_c6e02_option_challenge_top_up",
         "rb_c6e02_option",
         "Preserve absence while topping up",
-        "Use match to add 2 to a present reading in Option<i32> and return None otherwise.",
+        "Add `2` to a present reading. If there was no reading, preserve its absence.",
         rules["Test inputs leave room for the addition."],
         example("top_up(Some(40))", "Some(42)"),
-        "Bind the inner number in the Some arm; returning Some(0) for None would change what absence means.",
+        "Try `match`: the `Some(n)` arm can access the reading. Can the `None` arm report a number without inventing data?",
         r##"fn top_up(input: Option<i32>) -> Option<i32> {
     todo!("Replace this with your code");
 }
@@ -283,9 +289,9 @@ fn points(event: Event) -> u32 {
         "rb_c6e02_fallback_challenge_fallback_band",
         "rb_c6e02_fallback",
         "Match special codes before a fallback",
-        "Use match to map u8 codes: 0 returns \"pending\", 1 returns \"ready\", and every other code returns \"unknown\".",
+        "Return \"pending\" for code `0`, \"ready\" for `1`, or \"unknown\" for any other `u8`.",
         example("state(0)", "\"pending\""),
-        "Place the specific code arms first and end with a wildcard arm so every u8 value is covered.",
+        "Try writing the two specific `match` arms first. A wildcard arm can cover every remaining code.",
         r##"fn state(code: u8) -> &'static str {
     todo!("Replace this with your code");
 }
@@ -310,10 +316,10 @@ fn points(event: Event) -> u32 {
         "rb_c6e03_challenge_apply_bonus",
         "rb_c6e03",
         "Use one pattern without a full match",
-        "Add the bonus to base only when bonus is Some, using if let to bind the value.",
+        "Return the base score plus its bonus when one was awarded. With no bonus, return the base unchanged.",
         rules["Negative bonuses are allowed, and results fit in i32."],
         example("total(1, Some(8))", "9"),
-        "Start with a mutable copy of base to update inside the if let block, or return base + n in the matched branch.",
+        "Try `if let` to bind the one variant that needs work. Decide what result the function should return when that pattern does not match.",
         r##"fn total(base: i32, bonus: Option<i32>) -> i32 {
     todo!("Replace this with your code");
 }
@@ -337,10 +343,10 @@ fn points(event: Event) -> u32 {
         "rb_c6e03_else_challenge_charge_or_default",
         "rb_c6e03_else",
         "Give the unmatched case its own behavior",
-        "Use if let and else to return a present charge unchanged, or the given default when recorded is None.",
+        "Return a recorded charge when one exists. Use the default charge only when the record is missing.",
         rules["A recorded Some(0) counts as present."],
         example("charge(Some(5), 3)", "5"),
-        "Match on Option's Some pattern rather than testing whether the inner number is zero.",
+        "Try `if let … else` as an expression. Which branch can read the actual charge, and which already has a fallback value?",
         r##"fn charge(recorded: Option<u32>, default: u32) -> u32 {
     todo!("Replace this with your code");
 }
@@ -365,10 +371,10 @@ fn points(event: Event) -> u32 {
         "rb_c6e04_challenge_add_pair",
         "rb_c6e04",
         "Use let-else to keep a successful path flat",
-        "Use let...else to unpack both readings when both are Some and return their sum wrapped in Some.",
-        rules["If either reading is None, return None immediately."],
+        "Combine two sensor readings. When both exist, return their sum in `Some`; if either is missing, return `None`.",
+        rules["The sum of two present readings fits in `u32`."],
         example("sum_pair(Some(0), Some(3))", "Some(3)"),
-        "Match the tuple (a, b) against (Some(x), Some(y)) in a single let...else statement that returns None on mismatch.",
+        "Try `let … else` to handle a missing sensor before doing arithmetic. You can inspect each input separately, or destructure both together.",
         r##"fn sum_pair(a: Option<u32>, b: Option<u32>) -> Option<u32> {
     todo!("Replace this with your code");
 }
@@ -393,10 +399,10 @@ fn points(event: Event) -> u32 {
         "rb_c7e02_restaurant_challenge_catalog",
         "rb_c7e02_restaurant",
         "Group internal and public module code",
-        "In a module named catalog, define a private function fee(n: u32) -> u32 that returns n * 3.",
-        rules["Expose a public function total(n: u32) -> u32 in catalog that adds 2 to the fee."],
+        "Group the pricing code in `mod catalog`. The caller needs its total without knowing the internal fee breakdown.",
+        rules["Expose `pub fn total(n: u32) -> u32`. The fee is three per unit plus a flat charge of two; totals fit in `u32`."],
         example("catalog::total(5)", "17"),
-        "Keep the helper private. Code outside the module should be able to reach only catalog::total.",
+        "To practice visibility, put the per-unit fee in a separate private helper. Its public caller can reach it without exposing it as part of the API.",
         r##"mod catalog {
     // Add the declarations from the prompt.
 }
@@ -424,9 +430,9 @@ fn points(event: Event) -> u32 {
         "rb_c7e03",
         "Reach a helper through its parent module",
         "Create sibling modules storage and cart under shop.",
-        rules["Keep storage private and expose pub fn reserved(total: u32) -> u32 returning total / 4.", "Make cart public and expose pub fn active(total: u32) -> u32 returning total minus reserved(total), calling reserved with a relative path from cart."],
+        rules["Expose `shop::cart::active(total: u32) -> u32`. Reserve one quarter of the total seats, rounded down, and return the rest.", "For this module exercise, put the reservation calculation in `storage::reserved` and expose only `cart` outside `shop`."],
         example("shop::cart::active(8)", "6"),
-        "From cart, super points up to shop. Use it to reach storage without making storage public outside shop.",
+        "Try a relative path: `super` takes you from `cart` back to `shop`. From there, follow the path to the sibling module.",
         r##"mod shop {
     // Add the declarations from the prompt.
 }
@@ -458,9 +464,9 @@ fn points(event: Event) -> u32 {
         "rb_c7e04",
         "Rename an imported helper",
         "The checker provides catalog::lookup(u8) -> u16, which maps a code to a rate.",
-        rules["Bring it into scope as rate with a top-level use alias, then call rate inside bill to return units * rate(code).", "Test products fit in u16."],
+        rules["Make the provided lookup callable as `rate(code)` at module scope. In `bill`, multiply `units` by the lookup result.", "Test products fit in u16."],
         example("bill(1, 5)", "20"),
-        "Use the as keyword in a use statement to create a local alias for the imported function instead of redefining lookup.",
+        "The lookup is supplied by the checker; do not reimplement its rate table. A `use` statement with `as` gives that item a second name here.",
         r##"fn bill(code: u8, units: u16) -> u16 {
     todo!("Replace this with your code");
 }
@@ -544,13 +550,13 @@ fn bill(code: u8, units: u16) -> u16 {
         "rb_c8e01_iterate_challenge_floor",
         "rb_c8e01_iterate",
         "Raise low readings in place",
-        "Using mutable iteration, replace each reading below minimum with minimum.",
+        "In the original vector, raise every reading below `minimum` to that value.",
         rules["Readings at or above minimum stay unchanged; return nothing."],
         example(
             "Floor 4 applied to [-1, 4, 8]",
             "[4, 4, 8] in the original vector"
         ),
-        "Loop over mutable references to the vector and dereference each element to compare and update it in place.",
+        "Try a loop over mutable references. Decide what value to compare, then write back through the reference only when it is below the floor.",
         r##"fn raise_floor(readings: &mut Vec<i32>, minimum: i32) {
     todo!("Replace this with your code");
 }
@@ -576,10 +582,11 @@ fn bill(code: u8, units: u16) -> u16 {
         "rb_c8e01_cells",
         "Read only the numeric cells",
         "Define enum Cell with Items(u16) and Label(String) variants.",
-        rules["Return the u32 sum of the Items values in the vector, ignoring labels and leaving the vector usable."],
+        rules["Return the sum of `Items` counts as `u32`; ignore every `Label` and leave the vector intact. You can assume the sum fits."],
         example("Items(3), Label(\"box\"), Items(7)", "10"),
-        "Define the enum with both variants, then loop over &cells and match only the numeric variant.",
-        r##"fn item_total(cells: &Vec<Cell>) -> u32 {
+        "Match each borrowed cell. A label containing textual digits is still a label, not an item count.",
+        r##"// Define the Cell enum above this function.
+fn item_total(cells: &Vec<Cell>) -> u32 {
     todo!("Replace this with your code");
 }
 "##,
@@ -611,10 +618,10 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c8e01_drop_challenge_inner_vec",
         "rb_c8e01_drop",
         "Carry a result out of a shorter scope",
-        "Construct a temporary vector holding a and b inside an expression block, push b once more, and return the sum of its three values from the block.",
-        rules["Keep the vector scoped to that block.", "The sum fits in i32."],
+        "Return the total of three readings: `a`, `b`, and `b` again. The intermediate collection is not part of the returned value.",
+        rules["For scope practice, put the three readings in a vector inside an inner expression block and carry just its sum out.", "Each intermediate sum fits in `i32`."],
         example("temporary_total(1, 7)", "15"),
-        "Compute the total as the block's final expression so the temporary vector drops when the block ends.",
+        "A block can return its final expression without a semicolon. That value can outlive local variables declared inside the block.",
         r##"fn temporary_total(a: i32, b: i32) -> i32 {
     todo!("Replace this with your code");
 }
@@ -672,7 +679,7 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
             "join_and_keep(String::from(\"C\"), String::from(\"5\"))",
             "(String::from(\"C/5\"), String::from(\"C\"), String::from(\"5\"))"
         ),
-        "Use format! instead of + so both owned strings remain available to return in the tuple.",
+        "The label needs both strings, but the returned tuple also needs each original. Which formatting operation can use their contents without consuming either? Try `format!`.",
         r##"fn join_and_keep(left: String, right: String) -> (String, String, String) {
     todo!("Replace this with your code");
 }
@@ -695,8 +702,8 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "Distinguish bytes from scalar values",
         "Return (byte_count, scalar_count) for any input slice.",
         rules["Count Unicode scalar values, not user-perceived grapheme clusters."],
-        example("lengths(\"Gate\")", "(4, 4)"),
-        "Use len for byte length and count the elements yielded by chars for scalar values.",
+        example("lengths(\"Café\")", "(5, 4)"),
+        "In UTF-8, `é` here takes two bytes but is one scalar value. Compare what `.len()` counts with what `.chars()` yields.",
         r##"fn lengths(text: &str) -> (usize, usize) {
     todo!("Replace this with your code");
 }
@@ -707,7 +714,7 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
 }
 "##,
         [
-            r##"assert_eq!(lengths("Gate"), (4, 4));"##,
+            r##"assert_eq!(lengths("Café"), (5, 4));"##,
             r##"assert_eq!(lengths("é🦀"), (6, 2));"##,
             r##"assert_eq!(lengths("e\u{301}"), (3, 2));"##,
             r##"assert_eq!(lengths(""), (0, 0));"##,
@@ -740,9 +747,9 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c8e03_ownership_challenge_map_move",
         "rb_c8e03_ownership",
         "Move two owned strings into a map",
-        "Create a HashMap containing the supplied key and value, moving both Strings into it without cloning, and return the map.",
+        "Return a `HashMap` containing exactly the supplied key and its value.",
         example("pair(\"id\".into(), \"Z9\".into())", "{\"id\": \"Z9\"}"),
-        "Create a new HashMap and insert both owned parameters directly by value.",
+        "The caller already passed ownership of both strings. Try giving them directly to `insert`; there is no need to clone them.",
         r##"fn pair(key: String, value: String) -> std::collections::HashMap<String, String> {
     todo!("Replace this with your code");
 }
@@ -800,7 +807,7 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c8e03_count",
         "Group labels by their first character",
         "Return a map from the first Unicode scalar value of each non-empty label to the count of labels starting with it.",
-        rules["Ignore empty labels and preserve case."],
+        rules["Ignore empty labels. Uppercase and lowercase initials are separate keys, and each count fits in `u32`."],
         example(
             "initials(&[\"a\", \"ab\", \"B\", \"\"])",
             "{'a': 2, 'B': 1}"
@@ -824,7 +831,7 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         [
             r##"assert_eq!(initials(&["a", "ab", "B", ""]), std::collections::HashMap::from([('a', 2), ('B', 1)]));"##,
             "assert!(initials(&[]).is_empty());",
-            r##"assert_eq!(initials(&["á", "áb", "A"])[&'á'], 2);"##,
+            r##"assert_eq!(initials(&["á", "áb", "Á", "A", "a"]), std::collections::HashMap::from([('á', 2), ('Á', 1), ('A', 1), ('a', 1)]));"##,
             r##"assert!(initials(&["", ""]).is_empty());"##,
         ],
     ),
@@ -833,9 +840,9 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c9e01",
         "Fail loudly on an impossible index",
         "Implement lane_index for a lane numbered 1 through 4.",
-        rules["Return the zero-based index for valid input, and panic with a useful message otherwise.", "Invalid input here is a programmer mistake."],
+        rules["Return the zero-based index for valid input. Panic for any other input.", "Invalid input here is a programmer mistake."],
         example("lane_index(1)", "0"),
-        "Check the valid range before subtracting one. Returning a fallback would hide the bug.",
+        "Check both ends of the valid range before subtracting one. Add a panic message that says which value the caller was expected to supply.",
         r##"fn lane_index(lane: u8) -> usize {
     todo!("Replace this with your code");
 }
@@ -859,8 +866,8 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c9e02",
         "Treat only a missing file as optional",
         "Read the named file as text and return its contents in Ok.",
-        rules["If it is missing, return Ok with an empty String.", "Propagate every other error unchanged."],
-        example("A path that does not exist", "Ok(String::new())"),
+        rules["If it is missing, return Ok with an empty String.", "Return every other I/O error rather than treating it as missing."],
+        example("A readable file containing \"available\\n\"", "Ok(\"available\\n\".into())"),
         "Match the result from std::fs::read_to_string. Check error.kind() for ErrorKind::NotFound rather than catching every error.",
         r##"fn read_optional(path: &std::path::Path) -> std::io::Result<String> {
     todo!("Replace this with your code");
@@ -898,7 +905,7 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c9e02_propagate",
         "Propagate errors before counting text",
         "Read the required file as UTF-8 and return its byte length.",
-        rules["Return the original I/O error if reading fails.", "Use the question-mark operator."],
+        rules["Return the I/O error if reading fails; an empty file, by contrast, is a successful read."],
         example("File containing \"é!\"", "Ok(3)"),
         "Once read_to_string succeeds, len() gets its byte count. The ? operator exits before len on an Err.",
         r##"fn required_bytes(path: &std::path::Path) -> std::io::Result<usize> {
@@ -935,7 +942,7 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c9e02_option",
         "Return early when a collection is empty",
         "Return the sum of the first and last readings, or None when there are no readings.",
-        rules["Use ? on Option.", "For one reading, add that value twice; amounts fit in u32."],
+        rules["For one reading, add that value twice. The sum fits in `u32`."],
         example("edge_sum(&[8, 1, 5])", "Some(13)"),
         "Both first and last return options. Use ? before operating on the borrowed contents.",
         r##"fn edge_sum(values: &[u32]) -> Option<u32> {
@@ -960,9 +967,9 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c9e02_boxed",
         "Return two error types through one API",
         "Read a required file, trim its text, and parse it as u32.",
-        rules["Use ? for both reading and parsing so either error reaches the caller as a boxed error."],
+        rules["Preserve the actual error in the box: an I/O error when reading fails, or an integer parse error when the trimmed text is not a `u32`."],
         example("File containing \" 20\\n\"", "Ok(20)"),
-        "A Box<dyn Error> return can hold an I/O error or a parse error. Do not replace them with a fallback value.",
+        "Use `?` at each fallible step. `Box<dyn Error>` can carry the I/O error and the parse error without flattening them to text.",
         r##"fn quantity(path: &std::path::Path) -> Result<u32, Box<dyn std::error::Error>> {
     todo!("Replace this with your code");
 }
@@ -995,9 +1002,9 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
         "rb_c9e03",
         "Justify expect on constants you control",
         "Define const BASE_PORT: &str = \"8080\" and const DEV_PORT: &str = \"9000\".",
-        rules["Implement selected_port to parse the corresponding known-good constant with expect.", "Return DEV_PORT when dev is true and BASE_PORT otherwise."],
+        rules["Implement `selected_port` to return the numeric value of the appropriate built-in port string.", "Choose `DEV_PORT` when `dev` is true and `BASE_PORT` otherwise."],
         example("selected_port(false)", "8080"),
-        "Use the known string constants to justify expect with a message explaining why parsing succeeds. No caller text is parsed.",
+        "Here `expect` has a justification: both built-in strings are valid `u16` values you control. Write a message explaining that invariant.",
         r##"fn selected_port(dev: bool) -> u16 {
     todo!("Replace this with your code");
 }
@@ -1058,9 +1065,9 @@ fn selected_port(dev: bool) -> u16 {
         "rb_c10e01",
         "Find the minimum of an integer collection",
         "Return the smallest reading in `readings`, or `None` if the slice is empty.",
-        rules["Scan the slice in one pass without sorting or modifying it."],
+        rules["Leave the caller's input unchanged."],
         example("smallest(&[9, 2, 8])", "Some(2)"),
-        "Seed the current smallest with the first reading rather than `0`, so all-positive and all-negative slices both work.",
+        "Try a single pass instead of sorting. What could you use as your initial minimum so both all-positive and all-negative slices work?",
         r##"fn smallest(readings: &[i32]) -> Option<i32> {
     todo!("Replace this with your code");
 }
@@ -1089,7 +1096,7 @@ fn selected_port(dev: bool) -> u16 {
         "Find a minimum without copying elements",
         "Implement a generic `minimum` function for `Ord` values.",
         rules["Borrow and return the smallest element, or `None` if the slice is empty.", "On ties, return the first matching element."],
-        example("minimum(&[2, -3, -3])", "A reference to the first -3"),
+        example("minimum(&[\"b\".to_owned(), \"a\".to_owned()])", "A reference to the String containing \"a\""),
         "Keep a reference to the best element so far and replace it only on a strict `<` comparison so ties preserve the earlier element.",
         r##"fn minimum<T: Ord>(values: &[T]) -> Option<&T> {
     todo!("Replace this with your code");
@@ -1119,13 +1126,14 @@ fn selected_port(dev: bool) -> u16 {
         "rb_c10e02_point",
         "Store two endpoints of the same type",
         "Define a generic `RangePair<T>` struct with `start: T` and `end: T` fields.",
-        rules["Implement `reverse` to return a `RangePair<T>` with `start` and `end` swapped without cloning or copying."],
+        rules["Implement `reverse` to return a `RangePair<T>` with `start` and `end` swapped. It must work even when `T` implements neither `Clone` nor `Copy`."],
         example(
             "RangePair { start: 3, end: 7 }",
             "RangePair { start: 7, end: 3 }"
         ),
         "Move the two `T` fields out of `pair` into the swapped `RangePair` literal; no `Clone` or `Copy` bound is necessary.",
-        r##"fn reverse<T>(pair: RangePair<T>) -> RangePair<T> {
+        r##"// Define RangePair<T> above this function.
+fn reverse<T>(pair: RangePair<T>) -> RangePair<T> {
     todo!("Replace this with your code");
 }
 "##,
@@ -1144,14 +1152,12 @@ fn reverse<T>(pair: RangePair<T>) -> RangePair<T> {
 "##,
         [
             "let swapped = reverse(RangePair { start: 3, end: 7 });\nassert_eq!((swapped.start, swapped.end), (7, 3));",
-            r##"let swapped = reverse(RangePair {
-    start: "West".to_owned(),
-    end: "East".to_owned(),
+            r##"struct Point(String);
+let swapped = reverse(RangePair {
+    start: Point("West".to_owned()),
+    end: Point("East".to_owned()),
 });
-assert_eq!(
-    (swapped.start, swapped.end),
-    ("East".to_owned(), "West".to_owned()),
-);"##,
+assert_eq!((swapped.start.0.as_str(), swapped.end.0.as_str()), ("East", "West"));"##,
             "let swapped = reverse(RangePair { start: false, end: true });\nassert!(swapped.start && !swapped.end);",
         ],
     ),
@@ -1166,7 +1172,8 @@ assert_eq!(
             "Pair { left: \"A\", right: 2.5 }"
         ),
         "The output type parameters are `L` and `Y`. Move those two fields directly into the returned `Pair` without cloning.",
-        r##"fn blend<L, R, X, Y>(first: Pair<L, R>, second: Pair<X, Y>) -> Pair<L, Y> {
+        r##"// Define Pair<L, R> above this function.
+fn blend<L, R, X, Y>(first: Pair<L, R>, second: Pair<X, Y>) -> Pair<L, Y> {
     todo!("Replace this with your code");
 }
 "##,
@@ -1202,10 +1209,11 @@ assert_eq!((mixed.left, mixed.right), ("L".to_owned(), 8));"##,
         "rb_c10e02_compile",
         "Reuse one enum for differently typed states",
         "Define `Probe<T>` with variants `Value(T)` and `Missing`.",
-        rules["Implement `from_option<T>` to turn `Some` into `Probe::Value` and `None` into `Probe::Missing` without cloning `T`."],
+        rules["Implement `from_option<T>` to turn `Some` into `Probe::Value` and `None` into `Probe::Missing` even when `T` cannot be cloned."],
         example("from_option(Some(3_u64))", "Probe::Value(3)"),
         "Match on `item` and move the inner value straight into `Probe::Value`.",
-        r##"fn from_option<T>(item: Option<T>) -> Probe<T> {
+        r##"// Define Probe<T> above this function.
+fn from_option<T>(item: Option<T>) -> Probe<T> {
     todo!("Replace this with your code");
 }
 "##,
@@ -1224,7 +1232,8 @@ fn from_option<T>(item: Option<T>) -> Probe<T> {
 "##,
         [
             "assert!(matches!(from_option(Some(3_u64)), Probe::Value(3)));",
-            r##"let Probe::Value(text) = from_option(Some("hi".to_owned())) else {
+            r##"struct Message(String);
+let Probe::Value(Message(text)) = from_option(Some(Message("hi".to_owned()))) else {
     panic!("expected Probe::Value");
 };
 assert_eq!(text, "hi");"##,
@@ -1269,8 +1278,11 @@ impl Label for Belt {
 }
 "##,
         [
-            r##"assert_eq!(Flight { code: "CZ8".into() }.label(), "Flight CZ8");"##,
-            r##"assert_eq!(Belt { number: 15 }.label(), "Belt 15");"##,
+            r##"fn rendered<T: Label>(item: &T) -> String { item.label() }
+assert_eq!(rendered(&Flight { code: "CZ8".into() }), "Flight CZ8");"##,
+            r##"fn rendered<T: Label>(item: &T) -> String { item.label() }
+assert_eq!(rendered(&Belt { number: 15 }), "Belt 15");
+assert_eq!(rendered(&Flight { code: "QR5".into() }), "Flight QR5");"##,
             r##"assert_eq!(Belt { number: 0 }.label(), "Belt 0");"##,
         ],
     ),
@@ -1363,9 +1375,9 @@ assert_eq!(Pair { a: false, b: true }.joined(), "false/true");"##,
         "rb_c10e04",
         "Return one of two borrowed labels",
         "Implement `shorter` to return the slice with fewer bytes, preferring `first` on a tie.",
-        rules["Give both input borrows and the returned borrow the same lifetime `'a`."],
+        rules["Return a slice of one of the supplied inputs, not an owned string or a literal."],
         example("shorter(\"left\", \"longer\")", "\"left\""),
-        "Compare byte lengths with `.len()` and return `first` when `first.len() <= second.len()`.",
+        "The result may refer to either argument, so give both borrows and the return type one shared lifetime. Use byte lengths and keep the first candidate on a tie.",
         r##"fn shorter<'a>(first: &'a str, second: &'a str) -> &'a str {
     todo!("Replace this with your code");
 }
@@ -1383,7 +1395,8 @@ assert_eq!(Pair { a: false, b: true }.joined(), "false/true");"##,
             r##"let a = String::from("left");
 assert_eq!(shorter(&a, "longer"), "left");"##,
             r##"let b = String::from("é");
-assert_eq!(shorter("long", &b), "é");"##,
+assert_eq!(shorter("long", &b), "é");
+assert_eq!(shorter("éé", "abc"), "abc");"##,
             r##"let first = String::from("AA");
 let second = String::from("BB");
 assert!(std::ptr::eq(shorter(&first, &second), first.as_str()));"##,
@@ -1402,7 +1415,8 @@ assert!(std::ptr::eq(shorter(&first, &second), first.as_str()));"##,
         rules["Implement `wrap` to return a `LabelRef<'a>` borrowing `text` directly without allocating or transferring ownership."],
         example("wrap(\"desk\")", "LabelRef borrowing \"desk\""),
         "Declare `<'a>` on `struct LabelRef<'a>` and reuse `'a` in `wrap`'s parameter and return type.",
-        r##"fn wrap<'a>(text: &'a str) -> LabelRef<'a> {
+        r##"// Define LabelRef<'a> above this function.
+fn wrap<'a>(text: &'a str) -> LabelRef<'a> {
     todo!("Replace this with your code");
 }
 "##,
@@ -1429,7 +1443,7 @@ assert_eq!(wrap(&owned[1..]).text, "1");"##,
         "rb_c10e04_elision",
         "Return a header with inferred lifetime",
         "Return the slice before the first newline, or the whole input if it contains none.",
-        rules["Let Rust's lifetime elision infer the output borrow from the single input borrow."],
+        rules["The result must borrow the input. You may keep its lifetime elided, as in the starter."],
         example("header(\"first\\nsecond\")", "\"first\""),
         "A single `&str` parameter lets elision connect input and output lifetimes. Search for `'\\n'` to find the byte index to slice at.",
         r##"fn header(text: &str) -> &str {

@@ -61,11 +61,10 @@ pub(super) static EARLY_PRACTICE: &[ChallengeSpec] = &[
     practice!(
         "rb_c3e01_challenge_track_stock",
         "rb_c3e01",
-        "Update a stock count",
-        "Start a mutable stock count at initial, add the arriving stock, then subtract what shipped.",
-        rules["Return the result."],
+        "Reconcile a stock count",
+        "A counter tracks how many items started in stock. A delivery arrived and a shipment went out. Return the count after both movements.",
         example("stock_after(12, 4, 9)", "7"),
-        "Declare one mutable binding with let mut and reassign it twice rather than declaring a second binding.",
+        "One mutable binding can represent the count before the delivery, after the delivery, and after the shipment. An input parameter is not mutable unless you say so.",
         r##"fn stock_after(initial: i32, arrived: i32, shipped: i32) -> i32 {
     todo!("Replace this with your code");
 }
@@ -88,13 +87,15 @@ pub(super) static EARLY_PRACTICE: &[ChallengeSpec] = &[
     practice!(
         "rb_c3e01_constants_challenge_seconds",
         "rb_c3e01_constants",
-        "Set a fixed conversion",
-        "Declare a top-level const SECONDS_PER_MINUTE: u32 and implement fn to_seconds(minutes: u32) -> u32.",
-        rules["Multiply by the constant.", "The inputs and results fit in u32."],
-        example("SECONDS_PER_MINUTE", "60_u32"),
-        "A const declaration always requires an explicit type annotation. The checker both calls to_seconds and reads SECONDS_PER_MINUTE.",
-        r##"fn to_seconds(minutes: u32) -> u32 {
-    todo!("Replace this with your code");
+        "Convert minutes for a schedule",
+        "A scheduling tool stores durations in seconds, but callers have whole minutes. Return the equivalent duration in seconds.",
+        rules["Expose a top-level constant named `SECONDS_PER_MINUTE` with type `u32`.", "The test values and results fit in `u32`."],
+        example("to_seconds(2)", "120"),
+        "Use the named conversion rate so the unit is clear wherever the conversion is applied. `const` declarations require an explicit type.",
+        r##"const SECONDS_PER_MINUTE: u32 = 0; // Replace 0 with the conversion rate.
+
+fn to_seconds(minutes: u32) -> u32 {
+    todo!("Convert the duration")
 }
 "##,
         "",
@@ -116,11 +117,11 @@ assert_eq!(to_seconds(2), 120);"####,
     practice!(
         "rb_c3e01_shadowing_challenge_parsing_zone",
         "rb_c3e01_shadowing",
-        "Turn a label into a number",
-        "Trim the text and parse it as a u32, shadowing label as its type changes from text to number.",
-        rules["Every input is a valid number after trimming."],
+        "Read a printed zone number",
+        "A scanned zone label can have whitespace around its number. Return the zone number as a `u32`.",
+        rules["Every label contains a valid number once surrounding whitespace is removed."],
         example("zone_number(\" 42 \")", "42"),
-        "Use a fresh let binding with the same name instead of mut. Annotate the parsed binding's type if the compiler asks for it.",
+        "You can give the parsed value the same name as the text with a new `let` binding. Reassigning the text binding cannot change its type.",
         r##"fn zone_number(label: &str) -> u32 {
     todo!("Replace this with your code");
 }
@@ -141,10 +142,10 @@ assert_eq!(to_seconds(2), 120);"####,
     practice!(
         "rb_c3e02_challenge_type_width",
         "rb_c3e02",
-        "Widen a passenger count",
-        "Add the counts without overflow. Either count may be as high as 255.",
+        "Combine counts without losing passengers",
+        "Two counters each report at most 255 passengers. Return the total across both counters, even when it is greater than 255.",
         example("combined_count(250, 255)", "505"),
-        "Widen both operands to u16 before adding them. Widening after an 8-bit addition overflows when the sum exceeds 255.",
+        "The addition uses the operand type, not the return type. Ask which value could overflow first.",
         r##"fn combined_count(a: u8, b: u8) -> u16 {
     todo!("Replace this with your code");
 }
@@ -162,10 +163,10 @@ assert_eq!(to_seconds(2), 120);"####,
         "rb_c3e02_floats_challenge_average",
         "rb_c3e02_floats",
         "Keep the fractional part",
-        "Return the mean of two readings without rounding to an integer.",
+        "Return the average of two sensor readings. Keep the fractional part rather than rounding to a whole number.",
         rules["Test values are small finite numbers."],
         example("average(4.0, 5.0)", "4.5"),
-        "Divide the sum by a floating-point literal (with a decimal point) so the fractional part is preserved.",
+        "The answer can lie between two whole numbers. Keep the arithmetic in the same numeric type as the readings.",
         r##"fn average(a: f64, b: f64) -> f64 {
     todo!("Replace this with your code");
 }
@@ -204,7 +205,7 @@ assert_eq!(to_seconds(2), 120);"####,
         "rb_c3e02_booleans_chars_challenge_allowed",
         "rb_c3e02_booleans_chars",
         "Read a clearance signal",
-        "Clearance is granted only if the seal is the character G and the verification flag is true.",
+        "Return `true` only when the seal is the character 'G' and the request is verified.",
         example("allowed('G', true)", "true"),
         "A char literal uses single quotes. Combine both checks with the logical AND operator.",
         r##"fn allowed(seal: char, verified: bool) -> bool {
@@ -225,9 +226,9 @@ assert_eq!(to_seconds(2), 120);"####,
         "rb_c3e02_tuples_challenge_dimensions",
         "rb_c3e02_tuples",
         "Swap a pair of dimensions",
-        "The input is (width, height); the output must flip them. For example, (2, 4) becomes (4, 2).",
+        "A rectangle turns 90 degrees. Its dimensions arrive as `(width, height)`; return the new width followed by the new height.",
         example("rotate((2, 4))", "(4, 2)"),
-        "Destructure the tuple into two named bindings or read its fields with .0 and .1.",
+        "Each tuple field can be read separately or named by destructuring.",
         r##"fn rotate(size: (u16, u16)) -> (u16, u16) {
     todo!("Replace this with your code");
 }
@@ -296,22 +297,24 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
     practice!(
         "rb_c3e03_block_value_challenge_scoped_subtotal",
         "rb_c3e03_block_value",
-        "Compute a block subtotal",
-        "Inside a block, bind the subtotal to unit times count and use it as the block's value.",
-        rules["Return that value.", "Test values fit in i32."],
+        "Price a line item",
+        "An order includes several copies of the same item. Return the charge for that line on the invoice.",
+        rules["`unit` is the price of one item. `count` is how many were ordered.", "All test values and results fit in `i32`."],
         example("subtotal(3, 7)", "21"),
-        "Leave off the semicolon on the final expression inside the block; adding one changes the block's value to ().",
+        "The supplied block gives its final expression to `charge`. A semicolon after that expression would make the block produce `()` instead.",
         r##"fn subtotal(unit: i32, count: i32) -> i32 {
-    todo!("Replace this with your code");
+    let charge = {
+        todo!("Calculate the line charge")
+    };
+    charge
 }
 "##,
         "",
         r##"fn subtotal(unit: i32, count: i32) -> i32 {
-    let result = {
-        let price = unit * count;
-        price
+    let charge = {
+        unit * count
     };
-    result
+    charge
 }
 "##,
         [
@@ -325,7 +328,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_challenge_delivery_fee",
         "rb_c3e05",
         "Charge only below the threshold",
-        "Charge 12 when the order is below the minimum and 0 otherwise.",
+        "Return the delivery fee: 12 for orders strictly below the minimum; otherwise 0.",
         example("delivery_fee(49, 50)", "12"),
         "Test the boundary case where order_value equals minimum: that order meets the threshold and pays 0.",
         r##"fn delivery_fee(order_value: u32, minimum: u32) -> u32 {
@@ -348,7 +351,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_ladder_challenge_priority",
         "rb_c3e05_ladder",
         "Pick the first applicable status",
-        "Return \"late\" for negative minutes, \"now\" from 0 through 10, and \"later\" otherwise.",
+        "Use the minutes left to label a departure: `late` after its time has passed, `now` from 0 to 10 minutes inclusive, and `later` beyond that.",
         example("priority(-7)", "\"late\""),
         "Negative values are also less than or equal to 10, so order the conditions from most specific to broader.",
         r##"fn priority(minutes: i32) -> &'static str {
@@ -376,12 +379,18 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
     practice!(
         "rb_c3e05_if_value_challenge_show_units",
         "rb_c3e05_if_value",
-        "Give both branches a value",
-        "Bind the result of an if expression to a variable: use negative units for outgoing and positive units otherwise. units is always nonnegative.",
+        "Record the direction of a stock movement",
+        "A stock system stores movements as signed numbers. Return a negative amount for stock going out, and a positive amount for stock coming in.",
+        rules["`units` is nonnegative.", "No units moved means `0` in either direction."],
         example("signed_count(7, true)", "-7"),
-        "Both arms of the if expression must produce the same type (i32) without trailing semicolons.",
+        "The branches supply one value to the same binding. Both branches must have the same type.",
         r##"fn signed_count(units: i32, outgoing: bool) -> i32 {
-    todo!("Replace this with your code");
+    let movement = if outgoing {
+        todo!("Outgoing amount")
+    } else {
+        todo!("Incoming amount")
+    };
+    movement
 }
 "##,
         "",
@@ -400,11 +409,11 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
     practice!(
         "rb_c3e05_loop_value_challenge_smallest_power",
         "rb_c3e05_loop_value",
-        "Stop at the first big enough power",
-        "Start at 1, then double until the value is at least target.",
-        rules["Use break with the resulting value. target is at most 1,000,000."],
+        "Choose a buffer size",
+        "A buffer must have a capacity that is a power of two. Return the smallest capacity that can hold at least `target` items.",
+        rules["The smallest allowed capacity is 1.", "The target is at most 1,000,000."],
         example("first_power_at_least(17)", "32"),
-        "Check the exit condition before doubling so a target of 0 or 1 returns 1 immediately.",
+        "Check whether the current capacity is big enough before growing it. A `break` can give the enclosing loop its final value.",
         r##"fn first_power_at_least(target: u32) -> u32 {
     todo!("Replace this with your code");
 }
@@ -431,10 +440,10 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_while_challenge_batches",
         "rb_c3e05_while",
         "Count full batches",
-        "Use a `while` loop to count how many full batches of `size` fit into `items`.",
+        "Return how many full batches of `size` fit into `items`. Ignore any items left over.",
         rules["The batch size is positive and both inputs are small."],
         example("full_batches(13, 3)", "4"),
-        "Track remaining items and completed batches separately, and stop before subtracting size would underflow u32.",
+        "To practice `while`, track how many items remain and how many batches are already full. Decide when there are no longer enough items for another batch.",
         r##"fn full_batches(items: u32, size: u32) -> u32 {
     todo!("Replace this with your code");
 }
@@ -460,9 +469,10 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_array_challenge_count_cold",
         "rb_c3e05_array",
         "Count readings below zero",
-        "Visit each reading in a for loop and count the negative ones. Zero is not negative.",
+        "Count how many sensor readings are below freezing (0 °C). Return the number of readings, not their values.",
+        rules["A reading of exactly zero is not below freezing."],
         example("below_freezing([-1, 2, 3, 0, -2])", "2"),
-        "Keep one mutable counter and increment it only when reading < 0.",
+        "A `for` loop lets you compare each reading with the threshold independently.",
         r##"fn below_freezing(readings: [i32; 5]) -> u32 {
     todo!("Replace this with your code");
 }
@@ -489,10 +499,10 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_range_challenge_reverse_digits",
         "rb_c3e05_range",
         "Build a numeric countdown",
-        "Use a reversed range to pack the digits from start down to 1 into a number.",
-        rules["Inputs range from 0 to 9. Return `0` for zero."],
+        "Return one number made from the digits `start` down to 1, in descending order.",
+        rules["`start` is a single digit. Return `0` when it is zero."],
         example("countdown(4)", "4321"),
-        "Use an inclusive range (1..=start) reversed with .rev(). Shift the accumulator left by multiplying by 10 before adding each digit.",
+        "Think about how adding a last digit changes the place value of the digits already in the number. A range can visit the digits in reverse order.",
         r##"fn countdown(start: u32) -> u32 {
     todo!("Replace this with your code");
 }
@@ -516,13 +526,17 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
     practice!(
         "rb_c4e01_challenge_move_into_block",
         "rb_c4e01",
-        "Make an inner owner",
-        "Move label into a new binding inside an inner block, and evaluate the block to that new owner's byte length.",
-        rules["Do not clone."],
+        "Measure a short-lived label",
+        "A temporary label is owned inside the supplied block. Return its length in bytes to the surrounding function.",
+        rules["The original string is no longer needed after the measurement."],
         example("use_in_block(String::from(\"gate\"))", "4"),
-        "Assigning label into an inner binding moves ownership into the block; return the measured usize, not the String.",
+        "The inner assignment moves the string. The block can hand the byte count out without keeping that string alive outside its scope.",
         r##"fn use_in_block(label: String) -> usize {
-    todo!("Replace this with your code");
+    let byte_count = {
+        let temporary = label;
+        todo!("Measure the temporary label")
+    };
+    byte_count
 }
 "##,
         "",
@@ -605,11 +619,11 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
     practice!(
         "rb_c4e01_copy_challenge_edit_copy",
         "rb_c4e01_copy",
-        "Change only the copied count",
-        "Copy count into a mutable binding, add extra to that copy, and return (original, updated).",
-        rules["All test sums fit in u16."],
+        "Keep the old and new totals",
+        "A count is shown before and after new items arrive. Return a pair with the original count first and the updated count second.",
+        rules["Test sums fit in `u16`."],
         example("count_pair(5, 3)", "(5, 8)"),
-        "Because u16 implements Copy, assigning it into a mutable binding duplicates the value and leaves count unchanged.",
+        "A `u16` can be copied by assigning it to another binding. The original remains available after the copy is updated.",
         r##"fn count_pair(count: u16, extra: u16) -> (u16, u16) {
     todo!("Replace this with your code");
 }
@@ -632,16 +646,16 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c4e01_functions_challenge_move_to_worker",
         "rb_c4e01_functions",
         "Transfer ownership to a worker",
-        "Pass ownership of `label` from `handoff` to `consume_label`. Return its byte length.",
-        rules["Implement both functions in the starter.", "Move the string without cloning it."],
+        "Pass the owned label from `handoff` to `consume_label`. The worker measures its byte length; the caller gets that number back.",
+        rules["Implement both functions in the starter."],
         example("handoff(\"desk\".into())", "4"),
-        "Once handoff passes the String by value, only consume_label owns it and can read its length before it drops.",
+        "A parameter of type `String`, not `&String`, takes ownership. Once handed off, the caller only needs the worker’s result.",
         r##"fn handoff(label: String) -> usize {
-    todo!("Replace this with your code");
+    todo!("Hand the label to the worker")
 }
 
 fn consume_label(label: String) -> usize {
-    todo!("Replace this with your code");
+    todo!("Measure the label")
 }
 "##,
         "",
@@ -663,17 +677,17 @@ fn consume_label(label: String) -> usize {
     practice!(
         "rb_c4e01_returns_challenge_round_trip",
         "rb_c4e01_returns",
-        "Send text out and get it back",
-        "Have `mark` delegate to `finalize`, which takes ownership of the label.",
-        rules["Append one `!` and return the updated string to the caller."],
+        "Send a label through a formatter",
+        "Send the label to `finalize` and return the formatted text from `mark`.",
+        rules["`finalize` appends exactly one `!`, even if the label already ends with one."],
         example("mark(\"Gate\".into())", "\"Gate!\""),
-        "Pass the String by value into finalize and return the resulting String back out; no clone is needed.",
+        "The formatter can take the string by value and give it back. The caller does not need to copy the original.",
         r##"fn mark(label: String) -> String {
-    todo!("Replace this with your code");
+    todo!("Use the formatter")
 }
 
 fn finalize(label: String) -> String {
-    todo!("Replace this with your code");
+    todo!("Format and return the label")
 }
 "##,
         "",
@@ -720,13 +734,13 @@ fn finalize(mut label: String) -> String {
     practice!(
         "rb_c4e02_challenge_shared_reads",
         "rb_c4e02",
-        "Read without taking ownership",
-        "Return the sum of their byte lengths so a caller can pass the same String twice and keep using it afterward.",
+        "Measure two labels without taking them",
+        "Return the combined byte length of the two labels. A caller can pass two different strings, or borrow the same string twice and keep using it.",
         example(
             "Same string \"desk\" passed twice",
             "8, with \"desk\" unchanged"
         ),
-        "Shared references allow multiple simultaneous reads without cloning or moving; sum their byte lengths directly.",
+        "Several shared references can read the same text without moving or changing it.",
         r##"fn both_lengths(a: &String, b: &String) -> usize {
     todo!("Replace this with your code");
 }
@@ -748,10 +762,11 @@ assert_eq!(a, "desk");"##,
     practice!(
         "rb_c4e02_mut_challenge_mark_in_place",
         "rb_c4e02_mut",
-        "Update the caller's label",
-        "Append mark onto the caller's String through the mutable reference and return nothing.",
+        "Update the caller’s label",
+        "Add the supplied character `mark` to the end of the caller’s label. The caller observes that change in the same string.",
+        rules["The function returns no value."],
         example("Append '!' to \"A\" in place", "\"A!\""),
-        "Append a single char through the mutable borrow; the caller keeps ownership and observes the update.",
+        "The `&mut String` gives permission to change the caller’s string without taking ownership.",
         r##"fn mark_in_place(label: &mut String, mark: char) {
     todo!("Replace this with your code");
 }
@@ -779,13 +794,14 @@ assert_eq!(s, "ok9");"##,
     practice!(
         "rb_c4e02_last_use_challenge_observe_then_write",
         "rb_c4e02_last_use",
-        "Measure, then change the same text",
-        "Read the starting byte length through a shared borrow, then after its last use append suffix via the mutable reference and return (before, after).",
+        "Report the size before and after an edit",
+        "Append `suffix` to the caller’s label and report the byte lengths before and after the change, in that order.",
+        rules["Update the caller’s string rather than returning a replacement."],
         example(
             "Start with \"A\" and append \"BC\"",
             "(1, 3), with the label now \"ABC\""
         ),
-        "Store the initial byte length in a usize before mutating so the shared borrow ends before the write begins.",
+        "If you measure through a shared borrow, keep the number, not the borrow. This lets that borrow end before you write.",
         r##"fn note_growth(label: &mut String, suffix: &str) -> (usize, usize) {
     todo!("Replace this with your code");
 }
@@ -816,10 +832,10 @@ assert_eq!(text, "é!");"##,
         "rb_c4e03_challenge_label_prefix",
         "rb_c4e03",
         "Borrow the part before a dash",
-        "Return a string slice before the first ASCII '-' byte, or the entire label when no dash is present.",
-        rules["Inputs may contain multibyte Unicode characters."],
+        "Return the part of a label before its first hyphen (`-`). If there is no hyphen, return the entire label.",
+        rules["The result is a borrowed slice.", "Labels may contain multibyte Unicode characters."],
         example("before_dash(&String::from(\"G7-Cairo\"))", "\"G7\""),
-        "Scan as_bytes() with enumerate for b'-'. Because ASCII '-' is one byte, slicing &label[..i] lands on a valid UTF-8 boundary.",
+        "For a UTF-8 slice, use a byte position on a character boundary. An ASCII hyphen is a valid place to stop.",
         r##"fn before_dash(label: &String) -> &str {
     todo!("Replace this with your code");
 }
@@ -845,10 +861,10 @@ assert_eq!(text, "é!");"##,
     practice!(
         "rb_c4e03_parameters_challenge_slice_flexible",
         "rb_c4e03_parameters",
-        "Accept borrowed text from two sources",
-        "Accept string literals, borrowed Strings, and string slices via &str, returning the byte length.",
+        "Measure text no matter who owns it",
+        "Return the byte length of borrowed text. The caller can supply a literal, borrow a `String`, or pass a slice of a longer label.",
         example("label_length(\"Gate\")", "4"),
-        "Taking &str lets callers pass literals, &String values, or sub-slices without allocating or converting.",
+        "A parameter of type `&str` supports each of those callers without allocating a second string.",
         r##"fn label_length(label: &str) -> usize {
     todo!("Replace this with your code");
 }
@@ -871,9 +887,9 @@ assert_eq!(label_length(&s[1..]), 2);"##,
         "rb_c4e03_array_challenge_middle_slice",
         "rb_c4e03_array",
         "Borrow just the inner readings",
-        "Return a slice borrowing the three middle elements without copying.",
+        "Return the three center readings from the five-element array as a single borrowed slice. Do not return either outside reading.",
         example("middle(&[9, 2, 4, 7, 0])", "&[2, 4, 7]"),
-        "Array slice ranges are half-open [start..end], so include index 1 and stop at excluded index 4.",
+        "Slice ranges include the first index but not the ending index. Sketch the indices before choosing the two ends.",
         r##"fn middle(readings: &[i32; 5]) -> &[i32] {
     todo!("Replace this with your code");
 }

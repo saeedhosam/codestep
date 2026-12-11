@@ -79,8 +79,8 @@ static CHALLENGES: &[ChallengeSpec] = &[
         ],
         example: ("No input", "Departures desk\nOpen for check-in"),
         hints: &[
-            "Every standalone Rust executable starts in fn main() { ... }.",
-            "Call println!(...) twice inside main—once for each line—so each line ends with a newline.",
+            "Start with `fn main() { … }`, the entry point Rust calls when your program runs.",
+            "Try one `println!` per line. The macro adds the newline for you, including after the last line.",
         ],
     },
     ChallengeSpec {
@@ -94,12 +94,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         prompt: "Read one integer from standard input and compare it with the secret number, `50`.",
         rules: &[
             "Print `Too low` below 50, `Too high` above 50 or `Correct` for a match.",
-            "Read just one guess; it can be negative. Print only the matching label.",
+            "Read just one guess. The checker supplies a valid signed `i32`, possibly negative; no retry loop or prompt is needed.",
         ],
         example: ("25", "Too low"),
         hints: &[
-            "Read one line into a mutable String, then trim the newline before parsing it into an integer.",
-            "Compare the parsed number against 50 with match and cmp (or if / else) and print the exact label.",
+            "Start by reading one line into a mutable `String` with `std::io::stdin().read_line(...)`. Trim its newline before parsing.",
+            "Once the guess is an `i32`, choose one of three labels. An `if` chain or a `match` on the comparison both work.",
         ],
     },
     ChallengeSpec {
@@ -110,15 +110,15 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Turnaround timer",
-        prompt: "Convert a turnaround time from hours and minutes to total minutes.",
+        prompt: "A scheduler compares turnarounds in minutes. Implement `fn total_minutes(hours: i32, minutes: i32) -> i32` so it can use that number in its own calculation.",
         rules: &[
-            "Both inputs are nonnegative. The minutes range from 0 to 59.",
-            "Return the total without printing it.",
+            "Hours are nonnegative; minutes range from 0 to 59. The total fits in `i32`.",
+            "Return the total rather than printing it. The checker calls the function, so do not add a `main` just to call it.",
         ],
         example: ("total_minutes(1, 15)", "75"),
         hints: &[
-            "Put both inputs in the same unit before adding them.",
-            "The final expression of an i32 function can return the number without the return keyword.",
+            "Put both inputs in the same unit first. For example, how many minutes is one hour before adding anything else?",
+            "The last expression can hand the total to the caller. A trailing semicolon turns that expression into a statement and loses its value.",
         ],
     },
 ];

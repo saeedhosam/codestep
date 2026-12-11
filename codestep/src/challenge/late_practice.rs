@@ -9,7 +9,7 @@ pub(super) static LATE_PRACTICE: &[ChallengeSpec] = &[
         r##"Calculate after awaiting"##,
         "Await the provided `async fn base(n: i32) -> i32`, then subtract 3 from its result.",
         example("adjusted(8).await", "13"),
-        r##"Call `base(n).await` inside `adjusted`; calling `base(n)` alone only creates a lazy future."##,
+        r##"Calling an async function creates a future. What makes that future produce the number you need to adjust?"##,
         r##"async fn adjusted(n: i32) -> i32 {
     todo!("Replace this with your code");
 }
@@ -22,7 +22,10 @@ pub(super) static LATE_PRACTICE: &[ChallengeSpec] = &[
     }
 }
 
+thread_local! { static BASE_CALLS: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) }; }
+
 async fn base(n: i32) -> i32 {
+    BASE_CALLS.with_borrow_mut(|calls| calls.push(n));
     n * 2
 }"##,
         r##"async fn adjusted(n: i32) -> i32 {
@@ -30,7 +33,8 @@ async fn base(n: i32) -> i32 {
 }"##,
         [
             r##"assert_eq!(finish(adjusted(8)), 13);"##,
-            r##"assert_eq!(finish(adjusted(-4)), -11);"##,
+            r##"assert_eq!(finish(adjusted(-4)), -11);
+BASE_CALLS.with_borrow(|calls| assert_eq!(calls, &[-4]));"##,
             r##"assert_eq!(finish(adjusted(0)), -3);"##,
         ],
     ),
@@ -79,7 +83,7 @@ assert_eq!(finish(clean(f)), None);"##,
         r##"Join two independent readings"##,
         "Use the supplied `join_pair(left, right)` helper to drive both futures together and preserve `(left, right)` order.",
         example("Two futures resolving to 2 and 7", "(2, 7)"),
-        r##"Pass both futures into `join_pair(left, right)` and `.await` the result; awaiting either input directly deadlocks when one depends on the other being polled."##,
+        r##"Await the combined future. Waiting for one input by itself can stall if its sibling has not been polled yet."##,
         r##"async fn pair(
     left: impl std::future::Future<Output = i32>,
     right: impl std::future::Future<Output = i32>,
@@ -88,18 +92,14 @@ assert_eq!(finish(clean(f)), None);"##,
 }
 "##,
         r##"fn finish<F: std::future::Future>(f: F) -> F::Output {
+    let mut future = std::pin::pin!(f);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match std::pin::pin!(f).poll(&mut cx) {
-        std::task::Poll::Ready(value) => value,
-        std::task::Poll::Pending => panic!("expected ready fixture"),
+    for _ in 0..4 {
+        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
     }
-}
-
-fn poll_once<F>(future: std::pin::Pin<&mut F>) -> std::task::Poll<F::Output>
-where
-    F: std::future::Future,
-{
-    future.poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+    panic!("both inputs must make progress")
 }
 
 async fn join_pair<L, R>(left: L, right: R) -> (i32, i32)
@@ -152,9 +152,7 @@ let right = async {
     flag.set(true);
     9
 };
-let mut f = std::pin::pin!(pair(left, right));
-assert!(poll_once(f.as_mut()).is_pending());
-assert_eq!(poll_once(f.as_mut()), std::task::Poll::Ready((3, 9)));"##,
+assert_eq!(finish(pair(left, right)), (3, 9));"##,
             r##"let flag = std::cell::Cell::new(false);
 let left = async {
     flag.set(true);
@@ -185,11 +183,14 @@ assert_eq!(finish(pair(left, right)), (-5, 0));"##,
 }
 "##,
         r##"fn finish<F: std::future::Future>(f: F) -> F::Output {
+    let mut future = std::pin::pin!(f);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    match std::pin::pin!(f).poll(&mut cx) {
-        std::task::Poll::Ready(value) => value,
-        std::task::Poll::Pending => panic!("expected ready fixture"),
+    for _ in 0..4 {
+        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut cx) {
+            return value;
+        }
     }
+    panic!("both inputs must make progress")
 }
 
 async fn collect_pair<L, R>(left: L, right: R) -> (Option<i32>, Option<i32>)
@@ -235,6 +236,32 @@ assert_eq!(finish(sum_messages(ready(None), ready(Some(6)))), 6);
 assert_eq!(finish(sum_messages(ready(Some(-4)), ready(None))), -4);"##,
             r##"use std::future::ready;
 assert_eq!(finish(sum_messages(ready(None), ready(None))), 0);"##,
+            r##"let right_started = std::cell::Cell::new(false);
+let left = std::future::poll_fn(|_| {
+    if right_started.get() {
+        std::task::Poll::Ready(Some(-2))
+    } else {
+        std::task::Poll::Pending
+    }
+});
+let right = async {
+    right_started.set(true);
+    Some(8)
+};
+assert_eq!(finish(sum_messages(left, right)), 6);
+let left_started = std::cell::Cell::new(false);
+let left = async {
+    left_started.set(true);
+    None
+};
+let right = std::future::poll_fn(|_| {
+    if left_started.get() {
+        std::task::Poll::Ready(Some(7))
+    } else {
+        std::task::Poll::Pending
+    }
+});
+assert_eq!(finish(sum_messages(left, right)), 7);"##,
         ],
     ),
     practice!(
@@ -396,7 +423,7 @@ assert!(finish(collect_at_most(&mut empty, 3)).is_empty());"##,
         "Drain `data` with `pull(data).await`, keeping each ID only when `permit(id).await` returns `true`.",
         rules["Preserve read order and duplicates."],
         example("Queue [4, 7, 2, 2, 9, 11]", "[7, 2, 2]"),
-        r##"Await `permit(id)` for each pulled item and push it to the output `Vec` when `true`."##,
+        r##"Treat `permit` as the source of truth: an ID’s eligibility is not something the caller should infer."##,
         r##"async fn allowed_ids(data: &mut std::collections::VecDeque<u32>) -> Vec<u32> {
     todo!("Replace this with your code");
 }
@@ -413,7 +440,9 @@ async fn pull(q: &mut std::collections::VecDeque<u32>) -> Option<u32> {
     q.pop_front()
 }
 
+thread_local! { static PERMIT_CALLS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) }; }
 async fn permit(n: u32) -> bool {
+    PERMIT_CALLS.with_borrow_mut(|calls| calls.push(n));
     n == 2 || n == 7
 }"##,
         r##"async fn allowed_ids(data: &mut std::collections::VecDeque<u32>) -> Vec<u32> {
@@ -430,7 +459,9 @@ async fn permit(n: u32) -> bool {
 assert_eq!(finish(allowed_ids(&mut q)), vec![7, 2, 2]);
 assert!(q.is_empty());"##,
             r##"let mut q = [0, 5, 17].into();
-assert!(finish(allowed_ids(&mut q)).is_empty());"##,
+assert!(finish(allowed_ids(&mut q)).is_empty());
+assert!(q.is_empty());
+PERMIT_CALLS.with_borrow(|calls| assert_eq!(calls, &[0, 5, 17]));"##,
             r##"let mut empty = std::collections::VecDeque::new();
 assert!(finish(allowed_ids(&mut empty)).is_empty());
 let mut all_ok = [2, 7, 2].into();
@@ -509,7 +540,7 @@ assert_eq!(n.0.load(std::sync::atomic::Ordering::Relaxed), 1);"##,
         r##"rb_c17e06_pinned_collection"##,
         r##"Poll pinned work as a group"##,
         "Poll each task once, summing `Poll::Ready` outputs and skipping `Poll::Pending` without re-polling.",
-        example("Ready(3), Pending, Ready(-7)", "-4"),
+        example("Ready(2), Pending, Ready(-6)", "-4"),
         r##"Loop over `tasks` and call `task.as_mut().poll(cx)` once per element."##,
         r##"fn ready_total(
     tasks: &mut [std::pin::Pin<Box<dyn std::future::Future<Output = i32>>>],
@@ -569,9 +600,9 @@ assert_eq!(ready_total(&mut pending, &mut cx), 35);"##,
         r##"rb_c18e01"##,
         r##"Keep the running average in sync"##,
         "Implement `new`, `push`, `pop`, and `average` on the supplied `Readings` struct (`values: Vec<i32>`, `sum: i64`).",
-        rules["Return `None` from `average` when empty, or `Some(f64)` otherwise.", "Keep `sum` in sync on every `push` and `pop`."],
+        rules["Start empty, append on `push`, and have `pop` remove and return the last reading, or `None` when empty. Return `None` from `average` when empty, or the arithmetic mean otherwise.", "Keep `sum` in sync on every `push` and `pop`."],
         example("Push 2 and 5 into empty readings.", "Average of 3.5"),
-        r##"Keep the running total updated in `sum` on every push and pop, then divide by the vector length in `average`."##,
+        r##"A push followed by a pop should leave both fields exactly as they were before."##,
         r##"impl Readings {
     fn new() -> Self {
         todo!()
@@ -631,11 +662,16 @@ assert_eq!(r.pop(), Some(5));
 assert_eq!(r.average(), Some(2.0));"##,
             r##"let mut r = Readings::new();
 assert_eq!(r.pop(), None);
+assert_eq!(r.sum, 0);
 r.push(-3);
+assert_eq!(r.sum, -3);
 r.push(1);
+assert_eq!(r.sum, -2);
 assert_eq!(r.average(), Some(-1.0));
 assert_eq!(r.pop(), Some(1));
+assert_eq!(r.sum, -3);
 assert_eq!(r.pop(), Some(-3));
+assert_eq!(r.sum, 0);
 assert_eq!(r.average(), None);"##,
             r##"let mut r = Readings::new();
 r.push(i32::MAX);
@@ -1060,7 +1096,7 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e01_parameters_challenge"##,
         r##"rb_c19e01_parameters"##,
         r##"Compute a signed offset"##,
-        "Return (to.x - from.x, to.y - from.y) by destructuring both borrowed tuples in the parameter list.",
+        "Destructure both borrowed coordinate tuples in the parameter list. Return (horizontal change, vertical change) from the first point to the second. Differences fit in i32.",
         example("delta(&(2, -5), &(-3, 7))", "(-5, 12)"),
         r##"Replace each parameter name with a borrowed tuple pattern `&(..., ...)` right in the function signature."##,
         r##"fn delta(from: &(i32, i32), to: &(i32, i32)) -> (i32, i32) {
@@ -1307,7 +1343,7 @@ enum Job {
         r##"rb_c19e03_tuple_struct"##,
         r##"Unpack a timestamped point"##,
         "The supplied Point has `x: i32` and `y: i32`.",
-        rules["Destructure record in one nested pattern and return `(timestamp, x - y)`."],
+        rules["Destructure record in one nested pattern and return `(timestamp, x - y)`. The difference fits in `i32`."],
         example("snapshot((5, Point { x: 3, y: 8 }))", "(5, -5)"),
         r##"Place the `Point { ... }` struct pattern directly inside the second slot of the `(ts, ...)` tuple pattern."##,
         r##"fn snapshot(record: (u64, Point)) -> (u64, i32) {
@@ -1438,7 +1474,11 @@ enum Job {
 "##,
         [
             r##"assert_eq!(destination(Route { origin: "CAI".into(), destination: "CPH".into(), segments: 2 }), "CPH");"##,
-            r##"assert_eq!(destination(Route { origin: "CPH".into(), destination: "CAI".into(), segments: 1 }), "CAI");"##,
+            r##"let text = String::from("CAI");
+let original = text.as_ptr();
+let got = destination(Route { origin: "CPH".into(), destination: text, segments: 1 });
+assert_eq!(got, "CAI");
+assert_eq!(got.as_ptr(), original);"##,
             r##"assert_eq!(destination(Route { origin: "BER".into(), destination: String::new(), segments: 0 }), "");"##,
         ],
     ),
@@ -2424,7 +2464,7 @@ assert_eq!(Boxed::<u8>::label(), "boxed-u8");"##,
         r##"rb_c21e01_challenge"##,
         r##"rb_c21e01"##,
         r##"Route one local HTTP request"##,
-        "Recognize only `GET /health HTTP/1.1` as `HTTP/1.1 200 OK`.",
+        "Split one request line into tokens separated by ASCII whitespace. Return `HTTP/1.1 200 OK` only for the tokens `GET`, `/health`, and `HTTP/1.1`.",
         rules["Other paths with GET and HTTP/1.1 return `HTTP/1.1 404 Not Found`.", "Missing, extra, or invalid tokens return `HTTP/1.1 400 Bad Request`.", "A valid path must start with `/`.", "No socket is needed."],
         example(
             "status_line(\"GET /health HTTP/1.1\")",
@@ -2453,7 +2493,8 @@ assert_eq!(Boxed::<u8>::label(), "boxed-u8");"##,
         [
             r##"assert_eq!(status_line("GET /health HTTP/1.1"), "HTTP/1.1 200 OK");"##,
             r##"assert_eq!(status_line("GET /healthy HTTP/1.1"), "HTTP/1.1 404 Not Found");"##,
-            r##"assert_eq!(status_line("GET / HTTP/1.1"), "HTTP/1.1 404 Not Found");"##,
+            r##"assert_eq!(status_line("GET / HTTP/1.1"), "HTTP/1.1 404 Not Found");
+    assert_eq!(status_line("  GET\t/health   HTTP/1.1 "), "HTTP/1.1 200 OK");"##,
             r##"for line in [
     "",
     "POST /health HTTP/1.1",
@@ -2471,8 +2512,8 @@ assert_eq!(Boxed::<u8>::label(), "boxed-u8");"##,
         r##"Start workers that run local jobs"##,
         "Start one worker thread per job, return the handles in submission order, and do not join inside dispatch.",
         example(
-            "Two jobs returning 7 and 2",
-            "Joining in order yields 7, then 2."
+            "Two jobs returning 8 and -3",
+            "Joining in order yields 8, then -3. The first job can confirm it ran off the caller thread."
         ),
         r##"Each boxed closure already implements `Send + 'static`, so you can move each job straight into a spawned thread and collect the handles."##,
         r##"fn dispatch(
@@ -2510,18 +2551,31 @@ let handles = dispatch(jobs);
 tx.send(41).unwrap();
 let outputs: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
 assert_eq!(outputs, vec![42]);"##,
-            r##"let jobs: Vec<Box<dyn FnOnce() -> i32 + Send>> = vec![
-    Box::new(|| {
-        std::thread::sleep(std::time::Duration::from_millis(20));
+            r##"let (release_first, wait_first) = std::sync::mpsc::channel();
+let (release_second, wait_second) = std::sync::mpsc::channel();
+let (started, ids) = std::sync::mpsc::channel();
+let started2 = started.clone();
+let jobs: Vec<Box<dyn FnOnce() -> i32 + Send>> = vec![
+    Box::new(move || {
+        started.send(std::thread::current().id()).unwrap();
+        wait_first.recv().unwrap();
         10
     }),
-    Box::new(|| 20),
+    Box::new(move || {
+        started2.send(std::thread::current().id()).unwrap();
+        wait_second.recv().unwrap();
+        20
+    }),
 ];
-let outputs: Vec<_> = dispatch(jobs)
-    .into_iter()
-    .map(|h| h.join().unwrap())
-    .collect();
-assert_eq!(outputs, vec![10, 20]);"##,
+let mut handles = dispatch(jobs).into_iter();
+let first = handles.next().unwrap();
+let second = handles.next().unwrap();
+assert!(handles.next().is_none());
+assert_ne!(ids.recv().unwrap(), ids.recv().unwrap());
+release_second.send(()).unwrap();
+assert_eq!(second.join().unwrap(), 20);
+release_first.send(()).unwrap();
+assert_eq!(first.join().unwrap(), 10);"##,
         ],
     ),
     practice!(
@@ -2530,7 +2584,10 @@ assert_eq!(outputs, vec![10, 20]);"##,
         r##"Close a queue before joining workers"##,
         "Drop sender first so workers exit their receive loops, then join every worker and return the total processed count.",
         rules["If any worker panicked, still join the remaining workers before returning Err(\"worker panicked\")."],
-        example("Workers process 2 and 3 items without panicking.", "Ok(5)"),
+        example(
+            "One worker drains two queued items after the sender closes.",
+            "Ok(2)"
+        ),
         r##"Drop the sender before looping over the workers. Accumulate counts from `Ok` results and track whether any join returned `Err` without returning early."##,
         r##"fn shutdown(
     sender: std::sync::mpsc::Sender<u32>,
