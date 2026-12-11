@@ -186,7 +186,7 @@ assert_eq!(to_seconds(2), 120);"####,
         "Pack `count` items into boxes that each hold `box_size` items. Return the number left over after filling as many boxes as possible.",
         rules["Each box holds at least one item.", "If every item fits into full boxes, return `0`."],
         example("leftover(25, 6)", "1"),
-        "Use the remainder operator rather than integer division.",
+        "Try subtracting one full box at a time. Stop when the number left is smaller than a box. Which operation in the lesson gives the same result?",
         r##"fn leftover(count: u32, box_size: u32) -> u32 {
     todo!("Replace this with your code");
 }
