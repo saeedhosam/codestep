@@ -3,37 +3,85 @@
 //! https://github.com/evondev/evondev-dracula/blob/388ada2140ec3ea78995308f0d1f4c3ea504ff67/themes/Dracula-high-contrast.json
 
 use crate::{
-    storage::EditorTheme,
+    storage::AppTheme,
     syntax::{TokenSpan, palette},
 };
 
 use gpui::{App, Axis, div, prelude::*, px, rgb, rgba};
-use gpui_component::{Theme, resizable::ResizablePanelGroup};
+use gpui_component::{ActiveTheme, Theme, resizable::ResizablePanelGroup};
 use std::{rc::Rc, sync::Arc};
 pub const PROMPT_TITLE: &str = "> codestep";
-pub const CANVAS: u32 = 0x191a21;
-pub const EDITOR: u32 = 0x191a2e;
-pub const PANEL: u32 = EDITOR;
-pub const LINE: u32 = 0x44475a;
-pub const HOVER: u32 = 0x282a36;
-pub const NOTE: u32 = HOVER;
-pub const TEXT: u32 = 0xf8f8f2;
+const TEXT: u32 = 0xf8f8f2;
 // Lift muted controls above the upstream comment tone for small UI text.
-pub const MUTED: u32 = 0xa6accd;
-pub const DIM: u32 = 0x7f848e;
-pub const COMMENT: u32 = 0x91b9ba;
-pub const ACCENT: u32 = 0xbd93f9;
-pub const ACCENT_SOFT: u32 = 0xbd93f928;
-pub const ACTIVE_LINE: u32 = 0x44475a75;
-pub const ERROR: u32 = 0xff5555;
-pub const WARNING: u32 = 0xfde181;
-pub const SUCCESS: u32 = 0x20e3b2;
-pub const INFO: u32 = 0x8be9fd;
+const MUTED: u32 = 0xa6accd;
+const DIM: u32 = 0x7f848e;
+const COMMENT: u32 = 0x91b9ba;
+const ACCENT: u32 = 0xbd93f9;
+const ACTIVE_LINE: u32 = 0x44475a75;
+const SUCCESS: u32 = 0x20e3b2;
 
 const KEYWORD: u32 = 0xff6bcb;
 const STRING: u32 = 0xf1fa8c;
 const TYPE: u32 = 0x2cccff;
 const PARAMETER: u32 = 0xffb86c;
+
+pub(crate) struct AppPalette {
+    pub canvas: u32,
+    pub panel: u32,
+    pub line: u32,
+    pub hover: u32,
+    pub text: u32,
+    pub muted: u32,
+    pub accent: u32,
+    pub accent_soft: u32,
+    pub error: u32,
+    pub warning: u32,
+    pub success: u32,
+    pub info: u32,
+    pub rust_file: u32,
+    primary_hover: u32,
+}
+
+const DRACULA: AppPalette = AppPalette {
+    canvas: 0x191a21,
+    panel: 0x191a2e,
+    line: 0x44475a,
+    hover: 0x282a36,
+    text: TEXT,
+    muted: MUTED,
+    accent: ACCENT,
+    accent_soft: (ACCENT << 8) | 0x28,
+    error: 0xff5555,
+    warning: 0xfde181,
+    success: SUCCESS,
+    info: 0x8be9fd,
+    rust_file: PARAMETER,
+    primary_hover: 0xcdaaff,
+};
+
+const GRAPHITE: AppPalette = AppPalette {
+    canvas: 0x101417,
+    panel: 0x15191d,
+    line: 0x475661,
+    hover: 0x232c33,
+    text: 0xe8edf2,
+    muted: 0xacbbc7,
+    accent: 0x72dac4,
+    accent_soft: 0x72dac428,
+    error: 0xff8585,
+    warning: 0xffda88,
+    success: 0x92e2ad,
+    info: 0xa4cdff,
+    rust_file: 0xffd495,
+    primary_hover: 0x9be6d7,
+};
+
+pub(crate) fn app_palette(preference: AppTheme) -> &'static AppPalette {
+    match preference {
+        AppTheme::Dracula => &DRACULA,
+        AppTheme::Graphite => &GRAPHITE,
+    }
+}
 
 /// Adapt the existing guided tokenizer's colors without changing the shared
 /// tokenizer (used by Studio) or overriding the course-authored note colors.
@@ -62,7 +110,6 @@ pub fn syntax_color(span: &TokenSpan) -> u32 {
     }
 }
 
-/// Editor-only appearance. Application surfaces deliberately keep their current chrome.
 #[derive(Clone, Copy)]
 pub(crate) struct EditorPalette {
     pub background: u32,
@@ -80,38 +127,23 @@ pub(crate) struct EditorPalette {
     graphite: bool,
 }
 
-pub(crate) fn editor_palette(preference: EditorTheme) -> EditorPalette {
-    match preference {
-        EditorTheme::Dracula => EditorPalette {
-            background: EDITOR,
-            foreground: TEXT,
-            border: LINE,
-            accent: ACCENT,
-            ghost: DIM,
-            gutter: MUTED,
-            comment: COMMENT,
-            error: ERROR,
-            warning: WARNING,
-            active_line: ACTIVE_LINE,
-            selection: 0xbd93f94d,
-            caret_fill: ACCENT_SOFT,
-            graphite: false,
-        },
-        EditorTheme::Graphite => EditorPalette {
-            background: 0x15191d,
-            foreground: 0xe8edf2,
-            border: 0x475661,
-            accent: 0x72dac4,
-            ghost: 0x8a96a0,
-            gutter: 0xacbbc7,
-            comment: 0x9babb9,
-            error: 0xff8585,
-            warning: 0xffda88,
-            active_line: 0x41505c79,
-            selection: 0x72dac44d,
-            caret_fill: 0x72dac428,
-            graphite: true,
-        },
+pub(crate) fn editor_palette(preference: AppTheme) -> EditorPalette {
+    let colors = app_palette(preference);
+    let graphite = preference == AppTheme::Graphite;
+    EditorPalette {
+        background: colors.panel,
+        foreground: colors.text,
+        border: colors.line,
+        accent: colors.accent,
+        ghost: if graphite { 0x8a96a0 } else { DIM },
+        gutter: colors.muted,
+        comment: if graphite { 0x9babb9 } else { COMMENT },
+        error: colors.error,
+        warning: colors.warning,
+        active_line: if graphite { 0x41505c79 } else { ACTIVE_LINE },
+        selection: (colors.accent << 8) | 0x4d,
+        caret_fill: colors.accent_soft,
+        graphite,
     }
 }
 
@@ -135,24 +167,12 @@ impl EditorPalette {
     }
 }
 
-/// Keep the component-based challenge and read-only file editors in sync with
-/// the guided editor's background, foreground, and gutter treatment.
-pub(crate) fn apply_code_editor_theme(cx: &mut App, preference: EditorTheme) {
-    Theme::update(cx, |theme| configure_code_editor_theme(theme, preference));
-}
-
-fn configure_code_editor_theme(theme: &mut Theme, preference: EditorTheme) {
+fn configure_code_editor_theme(theme: &mut Theme, preference: AppTheme) {
     let colors = editor_palette(preference);
-    theme.colors.caret = rgb(colors.accent).into();
-    theme.colors.selection = if colors.graphite {
-        rgba(0x72dac438).into()
-    } else {
-        rgba(0xbd93f938).into()
-    };
     let highlight = Arc::make_mut(&mut theme.highlight_theme);
     highlight.name = match preference {
-        EditorTheme::Dracula => "CodeStep · Dracula",
-        EditorTheme::Graphite => "CodeStep · Graphite",
+        AppTheme::Dracula => "CodeStep · Dracula",
+        AppTheme::Graphite => "CodeStep · Graphite",
     }
     .to_owned();
     highlight.style.editor_background = Some(rgb(colors.background).into());
@@ -185,13 +205,13 @@ pub fn workspace_font(cx: &App) -> &'static str {
     }
 }
 
-/// Apply the same palette to component controls across the learner app.
-pub fn apply_learner_theme(cx: &mut App) {
-    let font = workspace_font(cx);
-    Theme::update(cx, |theme| configure_learner_theme(theme, font));
+/// Apply the selected palette to GPUI components and embedded editors.
+pub fn apply_learner_theme(cx: &mut App, font: &str, preference: AppTheme) {
+    Theme::update(cx, |theme| configure_learner_theme(theme, font, preference));
 }
 
-fn configure_learner_theme(theme: &mut Theme, font: &str) {
+fn configure_learner_theme(theme: &mut Theme, font: &str, preference: AppTheme) {
+    let colors = app_palette(preference);
     let color = |value| rgb(value).into();
     let tint = |value: u32, alpha: u32| rgba((value << 8) | alpha).into();
     theme.font_family = font.to_owned().into();
@@ -201,62 +221,62 @@ fn configure_learner_theme(theme: &mut Theme, font: &str) {
     theme.window_radius = px(0.0);
 
     let c = &mut theme.colors;
-    c.background = color(CANVAS);
-    c.foreground = color(TEXT);
-    c.border = color(LINE);
-    c.input = color(LINE);
-    c.ring = color(ACCENT);
-    c.caret = color(ACCENT);
-    c.link = color(INFO);
-    c.selection = tint(ACCENT, 0x38);
+    c.background = color(colors.canvas);
+    c.foreground = color(colors.text);
+    c.border = color(colors.line);
+    c.input = color(colors.line);
+    c.ring = color(colors.accent);
+    c.caret = color(colors.accent);
+    c.link = color(colors.info);
+    c.selection = tint(colors.accent, 0x38);
 
-    c.popover = color(PANEL);
-    c.popover_foreground = color(TEXT);
-    c.sidebar = color(PANEL);
-    c.sidebar_foreground = color(TEXT);
-    c.sidebar_border = color(LINE);
-    c.sidebar_accent = tint(ACCENT, 0x24);
-    c.sidebar_accent_foreground = color(ACCENT);
-    c.sidebar_primary = color(ACCENT);
-    c.sidebar_primary_foreground = color(CANVAS);
-    c.group_box = color(PANEL);
-    c.group_box_foreground = color(TEXT);
-    c.accordion = color(PANEL);
-    c.muted = color(HOVER);
-    c.muted_foreground = color(MUTED);
-    c.accent = tint(ACCENT, 0x24);
-    c.accent_foreground = color(ACCENT);
+    c.popover = color(colors.panel);
+    c.popover_foreground = color(colors.text);
+    c.sidebar = color(colors.panel);
+    c.sidebar_foreground = color(colors.text);
+    c.sidebar_border = color(colors.line);
+    c.sidebar_accent = tint(colors.accent, 0x24);
+    c.sidebar_accent_foreground = color(colors.accent);
+    c.sidebar_primary = color(colors.accent);
+    c.sidebar_primary_foreground = color(colors.canvas);
+    c.group_box = color(colors.panel);
+    c.group_box_foreground = color(colors.text);
+    c.accordion = color(colors.panel);
+    c.muted = color(colors.hover);
+    c.muted_foreground = color(colors.muted);
+    c.accent = tint(colors.accent, 0x24);
+    c.accent_foreground = color(colors.accent);
 
-    c.primary = color(ACCENT);
-    c.primary_foreground = color(CANVAS);
-    c.primary_hover = color(0xcdaaff);
-    c.primary_active = color(ACCENT);
-    c.secondary = color(HOVER);
-    c.secondary_foreground = color(TEXT);
-    c.secondary_hover = color(LINE);
-    c.secondary_active = color(LINE);
+    c.primary = color(colors.accent);
+    c.primary_foreground = color(colors.canvas);
+    c.primary_hover = color(colors.primary_hover);
+    c.primary_active = color(colors.accent);
+    c.secondary = color(colors.hover);
+    c.secondary_foreground = color(colors.text);
+    c.secondary_hover = color(colors.line);
+    c.secondary_active = color(colors.line);
 
-    c.success = color(SUCCESS);
-    c.success_foreground = color(CANVAS);
-    c.success_hover = color(SUCCESS);
-    c.success_active = color(SUCCESS);
-    c.warning = color(WARNING);
-    c.warning_foreground = color(CANVAS);
-    c.warning_hover = color(WARNING);
-    c.warning_active = color(WARNING);
-    c.danger = color(ERROR);
-    c.danger_foreground = color(CANVAS);
-    c.danger_hover = color(ERROR);
-    c.danger_active = color(ERROR);
-    c.info = color(INFO);
-    c.info_foreground = color(CANVAS);
-    c.info_hover = color(INFO);
-    c.info_active = color(INFO);
+    c.success = color(colors.success);
+    c.success_foreground = color(colors.canvas);
+    c.success_hover = color(colors.success);
+    c.success_active = color(colors.success);
+    c.warning = color(colors.warning);
+    c.warning_foreground = color(colors.canvas);
+    c.warning_hover = color(colors.warning);
+    c.warning_active = color(colors.warning);
+    c.danger = color(colors.error);
+    c.danger_foreground = color(colors.canvas);
+    c.danger_hover = color(colors.error);
+    c.danger_active = color(colors.error);
+    c.info = color(colors.info);
+    c.info_foreground = color(colors.canvas);
+    c.info_hover = color(colors.info);
+    c.info_active = color(colors.info);
 
-    c.button = color(HOVER);
-    c.button_foreground = color(TEXT);
-    c.button_hover = color(LINE);
-    c.button_active = color(LINE);
+    c.button = color(colors.hover);
+    c.button_foreground = color(colors.text);
+    c.button_hover = color(colors.line);
+    c.button_active = color(colors.line);
     c.button_secondary = c.button;
     c.button_secondary_foreground = c.button_foreground;
     c.button_secondary_hover = c.button_hover;
@@ -275,60 +295,61 @@ fn configure_learner_theme(theme: &mut Theme, font: &str) {
         button_primary_foreground,
         button_primary_hover,
         button_primary_active,
-        ACCENT
+        colors.accent
     );
     tinted_button!(
         button_success,
         button_success_foreground,
         button_success_hover,
         button_success_active,
-        SUCCESS
+        colors.success
     );
     tinted_button!(
         button_warning,
         button_warning_foreground,
         button_warning_hover,
         button_warning_active,
-        WARNING
+        colors.warning
     );
     tinted_button!(
         button_info,
         button_info_foreground,
         button_info_hover,
         button_info_active,
-        INFO
+        colors.info
     );
     tinted_button!(
         button_danger,
         button_danger_foreground,
         button_danger_hover,
         button_danger_active,
-        ERROR
+        colors.error
     );
 
-    c.list = color(PANEL);
+    c.list = color(colors.panel);
     c.list_even = c.list;
-    c.list_head = color(HOVER);
-    c.list_hover = color(HOVER);
-    c.list_active = tint(ACCENT, 0x24);
-    c.list_active_border = color(ACCENT);
-    c.progress_bar = color(ACCENT);
-    c.switch = color(LINE);
-    c.switch_thumb = color(TEXT);
-    c.drag_border = color(ACCENT);
-    c.drop_target = tint(ACCENT, 0x28);
-    c.scrollbar = tint(CANVAS, 0);
-    c.scrollbar_thumb = tint(MUTED, 0x65);
-    c.scrollbar_thumb_hover = tint(MUTED, 0xa0);
+    c.list_head = color(colors.hover);
+    c.list_hover = color(colors.hover);
+    c.list_active = tint(colors.accent, 0x24);
+    c.list_active_border = color(colors.accent);
+    c.progress_bar = color(colors.accent);
+    c.switch = color(colors.line);
+    c.switch_thumb = color(colors.text);
+    c.drag_border = color(colors.accent);
+    c.drop_target = tint(colors.accent, 0x28);
+    c.scrollbar = tint(colors.canvas, 0);
+    c.scrollbar_thumb = tint(colors.muted, 0x65);
+    c.scrollbar_thumb_hover = tint(colors.muted, 0xa0);
 
-    configure_code_editor_theme(theme, EditorTheme::Dracula);
+    configure_code_editor_theme(theme, preference);
 }
 
 /// Leave the gutter empty at rest. Draw a small square-ended grip on hover
 /// or drag, without replacing the resizable panel's hit area or resize cursor.
 pub fn with_gutter_grip(group: ResizablePanelGroup) -> ResizablePanelGroup {
-    group.with_handle_appearance(Rc::new(|handle, _, _| {
+    group.with_handle_appearance(Rc::new(|handle, _, cx| {
         let active = handle.is_active();
+        let accent = cx.theme().colors.primary;
         Some(
             div()
                 .size_full()
@@ -344,13 +365,9 @@ pub fn with_gutter_grip(group: ResizablePanelGroup) -> ResizablePanelGroup {
                         .when(handle.axis() == Axis::Vertical, |grip| {
                             grip.w(px(28.0)).h(px(1.0))
                         })
-                        .when(active, |grip| grip.bg(rgb(ACCENT)))
-                        .group_hover("handle", |style| {
-                            style.bg(if active {
-                                rgb(ACCENT)
-                            } else {
-                                rgba((ACCENT << 8) | 0x90)
-                            })
+                        .when(active, |grip| grip.bg(accent))
+                        .group_hover("handle", move |style| {
+                            style.bg(if active { accent } else { accent.opacity(0.56) })
                         }),
                 )
                 .into_any_element(),
@@ -366,12 +383,12 @@ mod tests {
     #[test]
     fn learner_widgets_share_workspace_colors_and_square_corners() {
         let mut theme = Theme::default();
-        configure_learner_theme(&mut theme, MONO);
-        assert_eq!(theme.colors.background, rgb(CANVAS).into());
+        configure_learner_theme(&mut theme, MONO, AppTheme::Dracula);
+        assert_eq!(theme.colors.background, rgb(DRACULA.canvas).into());
         assert_eq!(theme.colors.button_primary_foreground, rgb(ACCENT).into());
         assert_eq!(
             theme.highlight_theme.style.editor_background,
-            Some(rgb(EDITOR).into())
+            Some(rgb(DRACULA.panel).into())
         );
         assert_eq!(theme.font_family.as_ref(), MONO);
         assert_eq!(theme.mono_font_family.as_ref(), MONO);
@@ -380,13 +397,19 @@ mod tests {
     }
 
     #[test]
-    fn changing_editor_theme_does_not_recolor_the_app_canvas() {
+    fn switching_app_themes_recolors_widgets_and_editors() {
         let mut theme = Theme::default();
-        configure_learner_theme(&mut theme, MONO);
-        let canvas = theme.colors.background;
+        configure_learner_theme(&mut theme, MONO, AppTheme::Dracula);
+        let dracula = theme.colors;
         let original = theme.highlight_theme.clone();
-        configure_code_editor_theme(&mut theme, EditorTheme::Graphite);
-        assert_eq!(theme.colors.background, canvas);
+        configure_learner_theme(&mut theme, MONO, AppTheme::Graphite);
+        assert_eq!(theme.colors.background, rgb(GRAPHITE.canvas).into());
+        assert_ne!(theme.colors.background, dracula.background);
+        assert_eq!(theme.colors.sidebar, rgb(GRAPHITE.panel).into());
+        assert_eq!(
+            theme.colors.button_primary_foreground,
+            rgb(GRAPHITE.accent).into()
+        );
         assert_ne!(
             theme.highlight_theme.style.editor_background,
             original.style.editor_background
@@ -398,10 +421,15 @@ mod tests {
         let spans = tokenize_rust_line("fn demo() {}");
         let keyword = spans.iter().find(|span| span.text == "fn").unwrap();
         assert_ne!(
-            editor_palette(EditorTheme::Graphite).syntax_color(keyword),
-            editor_palette(EditorTheme::Dracula).syntax_color(keyword),
+            editor_palette(AppTheme::Graphite).syntax_color(keyword),
+            editor_palette(AppTheme::Dracula).syntax_color(keyword),
         );
-        configure_code_editor_theme(&mut theme, EditorTheme::Dracula);
+        configure_learner_theme(&mut theme, MONO, AppTheme::Dracula);
+        assert_eq!(theme.colors.background, dracula.background);
+        assert_eq!(
+            theme.colors.button_primary_foreground,
+            dracula.button_primary_foreground
+        );
         assert_eq!(theme.highlight_theme, original);
     }
 

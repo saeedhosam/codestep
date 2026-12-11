@@ -1,7 +1,6 @@
 use crate::CodeStepApp;
 use crate::curriculum::LessonData;
 use crate::layout::{LayoutMetrics, ScreenTier};
-use crate::workspace_chrome as chrome;
 use gpui::{
     Animation, AnimationExt as _, Context, FontWeight, IntoElement, SharedString, Window, div,
     prelude::*, px, rgb, rgba,
@@ -13,6 +12,7 @@ use std::collections::BTreeSet;
 
 impl CodeStepApp {
     pub(crate) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let course = self.active_course();
         let project_root = course.project_root_name().to_string();
         let lesson = self.current_lesson();
@@ -28,6 +28,7 @@ impl CodeStepApp {
         for path in lesson.resolved_files().into_keys() {
             all_files.insert(path);
         }
+        all_files.extend(course.runner_config.extra_files.keys().cloned());
         if course.runner_kind != crate::curriculum::RunnerKind::None {
             all_files.insert("Cargo.toml".into());
             if self.cargo_lock_source().is_some() {
@@ -65,9 +66,9 @@ impl CodeStepApp {
             .id("project-sidebar")
             .size_full()
             .p_3()
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(app_colors.panel))
             .border_1()
-            .border_color(rgb(chrome::LINE))
+            .border_color(rgb(app_colors.line))
             .flex()
             .flex_col()
             .gap_2()
@@ -81,15 +82,15 @@ impl CodeStepApp {
                     .px_1()
                     .pb_2()
                     .border_b_1()
-                    .border_color(rgb(chrome::LINE))
+                    .border_color(rgb(app_colors.line))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::MUTED))
+                            .text_color(rgb(app_colors.muted))
                             .child("files"),
                     )
-                    .child(div().text_xs().text_color(rgb(chrome::MUTED)).child(
+                    .child(div().text_xs().text_color(rgb(app_colors.muted)).child(
                         if file_count == 1 {
                             "1 file".to_string()
                         } else {
@@ -115,7 +116,7 @@ impl CodeStepApp {
                                 .ml_2p5()
                                 .pl_2()
                                 .border_l_1()
-                                .border_color(rgb(chrome::LINE))
+                                .border_color(rgb(app_colors.line))
                                 .flex()
                                 .flex_col()
                                 .gap_0p5()
@@ -129,7 +130,7 @@ impl CodeStepApp {
                                                 .ml_2p5()
                                                 .pl_2()
                                                 .border_l_1()
-                                                .border_color(rgb(chrome::LINE))
+                                                .border_color(rgb(app_colors.line))
                                                 .flex()
                                                 .flex_col()
                                                 .gap_0p5()
@@ -157,7 +158,7 @@ impl CodeStepApp {
                                                 .ml_2p5()
                                                 .pl_2()
                                                 .border_l_1()
-                                                .border_color(rgb(chrome::LINE))
+                                                .border_color(rgb(app_colors.line))
                                                 .flex()
                                                 .flex_col()
                                                 .gap_0p5()
@@ -206,6 +207,7 @@ impl CodeStepApp {
         is_root: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let app_colors = self.app_palette();
         let id: SharedString = format!("tree-dir-{dir_key}").into();
         let dir_key_owned = dir_key.to_string();
         let label_owned = label.to_string();
@@ -234,7 +236,7 @@ impl CodeStepApp {
                     IconName::ChevronRight
                 })
                 .xsmall()
-                .text_color(rgb(chrome::MUTED)),
+                .text_color(rgb(app_colors.muted)),
             )
             .child(
                 Icon::new(if is_open {
@@ -243,7 +245,7 @@ impl CodeStepApp {
                     IconName::Folder
                 })
                 .xsmall()
-                .text_color(rgb(chrome::ACCENT)),
+                .text_color(rgb(app_colors.accent)),
             )
             .child(
                 div()
@@ -256,7 +258,11 @@ impl CodeStepApp {
                     } else {
                         FontWeight::MEDIUM
                     })
-                    .text_color(rgb(if is_root { chrome::TEXT } else { chrome::MUTED }))
+                    .text_color(rgb(if is_root {
+                        app_colors.text
+                    } else {
+                        app_colors.muted
+                    }))
                     .child(label_owned),
             )
             .into_any_element()
@@ -270,6 +276,7 @@ impl CodeStepApp {
         is_editable_file: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let app_colors = self.app_palette();
         let row_id: SharedString = format!("tree-file-{full_path}").into();
         let full_path_owned = full_path.to_string();
         let label_owned = label.to_string();
@@ -282,11 +289,11 @@ impl CodeStepApp {
             .get(full_path)
             .is_some_and(|s| s.stats().is_complete);
         let (icon_name, icon_color) = if label.ends_with(".rs") {
-            (IconName::FileText, 0xffb86c)
+            (IconName::FileText, app_colors.rust_file)
         } else if label.ends_with(".toml") {
-            (IconName::Settings, chrome::WARNING)
+            (IconName::Settings, app_colors.warning)
         } else {
-            (IconName::File, chrome::MUTED)
+            (IconName::File, app_colors.muted)
         };
         div()
             .id(row_id)
@@ -296,15 +303,15 @@ impl CodeStepApp {
             .border_l_2()
             .border_color(if is_viewed {
                 rgb(if is_editable_file {
-                    chrome::ACCENT
+                    app_colors.accent
                 } else {
-                    chrome::WARNING
+                    app_colors.warning
                 })
             } else {
                 rgba(0x00000000)
             })
             .bg(if is_viewed {
-                rgba(chrome::ACCENT_SOFT)
+                rgba(app_colors.accent_soft)
             } else {
                 rgba(0x00000000)
             })
@@ -338,11 +345,11 @@ impl CodeStepApp {
                                 FontWeight::NORMAL
                             })
                             .text_color(rgb(if has_compiler_err {
-                                chrome::ERROR
+                                app_colors.error
                             } else if is_viewed {
-                                chrome::TEXT
+                                app_colors.text
                             } else {
-                                chrome::MUTED
+                                app_colors.muted
                             }))
                             .child(label_owned),
                     ),
@@ -360,7 +367,7 @@ impl CodeStepApp {
                                 .w(px(6.0))
                                 .h(px(6.0))
                                 .rounded_full()
-                                .bg(rgb(chrome::ERROR)),
+                                .bg(rgb(app_colors.error)),
                         )
                     })
                     .when(
@@ -369,7 +376,7 @@ impl CodeStepApp {
                             el.child(
                                 Icon::new(IconName::Check)
                                     .xsmall()
-                                    .text_color(rgb(chrome::SUCCESS)),
+                                    .text_color(rgb(app_colors.success)),
                             )
                         },
                     ),
@@ -386,6 +393,9 @@ impl CodeStepApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
+        let is_rust_book = self.active_course().slug == "rust-the-book";
+        let course_title = self.active_course().title.clone();
         let popups_enabled = self.all_progress.checkpoint_popups_enabled();
         let showing_checkpoint = !self.book_full && tutor.is_some();
         let checkpoint_note = tutor
@@ -401,12 +411,12 @@ impl CodeStepApp {
                 checkpoint_note.as_deref().unwrap_or(&lesson.lore),
                 false,
                 crate::lore::LoreStyle {
-                    text: chrome::TEXT,
-                    muted: chrome::MUTED,
-                    dim: chrome::MUTED,
-                    code: chrome::INFO,
-                    quote: chrome::ACCENT,
-                    warm: chrome::WARNING,
+                    text: app_colors.text,
+                    muted: app_colors.muted,
+                    dim: app_colors.muted,
+                    code: app_colors.info,
+                    quote: app_colors.accent,
+                    warm: app_colors.warning,
                     mono: self.code_font_family,
                     radius: 0.0,
                 },
@@ -442,9 +452,9 @@ impl CodeStepApp {
             .min_h_0()
             .min_w_0()
             .p(lore_pad)
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(app_colors.panel))
             .border_1()
-            .border_color(rgb(chrome::LINE))
+            .border_color(rgb(app_colors.line))
             .flex()
             .flex_col()
             .gap_3()
@@ -454,7 +464,7 @@ impl CodeStepApp {
                     .flex_shrink_0()
                     .pb_2()
                     .border_b_1()
-                    .border_color(rgb(chrome::LINE))
+                    .border_color(rgb(app_colors.line))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -462,7 +472,7 @@ impl CodeStepApp {
                     .child(
                         Icon::new(IconName::BookOpen)
                             .small()
-                            .text_color(rgb(chrome::ACCENT)),
+                            .text_color(rgb(app_colors.accent)),
                     )
                     .child(
                         div()
@@ -472,15 +482,20 @@ impl CodeStepApp {
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(chrome::ACCENT))
-                                    .child("book notes"),
+                                    .text_color(rgb(app_colors.accent))
+                                    .child(if is_rust_book {
+                                        "book notes"
+                                    } else {
+                                        "lesson notes"
+                                    }),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(chrome::MUTED))
-                                    .child("Source: The Rust Book"),
-                            ),
+                            .child(div().text_xs().text_color(rgb(app_colors.muted)).child(
+                                if is_rust_book {
+                                    "Source: The Rust Book".to_string()
+                                } else {
+                                    format!("Source: {course_title}")
+                                },
+                            )),
                     )
                     .when(tutor.is_some(), |heading| {
                         heading.child(
@@ -506,24 +521,26 @@ impl CodeStepApp {
                         )
                     }),
             )
-            .child(
-                div().flex_shrink_0().child(
-                    Button::new("toggle-checkpoint-popups")
-                        .toggled(popups_enabled)
-                        .accessibility_label("Checkpoint popups")
-                        .ghost()
-                        .xsmall()
-                        .label(if popups_enabled {
-                            "Checkpoint popups: On"
-                        } else {
-                            "Checkpoint popups: Off"
-                        })
-                        .tooltip("Automatically show Book Notes when a checkpoint starts")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_checkpoint_popups(window, cx);
-                        })),
-                ),
-            )
+            .when(is_rust_book, |panel| {
+                panel.child(
+                    div().flex_shrink_0().child(
+                        Button::new("toggle-checkpoint-popups")
+                            .toggled(popups_enabled)
+                            .accessibility_label("Checkpoint popups")
+                            .ghost()
+                            .xsmall()
+                            .label(if popups_enabled {
+                                "Checkpoint popups: On"
+                            } else {
+                                "Checkpoint popups: Off"
+                            })
+                            .tooltip("Automatically show Book Notes when a checkpoint starts")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_checkpoint_popups(window, cx);
+                            })),
+                    ),
+                )
+            })
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
                 div()

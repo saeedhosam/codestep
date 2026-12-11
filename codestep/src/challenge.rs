@@ -1,8 +1,9 @@
 use crate::{
     CodeStepApp,
-    curriculum::CourseBundle,
+    curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG},
     sandbox::guessing_game::{self, ChallengeKind},
     storage::ChallengeProgress,
+    vim_edit::Mode,
 };
 use gpui::{AppContext, Context, Entity, Focusable as _, Subscription, Window};
 use gpui_component::input::{EditorState, InputEvent};
@@ -13,6 +14,7 @@ use std::{
 
 mod core_practice;
 mod early_practice;
+mod gpui_practice;
 mod late_practice;
 mod middle_practice;
 mod workspace;
@@ -38,10 +40,10 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Open the desk",
-        prompt: "Your terminal is the sign at a fictional travel desk. Write a Rust program that prints these two lines, in order, with no extra text:\n\nDepartures desk\nOpen for check-in",
+        prompt: "Write a complete Rust program that prints a two-line travel desk sign to standard output, in order, with exact spelling, capitalization, and no extra text:\n\nDepartures desk\nOpen for check-in",
         hints: &[
-            "A standalone Rust program starts in main.",
-            "Use the printing macro from Hello, Cargo! to print one line at a time.",
+            "Every standalone Rust executable starts in fn main() { ... }.",
+            "Call println!(...) twice inside main—once for each line—so each line ends with a newline.",
         ],
     },
     ChallengeSpec {
@@ -52,10 +54,10 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "One guess",
-        prompt: "The secret number is 50. Read one integer from standard input, then print only Too low, Too high, or Correct. No loop or random number needed. Aim for 10 minutes.",
+        prompt: "The secret number is 50. Write a program with fn main() that reads one integer from standard input, then prints only Too low, Too high, or Correct. No loop or random number is needed.",
         hints: &[
-            "Read a line into a String. Trim the newline before you parse the number.",
-            "Compare the number with 50 using if / else or match.",
+            "Read one line into a mutable String, then trim the newline before parsing it into an integer.",
+            "Compare the parsed number against 50 with match and cmp (or if / else) and print the exact label.",
         ],
     },
     ChallengeSpec {
@@ -86,9 +88,13 @@ impl ChallengeEntry {
     pub fn label(self) -> String {
         format!("Challenge #{}", self.number)
     }
+
+    pub fn title(self) -> &'static str {
+        self.spec.title
+    }
 }
 
-fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
+fn rust_book_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
     CHALLENGES
         .iter()
         .chain(early_practice::EARLY_PRACTICE)
@@ -97,20 +103,37 @@ fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
         .chain(late_practice::LATE_PRACTICE)
 }
 
+fn specs_for_course(slug: &str) -> Vec<&'static ChallengeSpec> {
+    if slug == guessing_game::COURSE_SLUG {
+        rust_book_specs().collect()
+    } else if slug == DEFAULT_GPUI_COURSE_SLUG {
+        gpui_practice::GPUI_PRACTICE.iter().collect()
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
+    rust_book_specs().chain(gpui_practice::GPUI_PRACTICE)
+}
+
 pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEntry> + '_ {
+    let specs = specs_for_course(&course.slug);
     course
         .chapters
         .iter()
         .enumerate()
         .flat_map(move |(chapter, ch)| {
+            let specs = specs.clone();
             ch.lessons
                 .iter()
                 .enumerate()
                 .filter_map(move |(lesson, l)| {
-                    challenge_specs()
-                        .find(|s| {
-                            s.after_lesson == l.id && course.slug == guessing_game::COURSE_SLUG
-                        })
+                    specs
+                        .iter()
+                        .copied()
+                        .find(|s| s.after_lesson == l.id)
                         .map(|spec| (chapter, lesson, spec))
                 })
         })
@@ -127,6 +150,7 @@ pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEn
 pub(crate) struct ChallengeView {
     pub active: Option<ChallengeEntry>,
     pub drafts: BTreeMap<String, ChallengeProgress>,
+    pub(crate) vim_mode: Mode,
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
@@ -136,6 +160,7 @@ pub(crate) struct ChallengeView {
 impl ChallengeView {
     pub fn close(&mut self) {
         self.active = None;
+        self.vim_mode = Mode::default();
         self.edit_subscription = None;
         self.editor = None;
         self.hints_visible = 0;
@@ -144,6 +169,22 @@ impl ChallengeView {
 }
 
 impl CodeStepApp {
+    #[cfg(feature = "desktop-smoke")]
+    pub(crate) fn write_smoke_challenge_draft(
+        &self,
+        source: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.challenge
+            .editor
+            .as_ref()
+            .expect("challenge editor")
+            .update(cx, |state, cx| {
+                gpui::EntityInputHandler::replace_text_in_range(state, None, source, window, cx);
+            });
+    }
+
     pub(crate) fn challenge_is_open(&self) -> bool {
         self.challenge.active.is_some()
     }
@@ -167,11 +208,7 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.screen != crate::AppScreen::Workspace
-            || self.settings_open
-            || !self.challenge_is_open()
-            || !self.vim_enabled()
-        {
+        if self.screen != crate::AppScreen::Workspace || self.settings_open {
             return false;
         }
         self.challenge
@@ -195,7 +232,6 @@ impl CodeStepApp {
         }
         self.cancel_active_run();
         self.challenge.close();
-        self.reset_vim_mode();
         self.challenge.active = Some(entry);
         self.selector_open = false;
         self.preview_open = false;
@@ -257,9 +293,10 @@ impl CodeStepApp {
         self.terminal_running = true;
         self.challenge.result = None;
         self.run_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
+            let (source, result) = cx
                 .background_spawn(async move {
-                    guessing_game::check_challenge(entry.spec.kind, &source, &cancel)
+                    let result = guessing_game::check_challenge(entry.spec.kind, &source, &cancel);
+                    (source, result)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
@@ -274,6 +311,16 @@ impl CodeStepApp {
                 view.terminal_running = false;
                 view.run_cancel = None;
                 view.run_task = None;
+                // An edit while Cargo was running invalidates both diagnostics and a pass.
+                let checked_current_draft = view
+                    .challenge
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.read(cx).value().as_ref() == source.as_str());
+                if !checked_current_draft {
+                    cx.notify();
+                    return;
+                }
                 if result.passed {
                     view.challenge
                         .drafts
@@ -305,7 +352,7 @@ mod tests {
         assert_eq!(records.len(), 192);
         assert_eq!(
             records.len(),
-            challenge_specs().count(),
+            specs_for_course(&course.slug).len(),
             "every challenge must have one unique, existing lesson anchor",
         );
         assert_eq!(records.iter().filter(|entry| entry.chapter < 4).count(), 36);
@@ -360,6 +407,35 @@ mod tests {
             assert!(correct.passed, "{}: {}", spec.id, correct.message);
             let starter = guessing_game::check_challenge(spec.kind, spec.starter, &cancel);
             assert!(!starter.passed, "{}: {}", spec.id, starter.message);
+        }
+    }
+
+    #[test]
+    fn gpui_challenges_have_24_unique_entries_anchored_to_lessons() {
+        use std::collections::BTreeSet;
+
+        let course = codestep::courses::bundled_course(DEFAULT_GPUI_COURSE_SLUG)
+            .expect("gpui-helio-os must be bundled");
+        let records: Vec<_> = entries(&course).collect();
+        assert_eq!(records.len(), 24);
+        assert_eq!(records.len(), gpui_practice::GPUI_PRACTICE.len());
+        assert_eq!(
+            records
+                .iter()
+                .map(|entry| entry.spec.id)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            24,
+            "every GPUI challenge needs a unique id"
+        );
+        for (index, entry) in records.iter().enumerate() {
+            assert_eq!(entry.number, index + 1);
+            assert_eq!(entry.label(), format!("Challenge #{}", index + 1));
+            assert_eq!(
+                course.chapters[entry.chapter].lessons[entry.lesson].id,
+                entry.spec.after_lesson,
+            );
+            assert!(entry.spec.reference_solution.is_some(), "{}", entry.spec.id);
         }
     }
 }

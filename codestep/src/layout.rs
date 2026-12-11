@@ -12,6 +12,9 @@ pub const PROJECT_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
 pub const EDITOR_MIN_WIDTH: f32 = 320.0;
 pub const LORE_MIN_WIDTH: f32 = 180.0;
 pub const LORE_MAX_WIDTH: f32 = 420.0;
+pub const PREVIEW_MIN_WIDTH: f32 = 260.0;
+pub const PREVIEW_MAX_WIDTH: f32 = 560.0;
+pub const PREVIEW_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenTier {
@@ -32,6 +35,7 @@ pub struct LayoutMetrics {
     pub dock_tab_w: f32,
     pub project_sidebar_w: f32,
     pub lore_sidebar_w: f32,
+    pub preview_docked_w: f32,
     pub terminal_h: f32,
     pub selector_w: f32,
     pub selector_max_h: f32,
@@ -72,6 +76,14 @@ impl LayoutMetrics {
         let lore_sidebar_w =
             (vp_w - root_pad * 2.0 - project_reserve - EDITOR_MIN_WIDTH - panel_gap)
                 .clamp(LORE_MIN_WIDTH, LORE_MAX_WIDTH);
+        let preview_ideal = match tier {
+            ScreenTier::Compact => (vp_w * 0.36).clamp(PREVIEW_MIN_WIDTH, 340.0),
+            ScreenTier::Standard => (vp_w * 0.30).clamp(320.0, 440.0),
+            ScreenTier::Large => (vp_w * 0.28).clamp(380.0, PREVIEW_MAX_WIDTH),
+        };
+        let preview_max_fit =
+            (vp_w - root_pad * 2.0 - EDITOR_MIN_WIDTH - panel_gap * 2.0).max(PREVIEW_MIN_WIDTH);
+        let preview_docked_w = preview_ideal.min(preview_max_fit);
         let terminal_h = (vp_h * 0.27).clamp(140.0, 300.0);
 
         let max_selector_w = (vp_w - 48.0).max(220.0);
@@ -99,6 +111,7 @@ impl LayoutMetrics {
             dock_tab_w,
             project_sidebar_w,
             lore_sidebar_w,
+            preview_docked_w,
             terminal_h,
             selector_w,
             selector_max_h,
@@ -245,5 +258,19 @@ mod tests {
         let (e28, n28, t28) = editor_gutter_metrics(28.0);
         assert!(e10 >= 14.0 && n10 >= 26.0);
         assert!(e14 <= e28 && n14 < n28 && t10 <= t14 && t14 < t28);
+    }
+
+    #[test]
+    fn docked_preview_width_preserves_editor_min_width() {
+        for width in [760.0, 800.0, 959.0, 960.0, 1080.0, 1280.0, 1440.0, 1920.0] {
+            let m = LayoutMetrics::from_viewport(size(px(width), px(780.0)));
+            assert!((PREVIEW_MIN_WIDTH..=PREVIEW_MAX_WIDTH).contains(&m.preview_docked_w));
+            assert!(
+                m.preview_docked_w + EDITOR_MIN_WIDTH + m.root_pad * 2.0 + m.panel_gap * 2.0
+                    <= width,
+                "preview width {} squeezes editor at {width}",
+                m.preview_docked_w
+            );
+        }
     }
 }

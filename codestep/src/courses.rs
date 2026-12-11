@@ -13,6 +13,9 @@ pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co
 pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnPDw_109Hk1iJ";
 
 const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.json");
+const BUNDLED_LINE_LEDGER_JSON: &str = include_str!("../../courses/line-ledger.json");
+pub const LINE_LEDGER_SLUG: &str = "line-ledger";
+const BUNDLED_GPUI_HELIO_OS_JSON: &str = include_str!("../../courses/gpui-helio-os.json");
 
 #[derive(Deserialize)]
 struct BundledCourseFile {
@@ -28,11 +31,24 @@ pub fn bundled_courses() -> Vec<CourseBundle> {
 fn bundled_catalog() -> &'static [CourseBundle] {
     static BUNDLED: OnceLock<Vec<CourseBundle>> = OnceLock::new();
     BUNDLED.get_or_init(|| {
-        serde_json::from_str::<BundledCourseFile>(BUNDLED_RUST_BOOK_JSON)
-            .ok()
-            .filter(|file| !file.bundle.chapters.is_empty())
-            .map(|file| vec![file.bundle])
-            .unwrap_or_default()
+        [
+            BUNDLED_RUST_BOOK_JSON,
+            BUNDLED_LINE_LEDGER_JSON,
+            BUNDLED_GPUI_HELIO_OS_JSON,
+        ]
+        .into_iter()
+        .filter_map(
+            |json| match serde_json::from_str::<BundledCourseFile>(json) {
+                Ok(file) => Some(file),
+                Err(err) => {
+                    eprintln!("codestep: skipping invalid bundled course JSON: {err}");
+                    None
+                }
+            },
+        )
+        .filter(|file| !file.bundle.chapters.is_empty())
+        .map(|file| file.bundle)
+        .collect()
     })
 }
 
@@ -551,10 +567,76 @@ mod tests {
         assert!(!courses.is_empty(), "expected at least 1 bundled course");
         let slugs: Vec<&str> = courses.iter().map(|c| c.slug.as_str()).collect();
         assert!(slugs.contains(&"rust-the-book"));
+        assert!(slugs.contains(&LINE_LEDGER_SLUG));
+        assert!(slugs.contains(&crate::curriculum::DEFAULT_GPUI_COURSE_SLUG));
         for c in &courses {
             assert!(!c.chapters.is_empty());
             assert!(c.total_lessons() > 0);
         }
+    }
+
+    #[test]
+    fn every_bundled_course_json_parses() {
+        for json in [
+            BUNDLED_RUST_BOOK_JSON,
+            BUNDLED_LINE_LEDGER_JSON,
+            BUNDLED_GPUI_HELIO_OS_JSON,
+        ] {
+            let parsed: BundledCourseFile =
+                serde_json::from_str(json).expect("bundled course JSON must parse");
+            assert!(!parsed.bundle.chapters.is_empty());
+        }
+    }
+
+    #[test]
+    fn bundled_lesson_files_start_with_code_not_a_blank_spacer() {
+        for course in bundled_courses() {
+            for chapter in &course.chapters {
+                for lesson in &chapter.lessons {
+                    for (path, source) in lesson.resolved_files() {
+                        let first = source.lines().next().unwrap_or_default();
+                        assert!(
+                            !first.trim().is_empty(),
+                            "{} {path} starts with a blank line",
+                            lesson.id
+                        );
+                        assert_ne!(
+                            first.trim(),
+                            "/// @static",
+                            "{} {path} starts with a bare static marker",
+                            lesson.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn line_ledger_lessons_have_subtitles_and_inline_notes() {
+        let course = bundled_course(LINE_LEDGER_SLUG).expect("line-ledger must be bundled");
+        for chapter in &course.chapters {
+            for lesson in &chapter.lessons {
+                assert!(!lesson.subtitle.trim().is_empty(), "{}", lesson.id);
+                assert!(
+                    lesson
+                        .resolved_files()
+                        .values()
+                        .any(|source| source.contains("/*@note")),
+                    "{} needs at least one inline note",
+                    lesson.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bundled_gpui_course_loads_with_32_lessons() {
+        let gpui = bundled_course(crate::curriculum::DEFAULT_GPUI_COURSE_SLUG)
+            .expect("gpui-helio-os must be bundled");
+        assert_eq!(gpui.runner_kind, RunnerKind::RustGpui);
+        assert_eq!(gpui.chapters.len(), 8);
+        assert_eq!(gpui.total_lessons(), 32);
     }
 
     #[test]

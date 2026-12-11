@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [features]
 default = []
+desktop-smoke = []
 hot-reload = ["gpui/hot-reload"]
 
 [dependencies]

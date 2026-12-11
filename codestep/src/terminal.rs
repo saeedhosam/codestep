@@ -17,6 +17,27 @@ use crate::sandbox::terminal::LessonTerminal;
 
 struct LessonInput(LessonTerminal);
 
+fn terminal_palette(colors: &chrome::AppPalette) -> ColorPalette {
+    let [_, bg_r, bg_g, bg_b] = colors.panel.to_be_bytes();
+    let [_, fg_r, fg_g, fg_b] = colors.text.to_be_bytes();
+    let [_, accent_r, accent_g, accent_b] = colors.accent.to_be_bytes();
+    let [_, error_r, error_g, error_b] = colors.error.to_be_bytes();
+    let [_, success_r, success_g, success_b] = colors.success.to_be_bytes();
+    let [_, warning_r, warning_g, warning_b] = colors.warning.to_be_bytes();
+    let [_, info_r, info_g, info_b] = colors.info.to_be_bytes();
+
+    ColorPalette::builder()
+        .background(bg_r, bg_g, bg_b)
+        .foreground(fg_r, fg_g, fg_b)
+        .cursor(accent_r, accent_g, accent_b)
+        .red(error_r, error_g, error_b)
+        .green(success_r, success_g, success_b)
+        .yellow(warning_r, warning_g, warning_b)
+        .magenta(accent_r, accent_g, accent_b)
+        .cyan(info_r, info_g, info_b)
+        .build()
+}
+
 impl Write for LessonInput {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         // Preserve terminal input's size limit and keep writes off the UI thread.
@@ -50,6 +71,17 @@ impl CodeStepApp {
         }
     }
 
+    pub(crate) fn update_terminal_theme(&self, cx: &mut Context<Self>) {
+        if let Some(view) = &self.terminal_view {
+            let colors = terminal_palette(self.app_palette());
+            view.update(cx, |view, cx| {
+                let mut config = view.config().clone();
+                config.colors = colors;
+                view.update_config(config, cx);
+            });
+        }
+    }
+
     pub(crate) fn open_terminal_view(
         &mut self,
         prefix: &str,
@@ -67,16 +99,7 @@ impl CodeStepApp {
             rows: 12,
             scrollback: 600,
             padding: Edges::all(px(12.0 * self.app_scale())),
-            colors: ColorPalette::builder()
-                .background(0x19, 0x1a, 0x2e)
-                .foreground(0xf8, 0xf8, 0xf2)
-                .cursor(0xbd, 0x93, 0xf9)
-                .red(0xff, 0x55, 0x55)
-                .green(0x20, 0xe3, 0xb2)
-                .yellow(0xfd, 0xe1, 0x81)
-                .magenta(0xbd, 0x93, 0xf9)
-                .cyan(0x8b, 0xe9, 0xfd)
-                .build(),
+            colors: terminal_palette(self.app_palette()),
             ..TerminalConfig::default()
         };
         let resize = lesson.clone();
@@ -98,6 +121,7 @@ impl CodeStepApp {
     }
 
     pub(crate) fn render_terminal_drawer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let status_tag = match self.terminal_status.as_ref() {
             "EXIT 0" => Tag::success().outline().small().child("EXIT 0"),
             "FAILED" => Tag::danger().outline().small().child("FAILED"),
@@ -112,24 +136,24 @@ impl CodeStepApp {
             .map(|(idx, line)| {
                 let trimmed = line.trim_start();
                 let color = if trimmed.starts_with("$ ") {
-                    chrome::ACCENT
+                    app_colors.accent
                 } else if trimmed.starts_with("error")
                     || trimmed.starts_with("FAILED")
                     || trimmed.contains("exited with code")
                 {
-                    chrome::ERROR
+                    app_colors.error
                 } else if trimmed.starts_with("warning") {
-                    chrome::WARNING
+                    app_colors.warning
                 } else if trimmed.starts_with("Compiling")
                     || trimmed.starts_with("Checking")
                     || trimmed.starts_with("Finished")
                     || trimmed.starts_with("Running")
                 {
-                    chrome::SUCCESS
+                    app_colors.success
                 } else if trimmed.starts_with("--> ") {
-                    chrome::INFO
+                    app_colors.info
                 } else {
-                    chrome::MUTED
+                    app_colors.muted
                 };
                 // Parse real rustc locations (`--> src/theme.rs:16:5` or `--> src/main.rs:16:5`)
                 // so clicking any error location switches to that file and jumps the cursor directly to it.
@@ -165,14 +189,15 @@ impl CodeStepApp {
         let is_gpui = self.active_course().runner_kind == RunnerKind::RustGpui;
         let can_show_app =
             is_gpui && done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
+        let gpui_app_active = is_gpui && self.gpui_app_active();
         let copy_value = self.terminal_output.clone();
 
         div()
             .id("terminal-drawer")
             .size_full()
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(app_colors.panel))
             .border_1()
-            .border_color(rgb(chrome::LINE))
+            .border_color(rgb(app_colors.line))
             .flex()
             .flex_col()
             .child(
@@ -180,7 +205,7 @@ impl CodeStepApp {
                     .px_3()
                     .py_1p5()
                     .border_b_1()
-                    .border_color(rgb(chrome::LINE))
+                    .border_color(rgb(app_colors.line))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -194,13 +219,13 @@ impl CodeStepApp {
                             .child(
                                 Icon::new(IconName::SquareTerminal)
                                     .xsmall()
-                                    .text_color(rgb(chrome::MUTED)),
+                                    .text_color(rgb(app_colors.muted)),
                             )
                             .child(
                                 div()
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(chrome::MUTED))
+                                    .text_color(rgb(app_colors.muted))
                                     .child("terminal"),
                             )
                             .child(status_tag)
@@ -208,7 +233,7 @@ impl CodeStepApp {
                                 row.child(
                                     div()
                                         .text_xs()
-                                        .text_color(rgb(chrome::MUTED))
+                                        .text_color(rgb(app_colors.muted))
                                         .child("Type input here"),
                                 )
                             }),
@@ -244,9 +269,38 @@ impl CodeStepApp {
                                                     cx,
                                                 )
                                             });
-                                            this.preview_open = true;
+                                            this.set_preview_modal(true, window, cx);
                                             window.focus(&this.focus_handle, cx);
-                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(gpui_app_active, |row| {
+                                row.child(
+                                    Button::new("term-stop-app-btn")
+                                        .rounded(px(0.0))
+                                        .danger()
+                                        .xsmall()
+                                        .icon(IconName::Close)
+                                        .label("Stop App")
+                                        .tooltip("Stop running native GPUI app")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.stop_gpui_app_with_log(cx);
+                                            window.focus(&this.focus_handle, cx);
+                                        })),
+                                )
+                            })
+                            .when(!gpui_app_active && can_show_app, |row| {
+                                row.child(
+                                    Button::new("term-run-app-btn")
+                                        .rounded(px(0.0))
+                                        .secondary()
+                                        .xsmall()
+                                        .icon(IconName::Play)
+                                        .label("Run App")
+                                        .tooltip("Build and launch native GPUI window")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.launch_native_gpui_app(cx);
+                                            window.focus(&this.focus_handle, cx);
                                         })),
                                 )
                             })

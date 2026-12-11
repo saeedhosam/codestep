@@ -65,7 +65,7 @@ pub enum TypingStyle {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum EditorTheme {
+pub enum AppTheme {
     Graphite,
     #[default]
     #[serde(other)]
@@ -84,15 +84,19 @@ pub struct SavedProgress {
     pub checkpoint_popups: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing_style: Option<TypingStyle>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub editor_theme: Option<EditorTheme>,
+    #[serde(
+        default,
+        rename = "editor_theme",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_theme: Option<AppTheme>,
     #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
 }
 
 impl SavedProgress {
-    pub fn editor_theme(&self) -> EditorTheme {
-        self.editor_theme.unwrap_or_default()
+    pub fn app_theme(&self) -> AppTheme {
+        self.app_theme.unwrap_or_default()
     }
 
     pub fn typing_style(&self) -> TypingStyle {
@@ -150,7 +154,18 @@ fn app_data_root(app_folder: &str) -> Option<PathBuf> {
 /// - macOS: `~/Library/Application Support/codestep`
 /// - Windows: `%APPDATA%\codestep`
 pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(feature = "desktop-smoke")]
+    if let Some(path) = desktop_smoke_data_dir() {
+        return Some(path);
+    }
     app_data_root("codestep")
+}
+
+#[cfg(feature = "desktop-smoke")]
+pub fn desktop_smoke_data_dir() -> Option<PathBuf> {
+    std::env::var_os("CODESTEP_SMOKE_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_dir())
 }
 
 pub fn courses_dir() -> Option<PathBuf> {
@@ -166,6 +181,10 @@ pub fn progress_path() -> Option<PathBuf> {
 }
 
 fn legacy_progress_path() -> Option<PathBuf> {
+    #[cfg(feature = "desktop-smoke")]
+    if desktop_smoke_data_dir().is_some() {
+        return None;
+    }
     app_data_root("learn-gpui").map(|d| d.join("progress.json"))
 }
 
@@ -176,7 +195,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             || parsed.app_zoom_percent.is_some()
             || parsed.checkpoint_popups.is_some()
             || parsed.typing_style.is_some()
-            || parsed.editor_theme.is_some())
+            || parsed.app_theme.is_some())
     {
         return Ok(parsed);
     }
@@ -209,7 +228,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             app_zoom_percent: None,
             checkpoint_popups: None,
             typing_style: None,
-            editor_theme: None,
+            app_theme: None,
             courses,
         });
     }
@@ -272,6 +291,60 @@ pub fn load_progress_with_warning() -> (SavedProgress, Option<String>) {
 
 pub fn load_progress() -> SavedProgress {
     load_progress_with_warning().0
+}
+
+/// Before changing any rows, retain an exact local copy (including unknown future fields).
+pub fn backup_progress_before_rust_book_v13() -> Result<(), StorageError> {
+    let path = progress_path().ok_or(StorageError::UnavailableDataDir)?;
+    backup_progress_at_path(&path)
+}
+
+fn backup_progress_at_path(path: &Path) -> Result<(), StorageError> {
+    use std::io::{ErrorKind, Write};
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(StorageError::Io(format!(
+                "Could not read old progress: {err}"
+            )));
+        }
+    };
+    for generation in 0.. {
+        let extension = if generation == 0 {
+            "pre-rust-book-v13.json".to_owned()
+        } else {
+            format!("pre-rust-book-v13.{generation}.json")
+        };
+        let backup = path.with_extension(extension);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&backup)
+        {
+            Ok(mut file) => {
+                if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+                    drop(file);
+                    let _ = std::fs::remove_file(&backup);
+                    return Err(StorageError::Io(format!(
+                        "Could not back up old progress: {err}"
+                    )));
+                }
+                return Ok(());
+            }
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => {
+                if std::fs::read(&backup).is_ok_and(|saved| saved == bytes) {
+                    return Ok(());
+                }
+            }
+            Err(err) => {
+                return Err(StorageError::Io(format!(
+                    "Could not create progress backup: {err}"
+                )));
+            }
+        }
+    }
+    unreachable!("a new backup name is allocated or the filesystem returns an error")
 }
 
 fn save_progress_to_path(path: &Path, progress: &SavedProgress) -> Result<(), StorageError> {
@@ -403,7 +476,7 @@ mod tests {
             app_zoom_percent: Some(115),
             checkpoint_popups: None,
             typing_style: None,
-            editor_theme: None,
+            app_theme: None,
             courses,
         };
         let raw = serde_json::to_string(&saved).unwrap();
@@ -468,20 +541,20 @@ mod tests {
     }
 
     #[test]
-    fn code_editor_theme_persists_separately_from_course_data() {
+    fn app_theme_persists_separately_from_course_data() {
         let old = parse_progress_json_strict(r#"{"code_font_px":15}"#).unwrap();
-        assert_eq!(old.editor_theme(), EditorTheme::Dracula);
+        assert_eq!(old.app_theme(), AppTheme::Dracula);
         let graphite = parse_progress_json_strict(r#"{"editor_theme":"graphite"}"#).unwrap();
-        assert_eq!(graphite.editor_theme(), EditorTheme::Graphite);
+        assert_eq!(graphite.app_theme(), AppTheme::Graphite);
         let saved = serde_json::to_string(&graphite).unwrap();
         assert_eq!(
-            parse_progress_json_strict(&saved).unwrap().editor_theme(),
-            EditorTheme::Graphite,
+            parse_progress_json_strict(&saved).unwrap().app_theme(),
+            AppTheme::Graphite,
         );
         let future =
             parse_progress_json_strict(r#"{"editor_theme":"future","typing_style":"vim"}"#)
                 .unwrap();
-        assert_eq!(future.editor_theme(), EditorTheme::Dracula);
+        assert_eq!(future.app_theme(), AppTheme::Dracula);
         assert_eq!(future.typing_style(), TypingStyle::Vim);
     }
 
@@ -545,7 +618,7 @@ mod tests {
             app_zoom_percent: Some(90),
             checkpoint_popups: Some(false),
             typing_style: None,
-            editor_theme: None,
+            app_theme: None,
             courses: HashMap::new(),
         };
         save_progress_to_path(&path, &saved).unwrap();
@@ -555,6 +628,37 @@ mod tests {
         assert_eq!(reloaded.code_font_px, 16.0);
         assert_eq!(reloaded.app_zoom_percent, Some(90));
         assert!(!reloaded.checkpoint_popups_enabled());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn course_upgrade_keeps_byte_exact_backups_without_replacing_previous_generations() {
+        let dir = std::env::temp_dir().join(format!(
+            "codestep-storage-upgrade-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("progress.json");
+        let first = dir.join("progress.pre-rust-book-v13.json");
+        let second = dir.join("progress.pre-rust-book-v13.1.json");
+        let old = b"{ \"unknown-field\": true }\n";
+        let later = b"{ \"unknown-field\": false }\n";
+        // First launch without a saved file has nothing to back up.
+        backup_progress_at_path(&path).unwrap();
+        assert!(!first.exists());
+
+        std::fs::write(&path, old).unwrap();
+        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), old);
+        assert!(!second.exists());
+
+        std::fs::write(&path, later).unwrap();
+        backup_progress_at_path(&path).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), old);
+        assert_eq!(std::fs::read(&second).unwrap(), later);
+        assert_eq!(std::fs::read(&path).unwrap(), later);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

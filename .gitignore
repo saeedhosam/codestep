@@ -3,6 +3,8 @@
 .env
 .env.*
 supabase/.temp/
+# Local course-curation staging; merge intentionally, never commit it wholesale.
+.swarm-chapters/
 *.swp
 *.swo
 .DS_Store

@@ -1,11 +1,26 @@
-//! Remap line buffers and the selected lesson when independent examples become lessons.
+//! Remap saved typing across the v12 lesson split and v13 source formatting.
 use crate::{
     build_lesson_sessions, curriculum::CourseBundle, data_types_progress, storage::CourseProgress,
 };
 use serde::Deserialize;
 use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
 
-const VERSION: u32 = 12;
+const SPLIT_VERSION: u32 = 12;
+const FORMATTED_VERSION: u32 = 13;
+
+pub(super) fn needs_backup(course: &CourseBundle, progress: &CourseProgress) -> bool {
+    course.slug == "rust-the-book"
+        && course.version >= FORMATTED_VERSION
+        && progress.bundle_version.unwrap_or(0) < FORMATTED_VERSION
+}
+
+mod formatted;
+
+// Exact v12 typing source from 06041f6, with lore and duplicate source omitted.
+static SPLIT_COURSE: LazyLock<CourseBundle> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("migrations/rust_book_v12.json"))
+        .expect("valid v12 Rust Book layout")
+});
 static LEGACY: LazyLock<CourseBundle> = LazyLock::new(|| {
     serde_json::from_str(include_str!("migrations/rust_book_v11.json"))
         .expect("valid v11 Rust Book layout")
@@ -26,12 +41,30 @@ pub(super) fn migrate<'a>(
     course: &CourseBundle,
     progress: &'a CourseProgress,
 ) -> Cow<'a, CourseProgress> {
-    if course.slug != "rust-the-book" || course.version < VERSION {
+    if course.slug != "rust-the-book" || course.version < SPLIT_VERSION {
         return data_types_progress::migrate(course, progress);
     }
-    if progress.bundle_version.is_some_and(|v| v >= VERSION) {
+    if progress.bundle_version.is_some_and(|v| v >= course.version) {
         return Cow::Borrowed(progress);
     }
+    if course.version < FORMATTED_VERSION {
+        return Cow::Owned(migrate_split(course, progress));
+    }
+    if progress
+        .bundle_version
+        .is_some_and(|v| v >= FORMATTED_VERSION)
+    {
+        // Version changes after v13 do not use this migration.
+        return Cow::Borrowed(progress);
+    }
+    if progress.bundle_version == Some(SPLIT_VERSION) {
+        return Cow::Owned(formatted::migrate(course, &SPLIT_COURSE, progress));
+    }
+    let split = migrate_split(&SPLIT_COURSE, progress);
+    Cow::Owned(formatted::migrate(course, &SPLIT_COURSE, &split))
+}
+
+fn migrate_split(course: &CourseBundle, progress: &CourseProgress) -> CourseProgress {
     let old = data_types_progress::migrate(&LEGACY, progress);
     let mut migrated = old.as_ref().clone();
     let old_selection = LEGACY
@@ -74,24 +107,29 @@ pub(super) fn migrate<'a>(
             let mut complete = true;
             for (path, new_session) in &mut new_sessions {
                 if let Some(old_session) = old_sessions.get(path) {
-                    let row_map = layout.and_then(|m| m.rows.get(path));
-                    for row in 0..new_session.lines.len() {
-                        if !new_session.lines[row].is_editable() {
-                            continue;
-                        }
-                        let old_row = match row_map {
-                            Some(map) => map.get(row).and_then(|r| r.checked_sub(1)),
-                            None => Some(row),
-                        };
-                        let Some(old_row) = old_row else {
-                            // Newly introduced scaffolding is not learner work.
-                            continue;
-                        };
-                        if new_session.target_source_line(row)
-                            == old_session.target_source_line(old_row)
-                            && let Some(buffer) = old_session.line_buffers.get(old_row)
-                        {
-                            new_session.restore_legacy_line(row, buffer);
+                    let old_stats = old_session.stats();
+                    if old_stats.target_chars > 0 && old_stats.is_complete {
+                        new_session.auto_complete();
+                    } else {
+                        let row_map = layout.and_then(|m| m.rows.get(path));
+                        for row in 0..new_session.lines.len() {
+                            if !new_session.lines[row].is_editable() {
+                                continue;
+                            }
+                            let old_row = match row_map {
+                                Some(map) => map.get(row).and_then(|r| r.checked_sub(1)),
+                                None => Some(row),
+                            };
+                            let Some(old_row) = old_row else {
+                                // Newly introduced scaffolding is not learner work.
+                                continue;
+                            };
+                            if new_session.target_source_line(row)
+                                == old_session.target_source_line(old_row)
+                                && let Some(buffer) = old_session.line_buffers.get(old_row)
+                            {
+                                new_session.restore_legacy_line(row, buffer);
+                            }
                         }
                     }
                 }
@@ -127,7 +165,7 @@ pub(super) fn migrate<'a>(
             .unwrap_or(old.selected_lesson);
     }
     migrated.bundle_version = Some(course.version);
-    Cow::Owned(migrated)
+    migrated
 }
 
 #[cfg(test)]
@@ -170,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn completing_the_v11_course_keeps_each_v12_lesson_complete() {
+    fn completing_the_v11_course_keeps_each_current_lesson_complete() {
         let current = codestep::courses::bundled_courses().remove(0);
         let mut progress = CourseProgress {
             bundle_version: Some(11),
@@ -233,5 +271,141 @@ mod tests {
             current.chapters[2].lessons[result.selected_lesson].id,
             "rb_c3e02_arrays"
         );
+    }
+
+    #[test]
+    fn completing_the_v12_course_keeps_every_previously_editable_file_complete() {
+        let current = codestep::courses::bundled_courses().remove(0);
+        assert!(current.version >= FORMATTED_VERSION);
+        let mut progress = CourseProgress {
+            bundle_version: Some(SPLIT_VERSION),
+            ..Default::default()
+        };
+        let mut files = Vec::new();
+        for (ch, chapter) in SPLIT_COURSE.chapters.iter().enumerate() {
+            for (idx, lesson) in chapter.lessons.iter().enumerate() {
+                let (mut sessions, _) = build_lesson_sessions(&SPLIT_COURSE, ch, idx, None, None);
+                for (path, session) in &mut sessions {
+                    if session.stats().target_chars == 0 {
+                        continue;
+                    }
+                    session.auto_complete();
+                    let buffer = session.serialize_progress();
+                    assert!(!buffer.is_empty());
+                    files.push((ch, idx, path.clone()));
+                    progress
+                        .typed_files_by_lesson
+                        .entry(lesson.id.clone())
+                        .or_default()
+                        .insert(path.clone(), buffer);
+                }
+            }
+        }
+
+        let migrated = migrate(&current, &progress);
+        assert_eq!(migrated.bundle_version, Some(FORMATTED_VERSION));
+        assert!(!files.is_empty());
+        for (ch, idx, path) in files {
+            let lesson = &current.chapters[ch].lessons[idx];
+            let (sessions, _) = build_lesson_sessions(
+                &current,
+                ch,
+                idx,
+                migrated.typed_files_by_lesson.get(&lesson.id),
+                None,
+            );
+            let stats = sessions[&path].stats();
+            assert!(
+                stats.target_chars == 0 || stats.is_complete,
+                "{} {path}",
+                lesson.id
+            );
+        }
+    }
+
+    #[test]
+    fn partial_v12_match_arm_moves_to_the_wrapped_line_and_keeps_the_typo() {
+        use crate::storage::ChallengeProgress;
+
+        let current = codestep::courses::bundled_courses().remove(0);
+        let chapter = 5;
+        let idx = SPLIT_COURSE.chapters[chapter]
+            .lessons
+            .iter()
+            .position(|lesson| lesson.id == "rb_c6e01_messages")
+            .unwrap();
+        let (mut sessions, path) = build_lesson_sessions(&SPLIT_COURSE, chapter, idx, None, None);
+        let old = sessions.get_mut(&path).unwrap();
+        let row = old
+            .target_lines
+            .iter()
+            .position(|line| line.contains("Message::ChangeColor(r, g, b) => format!"))
+            .unwrap();
+        old.auto_complete();
+        for (i, line) in old.lines.iter().enumerate().skip(row + 1) {
+            if line.is_editable() {
+                old.line_buffers[i].clear();
+            }
+        }
+        let challenge_id = "rb_c6e01_messages_challenge_sensor_events".to_owned();
+        let challenge = ChallengeProgress {
+            draft: "fn private_draft() {}".into(),
+            passed: true,
+        };
+        let lesson = "rb_c6e01_messages";
+        let mut progress = CourseProgress {
+            bundle_version: Some(SPLIT_VERSION),
+            selected_chapter: chapter,
+            selected_lesson: idx,
+            selected_challenge: Some(challenge_id.clone()),
+            challenge_drafts: BTreeMap::from([(challenge_id.clone(), challenge)]),
+            ..Default::default()
+        };
+        for (input, opener, expression) in [
+            (
+                "Message::ChangeColor(r, g, b) => formta",
+                "complete",
+                "formta",
+            ),
+            ("Message::ChangeColor(r, g, b) => X", "complete", "X"),
+            ("X", "X", ""),
+        ] {
+            old.restore_legacy_line(row, &format!("            {input}"));
+            progress
+                .typed_by_lesson
+                .insert(lesson.into(), old.serialize_progress());
+            let migrated = migrate(&current, &progress);
+            assert_eq!(
+                (migrated.selected_chapter, migrated.selected_lesson),
+                (chapter, idx)
+            );
+            assert_eq!(migrated.selected_challenge.as_ref(), Some(&challenge_id));
+            assert_eq!(
+                migrated.challenge_drafts[&challenge_id].draft,
+                "fn private_draft() {}"
+            );
+            assert!(migrated.challenge_drafts[&challenge_id].passed);
+            let (sessions, _) = build_lesson_sessions(
+                &current,
+                chapter,
+                idx,
+                migrated.typed_files_by_lesson.get(lesson),
+                migrated.typed_by_lesson.get(lesson).map(String::as_str),
+            );
+            let new = &sessions[&path];
+            let wrapped = new
+                .target_lines
+                .iter()
+                .position(|line| line.contains("Message::ChangeColor(r, g, b) => {"))
+                .unwrap();
+            if opener == "complete" {
+                assert_eq!(new.line_buffers[wrapped], new.target_lines[wrapped]);
+            } else {
+                assert_eq!(new.line_buffers[wrapped].trim_start(), opener);
+            }
+            assert_eq!(new.line_buffers[wrapped + 1].trim_start(), expression);
+            assert!(!new.stats().is_complete);
+            assert!(matches!(migrate(&current, &migrated), Cow::Borrowed(_)));
+        }
     }
 }
