@@ -400,7 +400,7 @@ mod tests {
     fn switching_app_themes_recolors_widgets_and_editors() {
         let mut theme = Theme::default();
         configure_learner_theme(&mut theme, MONO, AppTheme::Dracula);
-        let dracula = theme.colors.clone();
+        let dracula = theme.colors;
         let original = theme.highlight_theme.clone();
         configure_learner_theme(&mut theme, MONO, AppTheme::Graphite);
         assert_eq!(theme.colors.background, rgb(GRAPHITE.canvas).into());
