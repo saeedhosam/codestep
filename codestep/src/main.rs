@@ -1700,6 +1700,15 @@ impl CodeStepApp {
             return;
         }
 
+        if event.keystroke.key == "f2"
+            && !self.preview_open
+            && self.viewing_file.is_none()
+            && self.focus_handle.is_focused(window)
+        {
+            self.open_keyboard_notes(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if event.keystroke.key.as_str() == "escape" {
             if self.preview_open {
                 self.preview_open = false;
@@ -1723,15 +1732,6 @@ impl CodeStepApp {
             return;
         }
 
-        if event.keystroke.key == "f2"
-            && !self.preview_open
-            && self.viewing_file.is_none()
-            && self.focus_handle.is_focused(window)
-        {
-            self.open_keyboard_notes(window, cx);
-            cx.stop_propagation();
-            return;
-        }
         if self.route_guided_vim(&event.keystroke, window, cx) {
             cx.stop_propagation();
             return;

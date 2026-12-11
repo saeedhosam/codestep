@@ -78,6 +78,7 @@ jobs:
             libvulkan-dev
 
       - name: Smoke-test learner run, challenge, and restart
+        timeout-minutes: 30
         run: cargo test --locked -p codestep --features desktop-smoke --test desktop_smoke
 
       - name: Build release binaries

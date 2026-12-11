@@ -1,8 +1,8 @@
-use crate::{CodeStepApp, chrome};
+use crate::CodeStepApp;
 use codestep::syntax::{LineSpec, TokenNote};
-use gpui::{Context, FontWeight, KeyDownEvent, ScrollHandle, Window, div, prelude::*, px, rgb};
+use gpui::{Context, FontWeight, KeyDownEvent, ScrollHandle, Window, div, prelude::*, px};
 use gpui_component::text::{MarkdownExtensions, TextView};
-use gpui_component::{WindowExt as _, scroll::ScrollableElement as _};
+use gpui_component::{ActiveTheme as _, WindowExt as _, scroll::ScrollableElement as _};
 
 struct FileNote {
     line: usize,
@@ -54,7 +54,8 @@ impl CodeStepApp {
         let scroll = ScrollHandle::new();
         let focus = cx.focus_handle();
         let startup_focus = focus.clone();
-        window.open_dialog(cx, move |dialog, window, _| {
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let accent = cx.theme().colors.primary;
             let width = (window.rem_size() * 42.).min(window.viewport_size().width - px(32.));
             let max_height = window.viewport_size().height * 0.55;
             dialog
@@ -104,7 +105,7 @@ impl CodeStepApp {
                                     div()
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(chrome::ACCENT))
+                                        .text_color(accent)
                                         .child(format!("Line {} · {}", note.line, note.title)),
                                 )
                                 .child(
