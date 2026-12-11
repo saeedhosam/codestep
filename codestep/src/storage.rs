@@ -274,6 +274,60 @@ pub fn load_progress() -> SavedProgress {
     load_progress_with_warning().0
 }
 
+/// Before changing any rows, retain an exact local copy (including unknown future fields).
+pub fn backup_progress_before_rust_book_v13() -> Result<(), StorageError> {
+    let path = progress_path().ok_or(StorageError::UnavailableDataDir)?;
+    backup_progress_at_path(&path)
+}
+
+fn backup_progress_at_path(path: &Path) -> Result<(), StorageError> {
+    use std::io::{ErrorKind, Write};
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(StorageError::Io(format!(
+                "Could not read old progress: {err}"
+            )));
+        }
+    };
+    for generation in 0.. {
+        let extension = if generation == 0 {
+            "pre-rust-book-v13.json".to_owned()
+        } else {
+            format!("pre-rust-book-v13.{generation}.json")
+        };
+        let backup = path.with_extension(extension);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&backup)
+        {
+            Ok(mut file) => {
+                if let Err(err) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+                    drop(file);
+                    let _ = std::fs::remove_file(&backup);
+                    return Err(StorageError::Io(format!(
+                        "Could not back up old progress: {err}"
+                    )));
+                }
+                return Ok(());
+            }
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => {
+                if std::fs::read(&backup).is_ok_and(|saved| saved == bytes) {
+                    return Ok(());
+                }
+            }
+            Err(err) => {
+                return Err(StorageError::Io(format!(
+                    "Could not create progress backup: {err}"
+                )));
+            }
+        }
+    }
+    unreachable!("a new backup name is allocated or the filesystem returns an error")
+}
+
 fn save_progress_to_path(path: &Path, progress: &SavedProgress) -> Result<(), StorageError> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -555,6 +609,37 @@ mod tests {
         assert_eq!(reloaded.code_font_px, 16.0);
         assert_eq!(reloaded.app_zoom_percent, Some(90));
         assert!(!reloaded.checkpoint_popups_enabled());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn course_upgrade_keeps_byte_exact_backups_without_replacing_previous_generations() {
+        let dir = std::env::temp_dir().join(format!(
+            "codestep-storage-upgrade-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("progress.json");
+        let first = dir.join("progress.pre-rust-book-v13.json");
+        let second = dir.join("progress.pre-rust-book-v13.1.json");
+        let old = b"{ \"unknown-field\": true }\n";
+        let later = b"{ \"unknown-field\": false }\n";
+        // First launch without a saved file has nothing to back up.
+        backup_progress_at_path(&path).unwrap();
+        assert!(!first.exists());
+
+        std::fs::write(&path, old).unwrap();
+        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), old);
+        assert!(!second.exists());
+
+        std::fs::write(&path, later).unwrap();
+        backup_progress_at_path(&path).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), old);
+        assert_eq!(std::fs::read(&second).unwrap(), later);
+        assert_eq!(std::fs::read(&path).unwrap(), later);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -620,6 +620,16 @@ impl CodeStepApp {
             .get(&course.slug)
             .cloned()
             .unwrap_or_default();
+        if self.all_progress.courses.contains_key(&course.slug)
+            && pacing_progress::needs_backup(&course, &saved_course)
+            && let Err(err) = storage::backup_progress_before_rust_book_v13()
+        {
+            self.catalog_error = Some(
+                format!("Cannot upgrade the Rust Book without a progress backup: {err}").into(),
+            );
+            cx.notify();
+            return;
+        }
         let saved_course = pacing_progress::migrate(&course, &saved_course);
 
         let candidate_chapter = saved_course
