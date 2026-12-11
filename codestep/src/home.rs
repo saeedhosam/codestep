@@ -18,6 +18,7 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let app_colors = self.app_palette();
         let content_w = (metrics.vp_w - metrics.root_pad * 2.0).max(320.0);
         let available_at_default_scale = content_w / self.app_scale();
         let cols: usize = if available_at_default_scale >= 1260.0 {
@@ -71,8 +72,8 @@ impl CodeStepApp {
             .size_full()
             .p(px(metrics.root_pad))
             .gap(px(metrics.root_gap))
-            .bg(rgb(chrome::CANVAS))
-            .text_color(rgb(chrome::TEXT))
+            .bg(rgb(app_colors.canvas))
+            .text_color(rgb(app_colors.text))
             .font_family(self.code_font_family)
             .child(
                 div()
@@ -84,7 +85,7 @@ impl CodeStepApp {
                     .gap_3()
                     .pb_3()
                     .border_b_1()
-                    .border_color(rgb(chrome::LINE))
+                    .border_color(rgb(app_colors.line))
                     .flex_shrink_0()
                     .child(
                         div()
@@ -93,15 +94,28 @@ impl CodeStepApp {
                             .gap_0p5()
                             .child(
                                 div()
-                                    .text_base()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(chrome::ACCENT))
-                                    .child(chrome::PROMPT_TITLE),
+                                    .flex()
+                                    .items_baseline()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(app_colors.accent))
+                                            .child(chrome::PROMPT_TITLE),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .whitespace_nowrap()
+                                            .text_color(rgb(app_colors.muted))
+                                            .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                                    ),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(chrome::MUTED))
+                                    .text_color(rgb(app_colors.muted))
                                     .child(
                                         "Interactive coding courses for offline practice and real compiler feedback",
                                     ),
@@ -137,15 +151,16 @@ impl CodeStepApp {
                     .flex()
                     .flex_col()
                     .gap_5()
+                    .child(self.render_rust_setup(cx))
                     .when_some(continue_course, |body, course| {
                         let slug = course.slug.clone();
                         let (done_lessons, total_lessons) = self.course_lesson_progress(course);
                         body.child(
                             div()
                                 .p_4()
-                                                                .bg(rgb(chrome::PANEL))
+                                .bg(rgb(app_colors.panel))
                                 .border_1()
-                                .border_color(rgb(chrome::ACCENT))
+                                .border_color(rgb(app_colors.accent))
                                 .flex()
                                 .flex_row()
                                 .flex_wrap()
@@ -162,20 +177,20 @@ impl CodeStepApp {
                                             div()
                                                 .text_xs()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(chrome::ACCENT))
+                                                .text_color(rgb(app_colors.accent))
                                                 .child("CONTINUE LEARNING"),
                                         )
                                         .child(
                                             div()
                                                 .text_base()
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(chrome::TEXT))
+                                                .text_color(rgb(app_colors.text))
                                                 .child(course.title.clone()),
                                         )
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(rgb(chrome::MUTED))
+                                                .text_color(rgb(app_colors.muted))
                                                 .child(format!(
                                                     "{done_lessons} / {total_lessons} lessons completed · {}",
                                                     course.tagline
@@ -194,6 +209,7 @@ impl CodeStepApp {
                                 ),
                         )
                     })
+                    .children(self.render_progress_warning("home-progress-warning"))
                     .when_some(self.catalog_error.clone(), |body, err| {
                         body.child(
                             div()
@@ -229,7 +245,7 @@ impl CodeStepApp {
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(chrome::MUTED))
+                                        .text_color(rgb(app_colors.muted))
                                         .child(format!(
                                             "DOWNLOADED COURSES ({})",
                                             self.installed_courses.len()
@@ -256,22 +272,22 @@ impl CodeStepApp {
                                     div()
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(chrome::MUTED))
+                                        .text_color(rgb(app_colors.muted))
                                         .child(format!("COURSE CATALOG ({catalog_count})")),
                                 )
                                 .when(self.catalog_loading && catalog_cards.is_empty(), |sec| {
                                     sec.child(
                                         div()
                                             .p_5()
-                                                                                        .bg(rgb(chrome::PANEL))
+                                            .bg(rgb(app_colors.panel))
                                             .border_1()
-                                            .border_color(rgb(chrome::LINE))
+                                            .border_color(rgb(app_colors.line))
                                             .flex()
                                             .flex_row()
                                             .items_center()
                                             .gap_2()
                                             .text_xs()
-                                            .text_color(rgb(chrome::MUTED))
+                                            .text_color(rgb(app_colors.muted))
                                             .child(Spinner::new().small())
                                             .child("Loading courses from Supabase..."),
                                     )
@@ -280,11 +296,11 @@ impl CodeStepApp {
                                     sec.child(
                                         div()
                                             .p_5()
-                                                                                        .bg(rgb(chrome::PANEL))
+                                            .bg(rgb(app_colors.panel))
                                             .border_1()
-                                            .border_color(rgb(chrome::LINE))
+                                            .border_color(rgb(app_colors.line))
                                             .text_xs()
-                                            .text_color(rgb(chrome::MUTED))
+                                            .text_color(rgb(app_colors.muted))
                                             .child(
                                                 "No remote courses loaded yet. Check your connection and click Refresh.",
                                             ),
@@ -311,6 +327,7 @@ impl CodeStepApp {
         card_w: f32,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let app_colors = self.app_palette();
         let slug_open = course.slug.clone();
         let slug_update = course.slug.clone();
         let slug_remove = course.slug.clone();
@@ -335,9 +352,9 @@ impl CodeStepApp {
         div()
             .w(px(card_w))
             .p_4()
-                        .bg(rgb(chrome::PANEL))
+            .bg(rgb(app_colors.panel))
             .border_1()
-            .border_color(rgb(chrome::LINE))
+            .border_color(rgb(app_colors.line))
             .flex()
             .flex_col()
             .justify_between()
@@ -350,20 +367,20 @@ impl CodeStepApp {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(chrome::MUTED))
+                            .text_color(rgb(app_colors.muted))
                             .child(format!("{} · {}", course.language, course.difficulty)),
                     )
                     .child(
                         div()
                             .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::TEXT))
+                            .text_color(rgb(app_colors.text))
                             .child(course.title.clone()),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(chrome::MUTED))
+                            .text_color(rgb(app_colors.muted))
                             .child(course.tagline.clone()),
                     )
                     .child(
@@ -379,14 +396,14 @@ impl CodeStepApp {
                                     .items_center()
                                     .justify_between()
                                     .text_xs()
-                                    .text_color(rgb(chrome::MUTED))
+                                    .text_color(rgb(app_colors.muted))
                                     .child(format!("{done_lessons}/{total_lessons} lessons"))
                                     .child(format!("{pct}%")),
                             )
                             .child(
                                 Progress::new(prog_id)
                                     .value(pct as f32)
-                                    .color(rgb(chrome::ACCENT))
+                                    .color(rgb(app_colors.accent))
                                     .small(),
                             ),
                     ),
@@ -479,6 +496,7 @@ impl CodeStepApp {
         card_w: f32,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let app_colors = self.app_palette();
         let installed = self
             .installed_courses
             .iter()
@@ -517,12 +535,12 @@ impl CodeStepApp {
         div()
             .w(px(card_w))
             .p_4()
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(app_colors.panel))
             .border_1()
             .border_color(rgb(if is_installed {
-                chrome::ACCENT
+                app_colors.accent
             } else {
-                chrome::LINE
+                app_colors.line
             }))
             .flex()
             .flex_col()
@@ -536,7 +554,7 @@ impl CodeStepApp {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(chrome::MUTED))
+                            .text_color(rgb(app_colors.muted))
                             .child(format!(
                                 "{} · {} · {} ch · {} lessons",
                                 summary.language,
@@ -549,13 +567,13 @@ impl CodeStepApp {
                         div()
                             .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::TEXT))
+                            .text_color(rgb(app_colors.text))
                             .child(summary.title.clone()),
                     )
                     .child(
                         div()
                             .text_xs()
-                            .text_color(rgb(chrome::MUTED))
+                            .text_color(rgb(app_colors.muted))
                             .child(summary.description.clone()),
                     ),
             )
@@ -570,9 +588,9 @@ impl CodeStepApp {
                         div()
                             .text_xs()
                             .text_color(rgb(if is_installed {
-                                chrome::SUCCESS
+                                app_colors.success
                             } else {
-                                chrome::MUTED
+                                app_colors.muted
                             }))
                             .child(if needs_update {
                                 format!("Update v{} ready", summary.version)

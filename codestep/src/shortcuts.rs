@@ -1,16 +1,18 @@
 //! Application-wide help for the guided lesson keyboard controls.
 use crate::workspace_chrome as chrome;
-use gpui::{App, FontWeight, IntoElement, Keystroke, Window, div, prelude::*, px, rgb};
-use gpui_component::WindowExt;
+use gpui::{App, Div, FontWeight, Keystroke, Window, div, prelude::*, px};
+use gpui_component::{ActiveTheme, ThemeColor, WindowExt};
 
 pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
 pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
 pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
+pub const PREVIEW_HINT: &str = "Toggle live preview (Ctrl+Shift+P)";
 pub const GUIDE_HINT: &str = "Keyboard shortcuts (Ctrl+/)";
 
 const LESSON: &[(&str, &str)] = &[
     ("Ctrl+Enter", "Run / restart lesson (also in terminal)"),
     ("Ctrl+`", "Toggle terminal"),
+    ("Ctrl+Shift+P", "Toggle live preview (GPUI courses)"),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
 ];
@@ -27,6 +29,7 @@ const EDITING: &[(&str, &str)] = &[
     ("Home / End", "Start / end of line"),
     ("Backspace / Del", "Delete a character"),
     ("Ctrl+W", "Delete previous word"),
+    ("F2", "Read inline explanations for the active file"),
     ("Esc", "Close the current overlay"),
 ];
 
@@ -53,9 +56,17 @@ pub fn is_run_key(keystroke: &Keystroke) -> bool {
     (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key == "enter"
 }
 
+pub(crate) fn is_preview_toggle_key(keystroke: &Keystroke) -> bool {
+    let mods = &keystroke.modifiers;
+    (mods.control || mods.platform)
+        && mods.shift
+        && !mods.alt
+        && keystroke.key.eq_ignore_ascii_case("p")
+}
+
 fn is_guide_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
-    mods.control && !mods.alt && !mods.platform && !mods.shift && keystroke.key.as_str() == "/"
+    (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key.as_str() == "/"
 }
 
 pub fn register(cx: &mut App) {
@@ -75,7 +86,8 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
         return;
     }
     let font = chrome::workspace_font(cx);
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let colors = &cx.theme().colors;
         let width = (window.rem_size() * 44.0).min(window.viewport_size().width - px(32.0));
         dialog
             .title("Keyboard shortcuts")
@@ -83,29 +95,37 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
             .font_family(font)
             .centered()
             .rounded_none()
-            .bg(rgb(chrome::EDITOR))
+            .bg(colors.popover)
             .border_1()
-            .border_color(rgb(chrome::LINE))
-            .text_color(rgb(chrome::TEXT))
+            .border_color(colors.border)
+            .text_color(colors.foreground)
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(chrome::MUTED))
+                    .text_color(colors.muted_foreground)
                     .mb_3()
-                    .child("Ctrl+/ opens this guide from any screen."),
+                    .child("Ctrl+/ (Cmd+/ on macOS) opens this guide from any screen."),
             )
-            .child(div().mb_4().child(shortcut_section("APP ZOOM", WINDOW)))
+            .child(
+                div()
+                    .mb_4()
+                    .child(shortcut_section("APP ZOOM", WINDOW, colors)),
+            )
             .child(
                 div()
                     .flex()
                     .gap_5()
-                    .child(shortcut_section("LESSON", LESSON))
-                    .child(shortcut_section("TYPING", EDITING)),
+                    .child(shortcut_section("LESSON", LESSON, colors))
+                    .child(shortcut_section("TYPING", EDITING, colors)),
             )
     });
 }
 
-fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> impl IntoElement {
+fn shortcut_section(
+    title: &'static str,
+    entries: &'static [(&str, &str)],
+    colors: &ThemeColor,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -117,7 +137,7 @@ fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> im
                 .mb_1()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(chrome::ACCENT))
+                .text_color(colors.primary)
                 .child(title),
         )
         .children(entries.iter().map(|&(keys, action)| {
@@ -136,9 +156,9 @@ fn shortcut_section(title: &'static str, entries: &'static [(&str, &str)]) -> im
                         .px_1()
                         .py_0p5()
                         .border_1()
-                        .border_color(rgb(chrome::LINE))
-                        .bg(rgb(chrome::CANVAS))
-                        .text_color(rgb(chrome::TEXT))
+                        .border_color(colors.border)
+                        .bg(colors.background)
+                        .text_color(colors.foreground)
                         .child(keys),
                 )
         }))
@@ -187,10 +207,34 @@ mod tests {
     }
 
     #[test]
-    fn help_key_requires_ctrl_slash_without_conflicting_modifiers() {
+    fn help_key_accepts_control_or_command_slash_without_conflicting_modifiers() {
         assert!(is_guide_key(&Keystroke::parse("ctrl-/").unwrap()));
-        for input in ["/", "alt-/", "ctrl-alt-/", "ctrl-shift-/", "ctrl-enter"] {
+        assert!(is_guide_key(&Keystroke::parse("cmd-/").unwrap()));
+        for input in [
+            "/",
+            "alt-/",
+            "ctrl-alt-/",
+            "cmd-alt-/",
+            "ctrl-shift-/",
+            "ctrl-enter",
+        ] {
             assert!(!is_guide_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
+
+    #[test]
+    fn preview_toggle_requires_ctrl_shift_p() {
+        for input in ["ctrl-shift-p", "cmd-shift-p"] {
+            assert!(
+                is_preview_toggle_key(&Keystroke::parse(input).unwrap()),
+                "{input}"
+            );
+        }
+        for input in ["p", "ctrl-p", "shift-p", "ctrl-alt-shift-p", "ctrl-shift-r"] {
+            assert!(
+                !is_preview_toggle_key(&Keystroke::parse(input).unwrap()),
+                "{input}"
+            );
         }
     }
 }

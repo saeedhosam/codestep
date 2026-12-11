@@ -10,8 +10,12 @@ $ExeName = "$AppName.exe"
 $Repo = "saeedhosam/codestep"
 $InstallDir = if ($env:CODESTEP_INSTALL_DIR) { $env:CODESTEP_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "CodeStep\bin" }
 
-$Releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases"
-$Tag = if ($env:CODESTEP_VERSION) { $env:CODESTEP_VERSION } else { $Releases[0].tag_name }
+$Tag = if ($env:CODESTEP_VERSION) {
+    $env:CODESTEP_VERSION
+} else {
+    $Latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest"
+    $Latest.tag_name
+}
 if (-not $Tag) { throw "Could not determine latest CodeStep release tag." }
 
 $Archive = "$AppName-$Tag-x86_64-windows.zip"

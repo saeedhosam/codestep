@@ -5,7 +5,7 @@ Use **CodeStep** to take courses. Use **CodeStep Studio** to author them. Both a
 ## CodeStep
 
 - **Windows (Scoop):** Run `scoop bucket add saeedhosam https://github.com/saeedhosam/scoop-bucket` once, then `scoop install codestep`. To upgrade, run `scoop update`, then `scoop update codestep`. You can also download and extract the Windows ZIP from Releases.
-- **Arch Linux (x86-64):** Use the [copyable Arch command in the README](../README.md#arch-linux). It downloads and verifies the latest stable package before running `pacman -U` on the local file. There’s no CodeStep package on the AUR.
+- **Arch Linux (x86-64):** Use the [copyable Arch command in the README](../README.md#arch-linux). It downloads and verifies the latest stable package before running `pacman -U` on the local file. The `packaging/aur` PKGBUILDs are maintainer references for manual builds; use the command above for the latest release.
 - **Debian or Ubuntu (x86-64):** Download the `.deb` from Releases and run `sudo apt install ./downloaded-file.deb`, substituting the downloaded filename.
 - **macOS (Apple Silicon) and Linux (x86-64):** Run the quick install below, or download and extract the archive for your platform from Releases.
 

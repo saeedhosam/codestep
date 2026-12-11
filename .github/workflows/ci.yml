@@ -94,8 +94,8 @@ jobs:
       - name: Unit Tests (workspace)
         run: cargo test --workspace
 
-      - name: Validate & compile CLI courses
-        run: cargo run -p course-validate -- --check-cli
+      - name: Validate & compile CLI and GPUI courses
+        run: cargo run -p course-validate -- --check-cli --check-gpui
 
   cross-platform-check:
     name: Cross-Platform Check (${{ matrix.os }})

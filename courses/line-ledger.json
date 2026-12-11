@@ -1,0 +1,79 @@
+{
+  "remote_id": null,
+  "published": false,
+  "bundle": {
+    "slug": "line-ledger",
+    "title": "Build a Rust CLI · Line Ledger",
+    "tagline": "Build, test, and export a small command-line app.",
+    "description": "Read a local supply file, validate rows and quantities, and export the finished Cargo project to run in your terminal.",
+    "language": "Rust",
+    "difficulty": "Beginner",
+    "accent_color": 3386111,
+    "version": 1,
+    "runner_kind": "rust_cli",
+    "runner_config": {
+      "project_name": "line-ledger",
+      "bin_name": "line-ledger",
+      "cargo_toml": "[package]\nname = \"line-ledger\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+      "extra_files": {
+        "supplies.txt": "water 5\nfilters 2\nspares 3\n"
+      }
+    },
+    "chapters": [
+      {
+        "number": "01",
+        "title": "Line Ledger",
+        "lessons": [
+          {
+            "id": "line-ledger-read",
+            "number": "01",
+            "title": "Read a supply file",
+            "subtitle": "Read a local file and return an I/O error if it fails.",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "[VEX sets a supply list on the console.]\n\nVEX: The cargo tally is still a text file. Start by printing exactly what it says.\n\nSERA: The file is read from the project directory. `read_to_string` returns a `Result`. The `?` passes an I/O failure back from `main`, and `print!` keeps the file’s existing line breaks.\n\n**Run** · The terminal prints the three rows from `supplies.txt`.",
+            "source": "/// @static use std::fs;\n/// @static\n/*@note[Result main | #38bdf8]: Returning a Result lets ? send I/O failures out of main.*/fn main() -> std::io::Result<()>/*@endnote*/ {\n    let input = /*@note[Read the file | #34d399]: read_to_string reads the whole file into a String.*/fs::read_to_string/*@endnote*/(\"supplies.txt\")?;\n    /*@note[Keep line breaks | #c084fc]: print! writes the text unchanged, so the file keeps its line breaks.*/print!/*@endnote*/(\"{input}\");\n    Ok(())\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::fs;\n/// @static\n/*@note[Result main | #38bdf8]: Returning a Result lets ? send I/O failures out of main.*/fn main() -> std::io::Result<()>/*@endnote*/ {\n    let input = /*@note[Read the file | #34d399]: read_to_string reads the whole file into a String.*/fs::read_to_string/*@endnote*/(\"supplies.txt\")?;\n    /*@note[Keep line breaks | #c084fc]: print! writes the text unchanged, so the file keeps its line breaks.*/print!/*@endnote*/(\"{input}\");\n    Ok(())\n}\n"
+            },
+            "blank_slate": true
+          },
+          {
+            "id": "line-ledger-summarize",
+            "number": "02",
+            "title": "Summarize the entries",
+            "subtitle": "Parse rows and report a malformed quantity with its line number.",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "[The three rows appear on the console.]\n\nVEX: I need the number of entries and the total number of units.\n\nSERA: Skip blank lines. Each remaining line needs exactly a name and a whole-number quantity. Keep the original line number for errors. Add quantities with `checked_add` so an oversized total returns an error.\n\n**Run** · The terminal prints `3 entries, 10 units` for the bundled list.",
+            "source": "/// @static use std::fs;\n/// @static\nfn main() -> /*@note[Boxed error | #38bdf8]: A boxed error lets main return different error types.*/Result<(), Box<dyn std::error::Error>>/*@endnote*/ {\n    let input = fs::read_to_string(\"supplies.txt\")?;\n    let (rows, units) = /*@note[Row totals | #34d399]: summarize returns the count and the sum, or a line-specific error.*/summarize/*@endnote*/(&input)?;\n    println!(\"{rows} entries, {units} units\");\n    Ok(())\n}\n\nfn summarize(input: &str) -> Result<(usize, u64), String> {\n    let mut rows = 0;\n    let mut units = 0_u64;\n\n    for (index, line) in input.lines()./*@note[Line numbers | #f59e0b]: enumerate starts at zero; add one so errors use human line numbers.*/enumerate/*@endnote*/() {\n        if line.trim().is_empty() {\n            continue;\n        }\n\n        let line_number = index + 1;\n        let mut fields = line.split_whitespace();\n        let (Some(_name), Some(quantity), None) = (fields.next(), fields.next(), fields.next())\n        else {\n            return Err(format!(\n                \"Line {line_number}: expected a name and a quantity\"\n            ));\n        };\n        let quantity: u64 = quantity\n            .parse()\n            .map_err(|_| format!(\"Line {line_number}: quantity must be a whole number\"))?;\n        units = units\n            ./*@note[Overflow check | #c084fc]: checked_add returns None instead of wrapping on overflow.*/checked_add/*@endnote*/(quantity)\n            .ok_or_else(|| format!(\"Line {line_number}: total is too large\"))?;\n        rows += 1;\n    }\n\n    Ok((rows, units))\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::fs;\n/// @static\nfn main() -> /*@note[Boxed error | #38bdf8]: A boxed error lets main return different error types.*/Result<(), Box<dyn std::error::Error>>/*@endnote*/ {\n    let input = fs::read_to_string(\"supplies.txt\")?;\n    let (rows, units) = /*@note[Row totals | #34d399]: summarize returns the count and the sum, or a line-specific error.*/summarize/*@endnote*/(&input)?;\n    println!(\"{rows} entries, {units} units\");\n    Ok(())\n}\n\nfn summarize(input: &str) -> Result<(usize, u64), String> {\n    let mut rows = 0;\n    let mut units = 0_u64;\n\n    for (index, line) in input.lines()./*@note[Line numbers | #f59e0b]: enumerate starts at zero; add one so errors use human line numbers.*/enumerate/*@endnote*/() {\n        if line.trim().is_empty() {\n            continue;\n        }\n\n        let line_number = index + 1;\n        let mut fields = line.split_whitespace();\n        let (Some(_name), Some(quantity), None) = (fields.next(), fields.next(), fields.next())\n        else {\n            return Err(format!(\n                \"Line {line_number}: expected a name and a quantity\"\n            ));\n        };\n        let quantity: u64 = quantity\n            .parse()\n            .map_err(|_| format!(\"Line {line_number}: quantity must be a whole number\"))?;\n        units = units\n            ./*@note[Overflow check | #c084fc]: checked_add returns None instead of wrapping on overflow.*/checked_add/*@endnote*/(quantity)\n            .ok_or_else(|| format!(\"Line {line_number}: total is too large\"))?;\n        rows += 1;\n    }\n\n    Ok((rows, units))\n}\n"
+            },
+            "blank_slate": false
+          },
+          {
+            "id": "line-ledger-finish",
+            "number": "03",
+            "title": "Ship Line Ledger",
+            "subtitle": "Accept a file path, test the parser, and export a runnable Cargo project.",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "[SERA hands VEX a second supply list.]\n\nSERA: Use the first command-line argument as a path. With no argument the program still reads the example file. A short test for a normal list and one for a bad quantity make the rules easy to check later.\n\nVEX: Good. I can take this into another project.\n\n**Run** · Confirm the default run prints `3 entries, 10 units`. After finishing the lesson, choose **Export project**. From the exported folder, run `cargo run -- supplies.txt` and `cargo test`. Change a quantity to `many` and rerun to see the line-numbered error.",
+            "source": "/// @static use std::{env, fs, path::PathBuf};\n/// @static\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n    let path = /*@note[Optional path | #38bdf8]: The first argument is optional; fall back to the bundled file.*/env::args_os/*@endnote*/()\n        .nth(1)\n        .map(PathBuf::from)\n        .unwrap_or_else(|| PathBuf::from(\"supplies.txt\"));\n    let input = fs::read_to_string(&path)\n        ./*@note[Context on failure | #f59e0b]: map_err turns an I/O error into a message that names the path.*/map_err/*@endnote*/(|error| format!(\"Could not read {}: {error}\", path.display()))?;\n    let (rows, units) = summarize(&input)?;\n    println!(\"{rows} entries, {units} units\");\n    Ok(())\n}\n\nfn summarize(input: &str) -> Result<(usize, u64), String> {\n    let mut rows = 0;\n    let mut units = 0_u64;\n\n    for (index, line) in input.lines().enumerate() {\n        if line.trim().is_empty() {\n            continue;\n        }\n\n        let line_number = index + 1;\n        let mut fields = line.split_whitespace();\n        let (Some(_name), Some(quantity), None) = (fields.next(), fields.next(), fields.next())\n        else {\n            return Err(format!(\n                \"Line {line_number}: expected a name and a quantity\"\n            ));\n        };\n        let quantity: u64 = quantity\n            .parse()\n            .map_err(|_| format!(\"Line {line_number}: quantity must be a whole number\"))?;\n        units = units\n            .checked_add(quantity)\n            .ok_or_else(|| format!(\"Line {line_number}: total is too large\"))?;\n        rows += 1;\n    }\n\n    Ok((rows, units))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::summarize;\n\n    /*@note[Exported tests | #34d399]: These tests ship with the exported project, so cargo test works there.*/#[test]/*@endnote*/\n    fn counts_rows_and_units() {\n        /*@note[Happy path | #c084fc]: A blank line is skipped and two valid rows are counted.*/assert_eq!/*@endnote*/(summarize(\"water 5\\n\\nfilters 2\"), Ok((2, 7)));\n    }\n\n    #[test]\n    fn reports_the_line_with_a_bad_quantity() {\n        assert_eq!(\n            summarize(\"water 5\\nfilters many\"),\n            Err(\"Line 2: quantity must be a whole number\".into())\n        );\n    }\n}\n",
+            "files": {
+              "src/main.rs": "/// @static use std::{env, fs, path::PathBuf};\n/// @static\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n    let path = /*@note[Optional path | #38bdf8]: The first argument is optional; fall back to the bundled file.*/env::args_os/*@endnote*/()\n        .nth(1)\n        .map(PathBuf::from)\n        .unwrap_or_else(|| PathBuf::from(\"supplies.txt\"));\n    let input = fs::read_to_string(&path)\n        ./*@note[Context on failure | #f59e0b]: map_err turns an I/O error into a message that names the path.*/map_err/*@endnote*/(|error| format!(\"Could not read {}: {error}\", path.display()))?;\n    let (rows, units) = summarize(&input)?;\n    println!(\"{rows} entries, {units} units\");\n    Ok(())\n}\n\nfn summarize(input: &str) -> Result<(usize, u64), String> {\n    let mut rows = 0;\n    let mut units = 0_u64;\n\n    for (index, line) in input.lines().enumerate() {\n        if line.trim().is_empty() {\n            continue;\n        }\n\n        let line_number = index + 1;\n        let mut fields = line.split_whitespace();\n        let (Some(_name), Some(quantity), None) = (fields.next(), fields.next(), fields.next())\n        else {\n            return Err(format!(\n                \"Line {line_number}: expected a name and a quantity\"\n            ));\n        };\n        let quantity: u64 = quantity\n            .parse()\n            .map_err(|_| format!(\"Line {line_number}: quantity must be a whole number\"))?;\n        units = units\n            .checked_add(quantity)\n            .ok_or_else(|| format!(\"Line {line_number}: total is too large\"))?;\n        rows += 1;\n    }\n\n    Ok((rows, units))\n}\n\n#[cfg(test)]\nmod tests {\n    use super::summarize;\n\n    /*@note[Exported tests | #34d399]: These tests ship with the exported project, so cargo test works there.*/#[test]/*@endnote*/\n    fn counts_rows_and_units() {\n        /*@note[Happy path | #c084fc]: A blank line is skipped and two valid rows are counted.*/assert_eq!/*@endnote*/(summarize(\"water 5\\n\\nfilters 2\"), Ok((2, 7)));\n    }\n\n    #[test]\n    fn reports_the_line_with_a_bad_quantity() {\n        assert_eq!(\n            summarize(\"water 5\\nfilters many\"),\n            Err(\"Line 2: quantity must be a whole number\".into())\n        );\n    }\n}\n"
+            },
+            "blank_slate": false
+          }
+        ]
+      }
+    ]
+  }
+}

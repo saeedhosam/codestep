@@ -35,6 +35,7 @@ fn lane(
     span: f32,
     progress: f32,
     color: u32,
+    app_colors: &chrome::AppPalette,
 ) -> Div {
     div()
         .w_full()
@@ -55,14 +56,14 @@ fn lane(
                         .text_color(rgb(color))
                         .child(reference),
                 )
-                .child(div().text_color(rgb(chrome::TEXT)).child(description)),
+                .child(div().text_color(rgb(app_colors.text)).child(description)),
         )
         .child(
             div()
                 .relative()
                 .w_full()
                 .h(px(6.0))
-                .bg(rgb(chrome::LINE))
+                .bg(rgb(app_colors.line))
                 .child(
                     div()
                         .absolute()
@@ -82,6 +83,7 @@ impl CodeStepApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let app_colors = self.app_palette();
         let reduce_motion = cx.reduce_motion();
         let progress = self
             .illustration_replay
@@ -104,9 +106,9 @@ impl CodeStepApp {
             .flex_col()
             .gap_2()
             .p_2()
-            .bg(rgb(chrome::PANEL))
+            .bg(rgb(app_colors.panel))
             .border_1()
-            .border_color(rgb(chrome::LINE))
+            .border_color(rgb(app_colors.line))
             .child(
                 div()
                     .flex()
@@ -118,7 +120,7 @@ impl CodeStepApp {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(chrome::TEXT))
+                            .text_color(rgb(app_colors.text))
                             .child("Borrow timeline"),
                     )
                     .when(!reduce_motion, |header| header.child(
@@ -146,7 +148,8 @@ impl CodeStepApp {
                 0.0,
                 HANDOFF,
                 shared,
-                chrome::INFO,
+                app_colors.info,
+                app_colors,
             ))
             .child(lane(
                 "r3",
@@ -154,11 +157,12 @@ impl CodeStepApp {
                 MUTABLE_START,
                 1.0 - MUTABLE_START,
                 mutable,
-                chrome::ACCENT,
+                app_colors.accent,
+                app_colors,
             ))
-            .child(div().text_xs().text_right().text_color(rgb(chrome::MUTED)).child("Time →"))
+            .child(div().text_xs().text_right().text_color(rgb(app_colors.muted)).child("Time →"))
             .child(
-                div().text_xs().text_color(rgb(chrome::TEXT)).child(
+                div().text_xs().text_color(rgb(app_colors.text)).child(
                     "The two shared borrows end after their last use. The mutable borrow can start even though all three names are in the same block.",
                 ),
             )

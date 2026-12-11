@@ -2,8 +2,12 @@
 //! token annotations on editable lines so the Book and hover help stay in sync.
 mod illustrations;
 
-use super::{CheckpointRegion, Guidance, Run};
-use crate::{curriculum::TokenNote, typing::TypingSession};
+#[cfg(test)]
+use super::collect_file_checkpoints;
+use super::{
+    Checkpoint, CheckpointRegion, Guidance, Run, collect_ordered_checkpoints, finish_run_guidance,
+};
+use crate::typing::TypingSession;
 use std::{collections::BTreeMap, sync::LazyLock};
 
 static RUN_NOTES: LazyLock<BTreeMap<&'static str, &'static str>> = LazyLock::new(|| {
@@ -45,162 +49,31 @@ pub(super) fn run_note(lesson_id: &str) -> Option<&'static str> {
     RUN_NOTES.get(lesson_id).copied()
 }
 
-struct Checkpoint<'a> {
-    file: &'a str,
-    session: &'a TypingSession,
-    from: usize,
-    through: usize,
-    note: Option<&'a TokenNote>,
+fn checkpoint_illustration(
+    checkpoint: &Checkpoint<'_>,
+    lesson_id: &str,
+) -> Option<&'static illustrations::Content> {
+    let title = checkpoint.note?.title.as_deref()?.trim();
+    illustrations::find(lesson_id, checkpoint.file, title).map(|entry| &entry.content)
 }
 
-impl Checkpoint<'_> {
-    fn matched(&self) -> bool {
-        (self.from..=self.through).all(|i| {
-            !self.session.lines[i].is_editable()
-                || self.session.line_buffers[i] == self.session.target_lines[i]
-        })
-    }
-
-    fn cue(&self) -> &str {
-        match self.note {
-            Some(note) => note
-                .title
-                .as_deref()
-                .map(str::trim)
-                .filter(|title| !title.is_empty())
-                .unwrap_or("See what this code does"),
-            None => "Put this part together",
-        }
-    }
-
-    fn note(&self, lesson_id: &str, active_file: &str) -> String {
-        let body = self.note.map_or(
-            "Follow the marked code. The prefilled code is already part of the program.",
-            |note| note.body.as_str(),
-        );
-        let mut text = if self.file == active_file {
-            body.to_owned()
-        } else {
-            format!("Work in `{}`.\n\n{body}", self.file)
-        };
-        if let Some(illustrations::Content::Markdown(markdown)) = self.illustration(lesson_id) {
-            text.push_str("\n\n");
-            text.push_str(markdown);
-        }
-        text
-    }
-
-    fn illustration(&self, lesson_id: &str) -> Option<&'static illustrations::Content> {
-        let title = self.note?.title.as_deref()?.trim();
-        illustrations::find(lesson_id, self.file, title).map(|entry| &entry.content)
-    }
+fn checkpoint_note(checkpoint: &Checkpoint<'_>, lesson_id: &str, active_file: &str) -> String {
+    let extra = match checkpoint_illustration(checkpoint, lesson_id) {
+        Some(illustrations::Content::Markdown(markdown)) => Some(*markdown),
+        _ => None,
+    };
+    checkpoint.note_text(active_file, extra)
 }
 
-fn split_long_step<'a>(
-    file: &'a str,
-    session: &'a TypingSession,
-    mut from: usize,
-    through: usize,
-    steps: &mut Vec<Checkpoint<'a>>,
-) -> usize {
-    const MAX_TYPED_LINES: usize = 12;
-    loop {
-        let mut editable = (from..=through)
-            .filter(|&i| {
-                session.lines[i].is_editable() && !session.target_lines[i].trim().is_empty()
-            })
-            .peekable();
-        let chunk: Vec<_> = editable.by_ref().take(MAX_TYPED_LINES).collect();
-        if editable.peek().is_none() {
-            return from;
-        }
-        // Prefer a statement or block boundary toward the end of the chunk.
-        // This is pacing, not Rust parsing: a long expression can still span
-        // checkpoints, and only the final Run step checks the whole program.
-        let cut = chunk
-            .iter()
-            .rposition(|&i| session.target_lines[i].trim_end().ends_with([';', '}']))
-            .filter(|i| *i >= MAX_TYPED_LINES / 2)
-            .unwrap_or(MAX_TYPED_LINES - 1);
-        let end = chunk[cut];
-        steps.push(Checkpoint {
-            file,
-            session,
-            from,
-            through: end,
-            note: None,
-        });
-        from = end + 1;
-    }
-}
-
+#[cfg(test)]
 fn walk_file<'a>(
     lesson: &str,
     file: &'a str,
     session: &'a TypingSession,
     steps: &mut Vec<Checkpoint<'a>>,
 ) {
-    // Control Flow deliberately marks seven complete runnable examples.
     let max_notes = if lesson == "rb_c3e05" { 7 } else { 5 };
-    let Some(last) = session.lines.iter().rposition(|line| line.is_editable()) else {
-        return;
-    };
-
-    let notes = session
-        .lines
-        .iter()
-        .enumerate()
-        .filter_map(|(i, line)| {
-            line.is_editable()
-                .then(|| {
-                    line.spans
-                        .iter()
-                        .find_map(|span| span.note.as_ref().filter(|n| !n.body.trim().is_empty()))
-                })
-                .flatten()
-                .map(|note| (i, note))
-        })
-        .collect::<Vec<_>>();
-
-    // Spread the notes across longer files. Non-selected annotations stay
-    // available on hover, along with the original full lesson notes.
-    let count = notes.len().min(max_notes);
-    let mut from = 0;
-    for idx in 0..count {
-        let note_idx = if count == 1 {
-            0
-        } else {
-            idx * (notes.len() - 1) / (count - 1)
-        };
-        let (mut line, note) = notes[note_idx];
-        if lesson == "rb_c3e05"
-            && idx + 1 == count
-            && session.target_lines[line + 1..=last]
-                .iter()
-                .all(|text| matches!(text.trim(), "" | "}" | "};"))
-        {
-            line = last;
-        }
-        from = split_long_step(file, session, from, line, steps);
-        steps.push(Checkpoint {
-            file,
-            session,
-            from,
-            through: line,
-            note: Some(note),
-        });
-        from = line + 1;
-    }
-    if from <= last {
-        from = split_long_step(file, session, from, last, steps);
-        steps.push(Checkpoint {
-            file,
-            session,
-            from,
-            through: last,
-            note: None,
-        });
-    }
+    collect_file_checkpoints(max_notes, lesson == "rb_c3e05", file, session, steps);
 }
 
 pub(super) fn guidance(
@@ -213,21 +86,13 @@ pub(super) fn guidance(
 ) -> Option<Guidance> {
     let run_note = run_note(lesson_id)?;
     let chapter_page = chapter_page(chapter)?;
-    let mut steps = Vec::new();
-    if let Some((file, session)) = sessions.get_key_value(active_file) {
-        walk_file(lesson_id, file, session, &mut steps);
-    }
-    for (file, session) in sessions {
-        if file != active_file {
-            walk_file(lesson_id, file, session, &mut steps);
-        }
-    }
+    let steps = collect_ordered_checkpoints(lesson_id, active_file, sessions);
     let total = steps.len() + 1;
     if let Some((step, checkpoint)) = steps.iter().enumerate().find(|(_, step)| !step.matched()) {
         return Some(Guidance {
             cue: checkpoint.cue().into(),
-            note: checkpoint.note(lesson_id, active_file),
-            illustration: match checkpoint.illustration(lesson_id) {
+            note: checkpoint_note(checkpoint, lesson_id, active_file),
+            illustration: match checkpoint_illustration(checkpoint, lesson_id) {
                 Some(illustrations::Content::Native(kind)) => Some(*kind),
                 _ => None,
             },
@@ -243,24 +108,14 @@ pub(super) fn guidance(
             ),
         });
     }
-    let complete = (code_complete || steps.is_empty()) && run == Run::Passed;
-    let cue = if complete {
-        "Checkpoint complete."
-    } else if run == Run::Running {
-        "Check the result in the terminal."
-    } else {
-        "Run and check the result."
-    };
-    Some(Guidance {
-        cue: cue.into(),
-        note: run_note.into(),
-        illustration: None,
-        step: total,
+    Some(finish_run_guidance(
         total,
-        complete,
+        code_complete,
+        steps.is_empty(),
+        run,
+        run_note,
         chapter_page,
-        region: None,
-    })
+    ))
 }
 
 #[cfg(test)]
@@ -316,11 +171,11 @@ mod tests {
                             "{}: {path}",
                             lesson.id
                         );
-                        let rendered = step.note(&lesson.id, path);
+                        let rendered = checkpoint_note(&step, &lesson.id, path);
                         if let Some(note) = step.note {
                             assert!(rendered.starts_with(&note.body));
                         }
-                        if let Some(content) = step.illustration(&lesson.id) {
+                        if let Some(content) = checkpoint_illustration(&step, &lesson.id) {
                             assert_eq!(
                                 rendered.contains("```text\n"),
                                 matches!(content, illustrations::Content::Markdown(_)),
