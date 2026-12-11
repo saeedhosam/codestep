@@ -96,7 +96,7 @@ pub fn run(resume: bool) {
                                             this.challenge_feedback_mode,
                                             Some(CheckMode::Test),
                                         );
-                                        this.start_challenge_check(CheckMode::Submit, cx);
+                                        this.start_challenge_check(CheckMode::Submit, window, cx);
                                         challenge_mode = Some(CheckMode::Submit);
                                         return false;
                                     }
@@ -145,7 +145,7 @@ pub fn run(resume: bool) {
                                             awaiting_undo = true;
                                             return false;
                                         }
-                                        this.start_challenge_check(CheckMode::Test, cx);
+                                        this.start_challenge_check(CheckMode::Test, window, cx);
                                         challenge_mode = Some(CheckMode::Test);
                                         return false;
                                     }

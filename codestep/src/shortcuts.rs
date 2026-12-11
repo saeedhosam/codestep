@@ -22,8 +22,15 @@ const CHALLENGE: &[(&str, &str)] = &[
     ("Ctrl+Enter", "Run visible tests"),
     ("Ctrl+Shift+Enter", "Submit challenge"),
     ("F1 / K (Vim Normal)", "Rust docs at the cursor"),
-    ("Alt+Shift+F", "Format the Rust draft"),
+    (CHALLENGE_FORMAT_SHORTCUT, "Format the Rust draft"),
 ];
+#[cfg(target_os = "macos")]
+const CHALLENGE_FORMAT_SHORTCUT: &str = "Cmd+Shift+I";
+#[cfg(target_os = "windows")]
+const CHALLENGE_FORMAT_SHORTCUT: &str = "Alt+Shift+F";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const CHALLENGE_FORMAT_SHORTCUT: &str = "Ctrl+Shift+I";
+
 const WINDOW: &[(&str, &str)] = &[
     ("Ctrl+scroll", "Zoom the whole app"),
     ("Ctrl+= / Ctrl+-", "Zoom in / out"),
@@ -83,13 +90,20 @@ pub(crate) fn is_challenge_docs_key(keystroke: &Keystroke) -> bool {
 }
 
 pub(crate) fn is_challenge_format_key(keystroke: &Keystroke) -> bool {
+    let (target, control, alt, platform) = if cfg!(target_os = "macos") {
+        ("i", false, false, true)
+    } else if cfg!(target_os = "windows") {
+        ("f", false, true, false)
+    } else {
+        ("i", true, false, false)
+    };
     let mods = &keystroke.modifiers;
-    mods.alt
-        && mods.shift
-        && !mods.control
-        && !mods.platform
+    mods.shift
+        && mods.control == control
+        && mods.alt == alt
+        && mods.platform == platform
         && !mods.function
-        && keystroke.key.eq_ignore_ascii_case("f")
+        && keystroke.key.eq_ignore_ascii_case(target)
 }
 
 pub(crate) fn is_preview_toggle_key(keystroke: &Keystroke) -> bool {
@@ -292,11 +306,29 @@ mod tests {
         assert!(!is_challenge_docs_key(
             &Keystroke::parse("shift-f1").unwrap()
         ));
-        assert!(is_challenge_format_key(
-            &Keystroke::parse("alt-shift-f").unwrap()
-        ));
-        for input in ["f", "alt-f", "shift-f", "ctrl-alt-shift-f", "alt-shift-g"] {
-            assert!(!is_challenge_format_key(&Keystroke::parse(input).unwrap()));
+        let host_binding = if cfg!(target_os = "macos") {
+            "cmd-shift-i"
+        } else if cfg!(target_os = "windows") {
+            "alt-shift-f"
+        } else {
+            "ctrl-shift-i"
+        };
+        for input in [
+            "f",
+            "alt-f",
+            "shift-f",
+            "ctrl-alt-shift-f",
+            "alt-shift-g",
+            "ctrl-shift-i",
+            "alt-shift-f",
+            "cmd-shift-i",
+            "fn-alt-shift-f",
+        ] {
+            assert_eq!(
+                is_challenge_format_key(&Keystroke::parse(input).unwrap()),
+                input == host_binding,
+                "{input}",
+            );
         }
     }
 

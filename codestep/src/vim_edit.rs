@@ -361,6 +361,18 @@ impl CodeStepApp {
         self.challenge.vim_change = None;
     }
 
+    pub(crate) fn finish_vim_change_before_format(
+        &mut self,
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(change) = self.challenge.vim_change.take() {
+            editor.update(cx, |state, cx| state.unmark_text(window, cx));
+            finish_change(change, editor, window, cx);
+        }
+    }
+
     pub(crate) fn challenge_vim_enabled(&self) -> bool {
         self.challenge_is_open() && self.all_progress.typing_style() == TypingStyle::Vim
     }

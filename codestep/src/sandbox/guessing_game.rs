@@ -12,7 +12,7 @@ pub const AFTER_LESSON_ID: &str = "rb_s2g04";
 const BIN_NAME: &str = "codestep-guessing-game";
 const BUILD_TIMEOUT: Duration = Duration::from_secs(20);
 const CASE_TIMEOUT: Duration = Duration::from_secs(2);
-const MAX_SOURCE_BYTES: usize = 64 * 1024;
+pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
 const GUESS_PUBLIC: [(&str, &str); 3] = [
     ("25\n", "Too low"),
     ("50\n", "Correct"),

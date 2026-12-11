@@ -260,8 +260,8 @@ impl CodeStepApp {
                                     "Test"
                                 })
                                 .tooltip(shortcuts::CHALLENGE_TEST_HINT)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.start_challenge_check(CheckMode::Test, cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start_challenge_check(CheckMode::Test, window, cx);
                                 })),
                         )
                         .child(
@@ -276,8 +276,8 @@ impl CodeStepApp {
                                     "Submit"
                                 })
                                 .tooltip(shortcuts::CHALLENGE_SUBMIT_HINT)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.start_challenge_check(CheckMode::Submit, cx);
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start_challenge_check(CheckMode::Submit, window, cx);
                                 })),
                         )
                     })

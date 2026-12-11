@@ -148,6 +148,7 @@ pub(crate) struct CodeStepApp {
     bottom_pane_resize: Option<bottom_pane::PaneResize>,
     pub(crate) terminal_running: bool,
     challenge_running_mode: Option<sandbox::guessing_game::CheckMode>,
+    challenge_formatting: bool,
     challenge_feedback_mode: Option<sandbox::guessing_game::CheckMode>,
     run_generation: u64,
     tutor_run: tutor::Run,
@@ -452,6 +453,7 @@ impl CodeStepApp {
             bottom_pane_resize: None,
             terminal_running: false,
             challenge_running_mode: None,
+            challenge_formatting: false,
             challenge_feedback_mode: None,
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
@@ -855,6 +857,7 @@ impl CodeStepApp {
         self.tutor_run = tutor::Run::Idle;
         self.terminal_running = false;
         self.challenge_running_mode = None;
+        self.challenge_formatting = false;
     }
 
     fn schedule_catalog_refresh(&mut self, cx: &mut Context<Self>) {
@@ -3292,7 +3295,7 @@ impl Render for CodeStepApp {
                 if let Some(mode) = shortcuts::challenge_action(&event.keystroke) {
                     cx.stop_propagation();
                     if !event.is_held {
-                        this.start_challenge_check(mode, cx);
+                        this.start_challenge_check(mode, window, cx);
                     }
                 }
             }))

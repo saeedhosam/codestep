@@ -58,45 +58,23 @@ impl CodeStepApp {
     pub(super) fn render_editor_tools(&self, cx: &mut Context<Self>) -> Div {
         let busy = self.challenge.editor_job.as_ref().map(|job| job.tool);
         let disabled = busy.is_some() || self.terminal_running;
-        div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .child(
-                Button::new("challenge-docs")
-                    .rounded(px(0.0))
-                    .ghost()
-                    .xsmall()
-                    .disabled(disabled)
-                    .label(if busy == Some(Tool::Docs) {
-                        "Looking up…"
-                    } else {
-                        "Docs"
-                    })
-                    .accessibility_label("Show Rust documentation at the cursor")
-                    .tooltip("Rust documentation at the cursor (F1 or K in Vim Normal mode)")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_challenge_docs(window, cx);
-                    })),
-            )
-            .child(
-                Button::new("challenge-format")
-                    .rounded(px(0.0))
-                    .ghost()
-                    .xsmall()
-                    .disabled(disabled)
-                    .label(if busy == Some(Tool::Format) {
-                        "Formatting…"
-                    } else {
-                        "Format"
-                    })
-                    .accessibility_label("Format the Rust draft")
-                    .tooltip("Format with rustfmt (Alt+Shift+F)")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.start_editor_tool(Tool::Format, window, cx);
-                    })),
-            )
+        div().flex().flex_shrink_0().items_center().gap_1().child(
+            Button::new("challenge-docs")
+                .rounded(px(0.0))
+                .ghost()
+                .xsmall()
+                .disabled(disabled)
+                .label(if busy == Some(Tool::Docs) {
+                    "Looking up…"
+                } else {
+                    "Docs"
+                })
+                .accessibility_label("Show Rust documentation at the cursor")
+                .tooltip("Rust documentation at the cursor (F1 or K in Vim Normal mode)")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_challenge_docs(window, cx);
+                })),
+        )
     }
 
     fn start_editor_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
@@ -177,20 +155,16 @@ impl CodeStepApp {
                         cx,
                     ),
                     (Tool::Format, Ok(Some(formatted))) if formatted != source => {
-                        editor.update(cx, |state, cx| {
-                            // Use a native edit so one Undo restores the draft.
-                            // Keep the cursor near the same line/column after spacing changes.
-                            let mut pos = state.cursor_position();
-                            let whole = 0..state.text().len_utf16();
-                            state.set_cursor_position(pos, window, cx);
-                            state.replace_text_in_range(Some(whole), &formatted, window, cx);
-                            pos.line = pos
-                                .line
-                                .min(state.text().lines_len().saturating_sub(1) as u32);
-                            let offset = state.text().position_to_offset(&pos);
-                            let pos = state.text().offset_to_position(offset);
-                            state.set_cursor_position(pos, window, cx);
-                        });
+                        if formatted.len() > crate::sandbox::guessing_game::MAX_SOURCE_BYTES {
+                            window.push_notification(
+                                Notification::warning(
+                                    "Formatted draft exceeds 64 KiB; no changes applied.",
+                                ),
+                                cx,
+                            );
+                            return;
+                        }
+                        apply_formatted_draft(&editor, &source, &formatted, window, cx);
                         window.push_notification(
                             Notification::success("Formatted with rustfmt."),
                             cx,
@@ -209,6 +183,54 @@ impl CodeStepApp {
         self.challenge.editor_job = Some(EditorJob { tool, _task: task });
         cx.notify();
     }
+}
+
+/// Apply only the changed span as a single native edit, keeping a caret
+/// outside that span on the same source character.
+pub(super) fn apply_formatted_draft(
+    editor: &gpui::Entity<gpui_component::input::EditorState>,
+    before: &str,
+    after: &str,
+    window: &mut Window,
+    cx: &mut Context<CodeStepApp>,
+) {
+    if before == after {
+        return;
+    }
+    let common = |(a, b): (char, char)| (a == b).then_some(a.len_utf8());
+    let start = before
+        .chars()
+        .zip(after.chars())
+        .map_while(common)
+        .sum::<usize>();
+    let suffix = before[start..]
+        .chars()
+        .rev()
+        .zip(after[start..].chars().rev())
+        .map_while(common)
+        .sum::<usize>();
+    let before_end = before.len() - suffix;
+    let after_end = after.len() - suffix;
+    editor.update(cx, |state, cx| {
+        let old = state.cursor();
+        let mut pos = state.cursor_position();
+        let rope = state.text();
+        let range = rope.offset_to_offset_utf16(start)..rope.offset_to_offset_utf16(before_end);
+        // A cursor command closes coalescing with the preceding typing action.
+        state.set_cursor_position(pos, window, cx);
+        state.replace_text_in_range(Some(range), &after[start..after_end], window, cx);
+        let text = state.text();
+        let offset = if old < start {
+            old
+        } else if old >= before_end {
+            after_end.saturating_add(old - before_end)
+        } else {
+            pos.line = pos.line.min(text.lines_len().saturating_sub(1) as u32);
+            text.position_to_offset(&pos)
+        };
+        let pos = text.offset_to_position(offset);
+        state.set_cursor_position(pos, window, cx);
+    });
 }
 
 fn show_docs(markdown: String, window: &mut Window, cx: &mut Context<CodeStepApp>) {

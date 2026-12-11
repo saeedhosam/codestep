@@ -245,7 +245,7 @@ impl CodeStepApp {
                         .child(
                             Editor::new(editor)
                                 .text_size(px(self.scaled_code_font()))
-                                .readonly(checking)
+                                .readonly(checking && !self.challenge_formatting)
                                 .bordered(false)
                                 .appearance(false)
                                 .h_full(),
@@ -292,7 +292,14 @@ impl CodeStepApp {
             (_, _, Some(true)) => ("Visible tests passed", app_colors.success),
             _ => ("Needs attention", app_colors.warning),
         };
-        let message = result.map_or("Compiling your draft…", |r| r.message.as_str());
+        let message = result.map_or(
+            if self.challenge_formatting {
+                "Formatting your draft before checking…"
+            } else {
+                "Compiling your draft…"
+            },
+            |r| r.message.as_str(),
+        );
         let diagnostics = result.and_then(|r| r.compiler_diagnostics.as_deref());
         panel(app_colors)
             .size_full()

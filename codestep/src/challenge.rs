@@ -5,8 +5,13 @@ use crate::{
     storage::ChallengeProgress,
     vim_edit::{ChangeSession, Mode},
 };
+use codestep::rust_tools::RustTools;
 use gpui::{AppContext, Context, Entity, Focusable as _, Subscription, Window};
-use gpui_component::input::{EditorState, InputEvent};
+use gpui_component::{
+    WindowExt as _,
+    input::{EditorState, InputEvent},
+    notification::Notification,
+};
 use std::{
     collections::BTreeMap,
     sync::{Arc, atomic::AtomicBool},
@@ -312,7 +317,7 @@ impl CodeStepApp {
                 {
                     let new_text = editor.read(cx).value().to_string();
                     // Avoid huge saves; the runner also caps checked drafts at 64 KiB.
-                    if new_text.len() <= 64 * 1024 {
+                    if new_text.len() <= guessing_game::MAX_SOURCE_BYTES {
                         let saved = this
                             .challenge
                             .drafts
@@ -336,7 +341,12 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    pub(crate) fn start_challenge_check(&mut self, mode: CheckMode, cx: &mut Context<Self>) {
+    pub(crate) fn start_challenge_check(
+        &mut self,
+        mode: CheckMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.terminal_running {
             return;
         }
@@ -345,62 +355,128 @@ impl CodeStepApp {
             return;
         };
         let source = editor.read(cx).value().to_string();
+        let format =
+            self.all_progress.format_challenges_before_check() && !source.trim().is_empty();
         self.cancel_active_run();
+        self.challenge.editor_job = None;
         let generation = self.run_generation;
         let cancel = Arc::new(AtomicBool::new(false));
         self.run_cancel = Some(cancel.clone());
         self.terminal_running = true;
         self.challenge_running_mode = Some(mode);
+        self.challenge_formatting = format;
         self.challenge_feedback_mode = None;
         self.challenge.result = None;
-        self.run_task = Some(cx.spawn(async move |this, cx| {
-            let (source, result) = cx
-                .background_spawn(async move {
-                    let result = guessing_game::check_challenge_for_mode(
-                        entry.spec.kind,
-                        &source,
-                        &cancel,
-                        mode,
-                    );
-                    (source, result)
-                })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                if view.run_generation != generation
-                    || !view
-                        .challenge
-                        .active
-                        .is_some_and(|current| current.spec.id == entry.spec.id)
-                {
-                    return;
-                }
-                view.terminal_running = false;
-                view.challenge_running_mode = None;
-                view.run_cancel = None;
-                view.run_task = None;
-                // An edit while Cargo was running invalidates both diagnostics and a pass.
-                let checked_current_draft = view
-                    .challenge
-                    .editor
-                    .as_ref()
-                    .is_some_and(|editor| editor.read(cx).value().as_ref() == source.as_str());
-                if !checked_current_draft {
+        self.run_task =
+            Some(cx.spawn_in(window, async move |this, cx| {
+                let source = if format {
+                    let input = source.clone();
+                    let formatted = cx
+                        .background_spawn(async move { RustTools::format(input) })
+                        .await;
+                    let Ok(Some(ready)) = this.update_in(cx, |view, window, cx| {
+                        if view.run_generation != generation {
+                            return None;
+                        }
+                        let Some(editor) =
+                            view.challenge.editor.clone().filter(|editor| {
+                                editor.read(cx).value().as_ref() == source.as_str()
+                            })
+                        else {
+                            view.cancel_active_run();
+                            window.push_notification(
+                                Notification::info(
+                                    "Draft changed while formatting. Run Test or Submit again.",
+                                ),
+                                cx,
+                            );
+                            cx.notify();
+                            return None;
+                        };
+
+                        view.challenge_formatting = false;
+                        match formatted {
+                            Ok(formatted) if formatted.len() <= guessing_game::MAX_SOURCE_BYTES => {
+                                if formatted != source {
+                                    // Do not combine rustfmt with an in-progress Vim change or erase its Undo.
+                                    view.finish_vim_change_before_format(&editor, window, cx);
+                                    if editor.read(cx).value().as_ref() != source.as_str() {
+                                        view.cancel_active_run();
+                                        window.push_notification(Notification::info(
+                                        "Draft changed while formatting. Run Test or Submit again.",
+                                    ), cx);
+                                        cx.notify();
+                                        return None;
+                                    }
+                                    editor_tools::apply_formatted_draft(
+                                        &editor, &source, &formatted, window, cx,
+                                    );
+                                }
+                            }
+                            Ok(_) | Err(_) => {
+                                window.push_notification(Notification::warning(
+                                "Rustfmt could not format this draft. Checking the original.",
+                            ), cx);
+                            }
+                        }
+                        cx.notify();
+                        // Grade exactly what the editor now contains. When rustfmt
+                        // fails, editor contents and this snapshot are unchanged.
+                        Some(editor.read(cx).value().to_string())
+                    }) else {
+                        return;
+                    };
+                    ready
+                } else {
+                    source
+                };
+                let (source, result) = cx
+                    .background_spawn(async move {
+                        let result = guessing_game::check_challenge_for_mode(
+                            entry.spec.kind,
+                            &source,
+                            &cancel,
+                            mode,
+                        );
+                        (source, result)
+                    })
+                    .await;
+                let _ = this.update_in(cx, |view, _, cx| {
+                    if view.run_generation != generation
+                        || !view
+                            .challenge
+                            .active
+                            .is_some_and(|current| current.spec.id == entry.spec.id)
+                    {
+                        return;
+                    }
+                    view.terminal_running = false;
+                    view.challenge_running_mode = None;
+                    view.challenge_formatting = false;
+                    view.run_cancel = None;
+                    view.run_task = None;
+                    // An edit while Cargo was running invalidates both diagnostics and a pass.
+                    let checked_current_draft =
+                        view.challenge.editor.as_ref().is_some_and(|editor| {
+                            editor.read(cx).value().as_ref() == source.as_str()
+                        });
+                    if !checked_current_draft {
+                        cx.notify();
+                        return;
+                    }
+                    if mode == CheckMode::Submit && result.passed {
+                        view.challenge
+                            .drafts
+                            .entry(entry.spec.id.to_owned())
+                            .or_default()
+                            .passed = true;
+                        view.persist_progress();
+                    }
+                    view.challenge_feedback_mode = Some(mode);
+                    view.challenge.result = Some(result);
                     cx.notify();
-                    return;
-                }
-                if mode == CheckMode::Submit && result.passed {
-                    view.challenge
-                        .drafts
-                        .entry(entry.spec.id.to_owned())
-                        .or_default()
-                        .passed = true;
-                    view.persist_progress();
-                }
-                view.challenge_feedback_mode = Some(mode);
-                view.challenge.result = Some(result);
-                cx.notify();
-            });
-        }));
+                });
+            }));
         cx.notify();
     }
 }
