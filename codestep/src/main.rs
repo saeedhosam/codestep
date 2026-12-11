@@ -3,6 +3,7 @@
 pub(crate) use codestep::{
     courses, curriculum, diff, layout, lore, sandbox, storage, syntax, typing,
 };
+mod bottom_pane;
 mod challenge;
 mod data_types_progress;
 #[cfg(feature = "desktop-smoke")]
@@ -43,7 +44,7 @@ use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
 use gpui_component::text::{MarkdownExtensions, TextView};
-use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel, v_resizable};
+use gpui_component::{IconName, Root, Sizable as _, WindowExt as _, h_resizable, resizable_panel};
 use gpui_platform::application;
 use layout::{
     EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
@@ -144,7 +145,10 @@ pub(crate) struct CodeStepApp {
     pending_trigger_run: bool,
     _preview_subscription: gpui::Subscription,
     pub(crate) terminal_open: bool,
+    bottom_pane_resize: Option<bottom_pane::PaneResize>,
     pub(crate) terminal_running: bool,
+    challenge_running_mode: Option<sandbox::guessing_game::CheckMode>,
+    challenge_feedback_mode: Option<sandbox::guessing_game::CheckMode>,
     run_generation: u64,
     tutor_run: tutor::Run,
     tutor_feedback: tutor::CheckpointFeedback,
@@ -445,7 +449,10 @@ impl CodeStepApp {
             pending_trigger_run: false,
             _preview_subscription: preview_subscription,
             terminal_open: false,
+            bottom_pane_resize: None,
             terminal_running: false,
+            challenge_running_mode: None,
+            challenge_feedback_mode: None,
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
             tutor_feedback: tutor::CheckpointFeedback::default(),
@@ -847,6 +854,7 @@ impl CodeStepApp {
         self.run_generation = self.run_generation.wrapping_add(1);
         self.tutor_run = tutor::Run::Idle;
         self.terminal_running = false;
+        self.challenge_running_mode = None;
     }
 
     fn schedule_catalog_refresh(&mut self, cx: &mut Context<Self>) {
@@ -1044,8 +1052,8 @@ impl CodeStepApp {
             .cloned()
             .unwrap_or_default();
         if self.all_progress.courses.contains_key(&course.slug)
-            && pacing_progress::needs_backup(&course, &saved_course)
-            && let Err(err) = storage::backup_progress_before_rust_book_v13()
+            && let Some(version) = pacing_progress::backup_version(&course, &saved_course)
+            && let Err(err) = storage::backup_progress_before_rust_book_upgrade(version)
         {
             self.catalog_error = Some(
                 format!("Cannot upgrade the Rust Book without a progress backup: {err}").into(),
@@ -1053,7 +1061,21 @@ impl CodeStepApp {
             cx.notify();
             return;
         }
-        let saved_course = pacing_progress::migrate(&course, &saved_course);
+        let saved_course = if self.all_progress.courses.contains_key(&course.slug)
+            && codestep::gpui_progress::needs_upgrade(&course, &saved_course)
+        {
+            if let Err(err) = storage::backup_progress_before_gpui_upgrade() {
+                self.catalog_error = Some(
+                    format!("Cannot update GPUI Fundamentals without a progress backup: {err}")
+                        .into(),
+                );
+                cx.notify();
+                return;
+            }
+            std::borrow::Cow::Owned(codestep::gpui_progress::migrate(&course, &saved_course))
+        } else {
+            pacing_progress::migrate(&course, &saved_course)
+        };
 
         let candidate_chapter = saved_course
             .selected_chapter
@@ -2763,18 +2785,6 @@ impl CodeStepApp {
         let line_num_px = (self.code_font_px - 2.0).max(10.0) * self.app_scale();
         let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
-        let gutter_color = if line_has_error {
-            Some(rgb(palette.error))
-        } else if is_active_line {
-            Some(rgb(palette.accent))
-        } else if rail.is_some() {
-            Some(rgba((palette.accent << 8) | 0xa0))
-        } else {
-            None
-        };
-        let gutter_pulse = rail
-            .and_then(|rail| rail.pulse)
-            .filter(|_| !is_active_line && !line_has_error);
 
         div()
             .id(line_id)
@@ -2811,8 +2821,7 @@ impl CodeStepApp {
                 })
             })
             .gap_2()
-            .when_some(gutter_color, |row, color| {
-                // The current row and checkpoint share a single gutter lane.
+            .when_some(rail, |row, rail| {
                 let inset = px((2.0 * self.app_scale()).max(1.0));
                 let marker = div()
                     .id("lesson-gutter-marker")
@@ -2821,8 +2830,8 @@ impl CodeStepApp {
                     .top(inset)
                     .bottom(inset)
                     .w(px((2.0 * self.app_scale()).max(1.0)))
-                    .bg(color);
-                let marker = if let Some(sequence) = gutter_pulse {
+                    .bg(rgba((palette.accent << 8) | 0xa0));
+                let marker = if let Some(sequence) = rail.pulse {
                     marker
                         .with_animation(
                             ("checkpoint-rail-pulse", sequence),
@@ -3272,6 +3281,21 @@ impl Render for CodeStepApp {
         div()
             .relative()
             .size_full()
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.settings_open
+                    || this.selector_open
+                    || !this.challenge_is_open()
+                    || window.has_active_dialog(cx)
+                {
+                    return;
+                }
+                if let Some(mode) = shortcuts::challenge_action(&event.keystroke) {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        this.start_challenge_check(mode, cx);
+                    }
+                }
+            }))
             .child(zoom_listener)
             .child(screen)
     }
@@ -3691,30 +3715,21 @@ impl CodeStepApp {
                     }),
             );
 
-        // Clamp a drawer that was opened or enlarged before the window was resized.
-        let viewport_h = f32::from(window.viewport_size().height);
-        let terminal_max_h = if viewport_h < 660.0 {
-            (viewport_h * 0.28).max(120.0)
-        } else {
-            460.0
-        };
-        let main_area = chrome::with_gutter_grip(v_resizable("workspace-v-split"))
-            .child(
-                resizable_panel()
-                    .size_range(px(180.0)..px(2000.0))
-                    .when(self.terminal_open, |p| p.pb(half_gutter))
-                    .child(h_split),
-            )
-            .child(
-                resizable_panel()
-                    .visible(self.terminal_open)
-                    .fixed()
-                    .size(px(metrics.terminal_h.min(terminal_max_h)))
-                    .size_range(px(120.0)..px(terminal_max_h))
-                    .when(self.terminal_open, |p| {
-                        p.pt(half_gutter).child(self.render_terminal_drawer(cx))
-                    }),
-            );
+        let main_area = div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.panel_gap))
+            .child(div().flex_1().min_h_0().w_full().child(h_split))
+            .when(self.terminal_open, |body| {
+                let content = self.render_terminal_drawer(cx).into_any_element();
+                body.child(self.render_bottom_pane(
+                    f32::from(window.viewport_size().height),
+                    content,
+                    cx,
+                ))
+            });
 
         div()
             .id("ghost-proto-root")

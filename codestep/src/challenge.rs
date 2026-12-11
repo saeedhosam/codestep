@@ -1,9 +1,9 @@
 use crate::{
     CodeStepApp,
     curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG},
-    sandbox::guessing_game::{self, ChallengeKind},
+    sandbox::guessing_game::{self, ChallengeKind, CheckMode},
     storage::ChallengeProgress,
-    vim_edit::Mode,
+    vim_edit::{ChangeSession, Mode},
 };
 use gpui::{AppContext, Context, Entity, Focusable as _, Subscription, Window};
 use gpui_component::input::{EditorState, InputEvent};
@@ -11,6 +11,30 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, atomic::AtomicBool},
 };
+
+macro_rules! practice {
+    ($id:literal, $after:literal, $title:literal, $prompt:literal,
+     $(rules[$($rule:literal),+ $(,)?],)?
+     example($input:literal, $expected:literal), $hint:literal,
+     $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?] $(,)?) => {
+        ChallengeSpec {
+            id: $id,
+            after_lesson: $after,
+            kind: ChallengeKind::Function {
+                support: $support,
+                cases: &[$($case),+],
+            },
+            title: $title,
+            starter: $starter,
+            prompt: $prompt,
+            rules: &[$($($rule),+)?],
+            example: ($input, $expected),
+            hints: &[$hint],
+            #[cfg(test)]
+            reference_solution: Some($solution),
+        }
+    };
+}
 
 mod core_practice;
 mod early_practice;
@@ -26,6 +50,8 @@ pub(crate) struct ChallengeSpec {
     title: &'static str,
     starter: &'static str,
     prompt: &'static str,
+    rules: &'static [&'static str],
+    example: (&'static str, &'static str),
     hints: &'static [&'static str],
     #[cfg(test)]
     reference_solution: Option<&'static str>,
@@ -40,7 +66,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Open the desk",
-        prompt: "Write a complete Rust program that prints a two-line travel desk sign to standard output, in order, with exact spelling, capitalization, and no extra text:\n\nDepartures desk\nOpen for check-in",
+        prompt: "Print a two-line sign for the departures desk.",
+        rules: &[
+            "Match the spelling and capitalization exactly. End each line with a newline.",
+            "Include no extra text.",
+        ],
+        example: ("No input", "Departures desk\nOpen for check-in"),
         hints: &[
             "Every standalone Rust executable starts in fn main() { ... }.",
             "Call println!(...) twice inside main—once for each line—so each line ends with a newline.",
@@ -54,7 +85,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "One guess",
-        prompt: "The secret number is 50. Write a program with fn main() that reads one integer from standard input, then prints only Too low, Too high, or Correct. No loop or random number is needed.",
+        prompt: "Read one integer from standard input and compare it with the secret number, `50`.",
+        rules: &[
+            "Print `Too low` below 50, `Too high` above 50 or `Correct` for a match.",
+            "Read just one guess; it can be negative. Print only the matching label.",
+        ],
+        example: ("25", "Too low"),
         hints: &[
             "Read one line into a mutable String, then trim the newline before parsing it into an integer.",
             "Compare the parsed number against 50 with match and cmp (or if / else) and print the exact label.",
@@ -68,7 +104,12 @@ static CHALLENGES: &[ChallengeSpec] = &[
         #[cfg(test)]
         reference_solution: None,
         title: "Turnaround timer",
-        prompt: "A turnaround schedule gives hours and minutes separately. Write fn total_minutes(hours: i32, minutes: i32) -> i32 so another part of the program gets the total minutes. Inputs are nonnegative and minutes are 0–59. Return the number; don't print it. For example, (1, 15) returns 75 and (0, 45) returns 45.",
+        prompt: "Convert a turnaround time from hours and minutes to total minutes.",
+        rules: &[
+            "Both inputs are nonnegative. The minutes range from 0 to 59.",
+            "Return the total without printing it.",
+        ],
+        example: ("total_minutes(1, 15)", "75"),
         hints: &[
             "Put both inputs in the same unit before adding them.",
             "The final expression of an i32 function can return the number without the return keyword.",
@@ -151,6 +192,7 @@ pub(crate) struct ChallengeView {
     pub active: Option<ChallengeEntry>,
     pub drafts: BTreeMap<String, ChallengeProgress>,
     pub(crate) vim_mode: Mode,
+    pub(crate) vim_change: Option<ChangeSession>,
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
@@ -161,6 +203,7 @@ impl ChallengeView {
     pub fn close(&mut self) {
         self.active = None;
         self.vim_mode = Mode::default();
+        self.vim_change = None;
         self.edit_subscription = None;
         self.editor = None;
         self.hints_visible = 0;
@@ -183,6 +226,17 @@ impl CodeStepApp {
             .update(cx, |state, cx| {
                 gpui::EntityInputHandler::replace_text_in_range(state, None, source, window, cx);
             });
+    }
+
+    #[cfg(feature = "desktop-smoke")]
+    pub(crate) fn read_smoke_challenge_draft(&self, cx: &Context<Self>) -> String {
+        self.challenge
+            .editor
+            .as_ref()
+            .expect("challenge editor")
+            .read(cx)
+            .value()
+            .to_string()
     }
 
     pub(crate) fn challenge_is_open(&self) -> bool {
@@ -233,6 +287,7 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.challenge.close();
         self.challenge.active = Some(entry);
+        self.challenge_feedback_mode = None;
         self.selector_open = false;
         self.preview_open = false;
         let draft = self.challenge.drafts.get(entry.spec.id).map_or_else(
@@ -264,6 +319,7 @@ impl CodeStepApp {
                             saved.draft = new_text;
                             saved.passed = false;
                             this.challenge.result = None;
+                            this.challenge_feedback_mode = None;
                             this.persist_progress();
                             cx.notify();
                         }
@@ -277,7 +333,7 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    pub(crate) fn check_challenge(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn start_challenge_check(&mut self, mode: CheckMode, cx: &mut Context<Self>) {
         if self.terminal_running {
             return;
         }
@@ -291,11 +347,18 @@ impl CodeStepApp {
         let cancel = Arc::new(AtomicBool::new(false));
         self.run_cancel = Some(cancel.clone());
         self.terminal_running = true;
+        self.challenge_running_mode = Some(mode);
+        self.challenge_feedback_mode = None;
         self.challenge.result = None;
         self.run_task = Some(cx.spawn(async move |this, cx| {
             let (source, result) = cx
                 .background_spawn(async move {
-                    let result = guessing_game::check_challenge(entry.spec.kind, &source, &cancel);
+                    let result = guessing_game::check_challenge_for_mode(
+                        entry.spec.kind,
+                        &source,
+                        &cancel,
+                        mode,
+                    );
                     (source, result)
                 })
                 .await;
@@ -309,6 +372,7 @@ impl CodeStepApp {
                     return;
                 }
                 view.terminal_running = false;
+                view.challenge_running_mode = None;
                 view.run_cancel = None;
                 view.run_task = None;
                 // An edit while Cargo was running invalidates both diagnostics and a pass.
@@ -321,7 +385,7 @@ impl CodeStepApp {
                     cx.notify();
                     return;
                 }
-                if result.passed {
+                if mode == CheckMode::Submit && result.passed {
                     view.challenge
                         .drafts
                         .entry(entry.spec.id.to_owned())
@@ -329,6 +393,7 @@ impl CodeStepApp {
                         .passed = true;
                     view.persist_progress();
                 }
+                view.challenge_feedback_mode = Some(mode);
                 view.challenge.result = Some(result);
                 cx.notify();
             });
@@ -348,7 +413,7 @@ mod tests {
 
         let records = entries(&course).collect::<Vec<_>>();
         let guided_count: usize = course.chapters.iter().map(|c| c.lessons.len()).sum();
-        assert_eq!(guided_count, 213);
+        assert_eq!(guided_count, 215);
         assert_eq!(records.len(), 192);
         assert_eq!(
             records.len(),
@@ -356,6 +421,18 @@ mod tests {
             "every challenge must have one unique, existing lesson anchor",
         );
         assert_eq!(records.iter().filter(|entry| entry.chapter < 4).count(), 36);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|entry| entry.spec.after_lesson.starts_with("rb_c3e02_operations"))
+                .map(|entry| (entry.spec.id, entry.spec.after_lesson))
+                .collect::<Vec<_>>(),
+            [(
+                "rb_c3e02_operations_challenge_leftover",
+                "rb_c3e02_operations_remainder"
+            )],
+            "the three arithmetic lessons share one existing challenge at the end"
+        );
         assert_eq!(
             (4..course.chapters.len())
                 .map(|c| records.iter().filter(|entry| entry.chapter == c).count())
@@ -396,16 +473,56 @@ mod tests {
     }
 
     #[test]
-    fn exercises_accept_reference_solutions_but_not_unedited_starters() {
+    fn all_challenges_have_visible_examples() {
+        let specs: Vec<_> = challenge_specs().collect();
+        assert_eq!(specs.len(), 216);
+        for spec in specs {
+            let public = guessing_game::public_cases(spec.kind);
+            assert!(!public.is_empty(), "{}", spec.id);
+            assert_eq!(
+                guessing_game::has_hidden_cases(spec.kind),
+                spec.kind != ChallengeKind::DeskSign,
+                "{}",
+                spec.id,
+            );
+            if matches!(spec.kind, ChallengeKind::Function { .. }) {
+                assert_eq!(public.len(), 1, "{}", spec.id);
+            }
+        }
+    }
+
+    #[test]
+    fn course_examples_and_submissions_accept_reference_solutions() {
         for spec in challenge_specs().filter(|spec| spec.reference_solution.is_some()) {
             let cancel = AtomicBool::new(false);
-            let correct = guessing_game::check_challenge(
+            let source = spec.reference_solution.expect("a reference solution");
+            let practice = guessing_game::check_challenge_for_mode(
                 spec.kind,
-                spec.reference_solution.expect("a reference solution"),
+                source,
                 &cancel,
+                CheckMode::Test,
             );
-            assert!(correct.passed, "{}: {}", spec.id, correct.message);
-            let starter = guessing_game::check_challenge(spec.kind, spec.starter, &cancel);
+            assert!(practice.passed, "{}: {}", spec.id, practice.message);
+            assert_eq!(practice.hidden, None, "{}", spec.id);
+            let submission = guessing_game::check_challenge_for_mode(
+                spec.kind,
+                source,
+                &cancel,
+                CheckMode::Submit,
+            );
+            assert!(submission.passed, "{}: {}", spec.id, submission.message);
+            assert_eq!(
+                submission.hidden,
+                Some(guessing_game::HiddenStatus::Passed),
+                "{}",
+                spec.id
+            );
+            let starter = guessing_game::check_challenge_for_mode(
+                spec.kind,
+                spec.starter,
+                &cancel,
+                CheckMode::Test,
+            );
             assert!(!starter.passed, "{}: {}", spec.id, starter.message);
         }
     }
@@ -415,7 +532,7 @@ mod tests {
         use std::collections::BTreeSet;
 
         let course = codestep::courses::bundled_course(DEFAULT_GPUI_COURSE_SLUG)
-            .expect("gpui-helio-os must be bundled");
+            .expect("GPUI Fundamentals must be bundled");
         let records: Vec<_> = entries(&course).collect();
         assert_eq!(records.len(), 24);
         assert_eq!(records.len(), gpui_practice::GPUI_PRACTICE.len());

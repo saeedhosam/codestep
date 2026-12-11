@@ -2,32 +2,13 @@
 
 use super::{ChallengeKind, ChallengeSpec};
 
-macro_rules! practice {
-    ($id:literal, $after:literal, $title:literal, $prompt:literal, $hint:literal,
-     $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?] $(,)?) => {
-        ChallengeSpec {
-            id: $id,
-            after_lesson: $after,
-            kind: ChallengeKind::Function {
-                support: $support,
-                cases: &[$($case),+],
-            },
-            title: $title,
-            starter: $starter,
-            prompt: $prompt,
-            hints: &[$hint],
-            #[cfg(test)]
-            reference_solution: Some($solution),
-        }
-    };
-}
-
 pub(super) static LATE_PRACTICE: &[ChallengeSpec] = &[
     practice!(
         r##"rb_c17e01_challenge"##,
         r##"rb_c17e01"##,
         r##"Calculate after awaiting"##,
-        r##"Implement `async fn adjusted(n: i32) -> i32`. Await the provided `async fn base(n: i32) -> i32`, then subtract 3 from its result."##,
+        "Await the provided `async fn base(n: i32) -> i32`, then subtract 3 from its result.",
+        example("adjusted(8).await", "13"),
         r##"Call `base(n).await` inside `adjusted`; calling `base(n)` alone only creates a lazy future."##,
         r##"async fn adjusted(n: i32) -> i32 {
     todo!("Replace this with your code");
@@ -57,7 +38,11 @@ async fn base(n: i32) -> i32 {
         r##"rb_c17e02_challenge"##,
         r##"rb_c17e02"##,
         r##"Normalize a fetched label"##,
-        r##"Implement `async fn clean(source: impl std::future::Future<Output = Option<String>>) -> Option<String>`. Await `source`, trim any present label, and return `None` if the input is `None` or whitespace-only."##,
+        "Await `source`, trim any present label, and return `None` if the input is `None` or whitespace-only.",
+        example(
+            "Future resolving to Some(\"  gate 7 \")",
+            "Some(\"gate 7\")"
+        ),
         r##"Await `source` first, propagate `None`, then trim the string and convert an empty result to `None`."##,
         r##"async fn clean(
     source: impl std::future::Future<Output = Option<String>>,
@@ -92,7 +77,8 @@ assert_eq!(finish(clean(f)), None);"##,
         r##"rb_c17e03_challenge"##,
         r##"rb_c17e03"##,
         r##"Join two independent readings"##,
-        r##"Implement `async fn pair(left: impl std::future::Future<Output = i32>, right: impl std::future::Future<Output = i32>) -> (i32, i32)`. Use the supplied `join_pair(left, right)` helper to drive both futures together and preserve `(left, right)` order."##,
+        "Use the supplied `join_pair(left, right)` helper to drive both futures together and preserve `(left, right)` order.",
+        example("Two futures resolving to 2 and 7", "(2, 7)"),
         r##"Pass both futures into `join_pair(left, right)` and `.await` the result; awaiting either input directly deadlocks when one depends on the other being polled."##,
         r##"async fn pair(
     left: impl std::future::Future<Output = i32>,
@@ -188,7 +174,8 @@ assert_eq!(finish(pair(left, right)), (-5, 0));"##,
         r##"rb_c17e03_channel_challenge"##,
         r##"rb_c17e03_channel"##,
         r##"Combine two producer messages"##,
-        r##"Implement `async fn sum_messages(left: impl std::future::Future<Output = Option<i32>>, right: impl std::future::Future<Output = Option<i32>>) -> i32`. Join both receivers with `collect_pair(left, right).await` and return the sum of present values, treating `None` as `0`."##,
+        "Join both receivers with `collect_pair(left, right).await` and return the sum of present values, treating `None` as `0`.",
+        example("Messages Some(9) and Some(-2)", "7"),
         r##"Destructure the `(Option<i32>, Option<i32>)` tuple returned by `collect_pair(left, right).await` and default missing sides to `0`."##,
         r##"async fn sum_messages(
     left: impl std::future::Future<Output = Option<i32>>,
@@ -254,7 +241,9 @@ assert_eq!(finish(sum_messages(ready(None), ready(None))), 0);"##,
         r##"rb_c17e04_challenge"##,
         r##"rb_c17e04"##,
         r##"Yield between work chunks"##,
-        r##"Implement `async fn chunk_sum(chunks: &[i32]) -> i32`. Add each element in `chunks`, awaiting the supplied `yield_step()` once between each pair of chunks and never after the final element. An empty slice sums to `0`."##,
+        "Add each element in `chunks`, awaiting the supplied `yield_step()` once between each pair of chunks and never after the final element.",
+        rules["An empty slice sums to `0`."],
+        example("chunk_sum(&[1, 4, 2]).await", "7 after two yields"),
         r##"Compare each element's index against `chunks.len()` so `yield_step().await` only runs when another chunk remains."##,
         r##"async fn chunk_sum(chunks: &[i32]) -> i32 {
     todo!("Replace this with your code");
@@ -308,7 +297,9 @@ assert_eq!(poll_once(f), std::task::Poll::Ready(-4));"##,
         r##"rb_c17e05_challenge"##,
         r##"rb_c17e05"##,
         r##"Read the next valid reading"##,
-        r##"Implement `async fn next_valid(data: &mut std::collections::VecDeque<i32>) -> Option<i32>`. Use `pull(data).await` to read items one by one, returning the first non-negative value (`>= 0`) or `None` when exhausted. Leave later values unread."##,
+        "Use `pull(data).await` to read items one by one, returning the first non-negative value (`>= 0`) or `None` when exhausted.",
+        rules["Leave later values unread."],
+        example("Queue [-3, 0, 8]", "Some(0), leaving [8]"),
         r##"Pull items in a loop and return `Some(n)` as soon as an item satisfies `n >= 0`."##,
         r##"async fn next_valid(data: &mut std::collections::VecDeque<i32>) -> Option<i32> {
     todo!("Replace this with your code");
@@ -351,7 +342,8 @@ assert_eq!(first_ok.pop_front(), Some(-2));"##,
         r##"rb_c17e05_take_challenge"##,
         r##"rb_c17e05_take"##,
         r##"Stop collecting at a limit"##,
-        r##"Implement `async fn collect_at_most(data: &mut std::collections::VecDeque<i32>, limit: usize) -> Vec<i32>`. Use `pull(data).await` to collect at most `limit` items, stopping early on exhaustion without pulling an extra item."##,
+        "Use `pull(data).await` to collect at most `limit` items, stopping early on exhaustion without pulling an extra item.",
+        example("Queue [2, 4, 6], limit 2", "[2, 4], leaving [6]"),
         r##"Loop up to `limit` times and break if `pull(data).await` returns `None`; a zero limit should never pull."##,
         r##"async fn collect_at_most(
     data: &mut std::collections::VecDeque<i32>,
@@ -401,7 +393,9 @@ assert!(finish(collect_at_most(&mut empty, 3)).is_empty());"##,
         r##"rb_c17e05_filter_challenge"##,
         r##"rb_c17e05_filter"##,
         r##"Filter by an async check"##,
-        r##"Implement `async fn allowed_ids(data: &mut std::collections::VecDeque<u32>) -> Vec<u32>`. Drain `data` with `pull(data).await`, keeping each ID only when `permit(id).await` returns `true`. Preserve read order and duplicates."##,
+        "Drain `data` with `pull(data).await`, keeping each ID only when `permit(id).await` returns `true`.",
+        rules["Preserve read order and duplicates."],
+        example("Queue [4, 7, 2, 2, 9, 11]", "[7, 2, 2]"),
         r##"Await `permit(id)` for each pulled item and push it to the output `Vec` when `true`."##,
         r##"async fn allowed_ids(data: &mut std::collections::VecDeque<u32>) -> Vec<u32> {
     todo!("Replace this with your code");
@@ -447,7 +441,12 @@ assert_eq!(finish(allowed_ids(&mut all_ok)), vec![2, 7, 2]);"##,
         r##"rb_c17e06_challenge"##,
         r##"rb_c17e06"##,
         r##"Implement one poll step"##,
-        r##"Implement `fn poll_tick(remaining: &mut u8, cx: &mut std::task::Context<'_>) -> std::task::Poll<()>`. If `*remaining` is `0`, return `Poll::Ready(())` without waking. Otherwise decrement `*remaining`, wake via `cx`, and return `Poll::Pending`."##,
+        "If `*remaining` is `0`, return `Poll::Ready(())` without waking.",
+        rules["Otherwise decrement `*remaining`, wake via `cx`, and return `Poll::Pending`."],
+        example(
+            "2 ticks remaining, poll once",
+            "Pending, 1 tick left and one wake"
+        ),
         r##"Check whether `*remaining == 0` first; only call `cx.waker().wake_by_ref()` before returning `Pending`."##,
         r##"fn poll_tick(
     remaining: &mut u8,
@@ -509,7 +508,8 @@ assert_eq!(n.0.load(std::sync::atomic::Ordering::Relaxed), 1);"##,
         r##"rb_c17e06_pinned_collection_challenge"##,
         r##"rb_c17e06_pinned_collection"##,
         r##"Poll pinned work as a group"##,
-        r##"Implement `fn ready_total(tasks: &mut [std::pin::Pin<Box<dyn std::future::Future<Output = i32>>>], cx: &mut std::task::Context<'_>) -> i32`. Poll each task once, summing `Poll::Ready` outputs and skipping `Poll::Pending` without re-polling."##,
+        "Poll each task once, summing `Poll::Ready` outputs and skipping `Poll::Pending` without re-polling.",
+        example("Ready(3), Pending, Ready(-7)", "-4"),
         r##"Loop over `tasks` and call `task.as_mut().poll(cx)` once per element."##,
         r##"fn ready_total(
     tasks: &mut [std::pin::Pin<Box<dyn std::future::Future<Output = i32>>>],
@@ -568,7 +568,9 @@ assert_eq!(ready_total(&mut pending, &mut cx), 35);"##,
         r##"rb_c18e01_challenge"##,
         r##"rb_c18e01"##,
         r##"Keep the running average in sync"##,
-        r##"Implement `new`, `push`, `pop`, and `average` on the supplied `Readings` struct (`values: Vec<i32>`, `sum: i64`). Return `None` from `average` when empty, or `Some(f64)` otherwise. Keep `sum` in sync on every `push` and `pop`."##,
+        "Implement `new`, `push`, `pop`, and `average` on the supplied `Readings` struct (`values: Vec<i32>`, `sum: i64`).",
+        rules["Return `None` from `average` when empty, or `Some(f64)` otherwise.", "Keep `sum` in sync on every `push` and `pop`."],
+        example("Push 2 and 5 into empty readings.", "Average of 3.5"),
         r##"Keep the running total updated in `sum` on every push and pop, then divide by the vector length in `average`."##,
         r##"impl Readings {
     fn new() -> Self {
@@ -652,7 +654,9 @@ assert_eq!(r.average(), Some(6.0));"##,
         r##"rb_c18e01_trait_defaults_challenge"##,
         r##"rb_c18e01_trait_defaults"##,
         r##"Give summaries a useful default"##,
-        r##"Implement `Report` with required `name(&self) -> &str` and default `summary(&self) -> String` returning `"Report: "` followed by `name`. Implement `Report` for the provided `Daily(&'static str)` and `Urgent(&'static str)`, overriding `summary` only on `Urgent` to return `"URGENT: "` followed by `name`."##,
+        "Implement `Report` with required `name(&self) -> &str` and default `summary(&self) -> String` returning `\"Report: \"` followed by `name`.",
+        rules["Implement `Report` for the provided `Daily(&'static str)` and `Urgent(&'static str)`, overriding `summary` only on `Urgent` to return `\"URGENT: \"` followed by `name`."],
+        example("Daily(\"roster\").summary()", "\"Report: roster\""),
         r##"Let `Daily` inherit the default method; `Report::summary` can call `self.name()` directly."##,
         r##"trait Report {
     fn name(&self) -> &str;
@@ -724,7 +728,12 @@ assert_eq!(Other.summary(), "Report: other");"##,
         r##"rb_c18e02_challenge"##,
         r##"rb_c18e02"##,
         r##"Render unlike items together"##,
-        r##"Implement `fn render_all(items: &[Box<dyn Render>]) -> Vec<String>` by calling the supplied `Render::render` method on each trait object in order."##,
+        "Call the supplied `Render::render` method on each trait object.",
+        rules["Return the resulting strings in input order."],
+        example(
+            "Number(8), Label(\"exit\"), Number(-1)",
+            "[\"#8\", \"exit\", \"#-1\"]"
+        ),
         r##"Iterate over the slice and call `.render()` on each boxed trait object without inspecting concrete types."##,
         r##"fn render_all(items: &[Box<dyn Render>]) -> Vec<String> {
     todo!("Replace this with your code");
@@ -773,7 +782,9 @@ assert_eq!(render_all(&items), ["custom", "ok"]);"##,
         r##"rb_c18e03_challenge"##,
         r##"rb_c18e03"##,
         r##"Gate publication behind a state object"##,
-        r##"Implement `submit` and `approve` on the supplied `Record` struct holding `state: Box<dyn ReviewState>`. `ReviewState` defines `submitted(&self) -> Box<dyn ReviewState>` and `approved(&self) -> Box<dyn ReviewState>`. Delegate each transition to the active state and store the returned box."##,
+        "Implement `submit` and `approve` on the supplied `Record` struct holding `state: Box<dyn ReviewState>`. `ReviewState` defines `submitted(&self) -> Box<dyn ReviewState>` and `approved(&self) -> Box<dyn ReviewState>`.",
+        rules["Delegate each transition to the active state and store the returned box."],
+        example("Draft → submit → approve", "Visible only after approval"),
         r##"`Record` does not need to inspect which concrete state it holds; call the transition method on `self.state` and replace `self.state`."##,
         r##"impl Record {
     fn submit(&mut self) {
@@ -896,6 +907,10 @@ assert!(r.state.visible());"##,
         r##"rb_c18e03_typed_states"##,
         r##"Make unreviewed text unpublishable"##,
         r##"Implement `DraftCard::submit(self) -> ReviewCard` and `ReviewCard::approve(self) -> LiveCard` for the supplied tuple structs, moving the inner `String` forward unchanged at each step."##,
+        example(
+            "DraftCard(\"boarding\".into()).submit().approve()",
+            "Live card containing \"boarding\""
+        ),
         r##"Consume `self` by value and move `self.0` into the next tuple struct constructor."##,
         r##"impl DraftCard {
     fn submit(self) -> ReviewCard {
@@ -937,7 +952,9 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e01_challenge"##,
         r##"rb_c19e01"##,
         r##"Unpack the dimensions"##,
-        r##"Implement fn area(size: (u32, u32)) -> u32. Destructure width and height from size, then return their product. The product is guaranteed to fit in u32."##,
+        "Destructure width and height from size, then return their product.",
+        rules["The product is guaranteed to fit in u32."],
+        example("area((8, 5))", "40"),
         r##"A let binding with a tuple pattern can name both dimensions at once."##,
         r##"fn area(size: (u32, u32)) -> u32 {
     todo!("Replace this with your code");
@@ -959,7 +976,9 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e01_if_let_challenge"##,
         r##"rb_c19e01_if_let"##,
         r##"Use coupon if present"##,
-        r##"Implement fn quoted(total: u32, discount: Option<u32>) -> u32. Subtract a present discount from total, flooring the result at 0. If no discount is present, return total unchanged."##,
+        "Subtract a present discount from total, flooring the result at 0.",
+        rules["If no discount is present, return total unchanged."],
+        example("quoted(100, Some(12))", "88"),
         r##"Use `if let` to unpack the `Some` case, and saturating subtraction so the result never underflows past zero."##,
         r##"fn quoted(total: u32, discount: Option<u32>) -> u32 {
     todo!("Replace this with your code");
@@ -984,7 +1003,8 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e01_for_pattern_challenge"##,
         r##"rb_c19e01_for_pattern"##,
         r##"Find every priority row"##,
-        r##"Implement fn priority_rows(rows: &[bool]) -> Vec<usize>. Return the zero-based indexes whose element is true, in ascending order."##,
+        "Return the zero-based indexes whose element is true, in ascending order.",
+        example("priority_rows(&[false, true, false, true])", "vec![1, 3]"),
         r##"`rows.iter().enumerate()` yields `(usize, &bool)` pairs that a tuple pattern after `for` can unpack directly."##,
         r##"fn priority_rows(rows: &[bool]) -> Vec<usize> {
     todo!("Replace this with your code");
@@ -1011,7 +1031,11 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e01_while_let_challenge"##,
         r##"rb_c19e01_while_let"##,
         r##"Drain queued messages"##,
-        r##"Implement fn drain(rx: std::sync::mpsc::Receiver<String>) -> Vec<String>. Receive messages in FIFO order until all senders have disconnected and the queue is empty."##,
+        "Receive messages in FIFO order until all senders have disconnected and the queue is empty.",
+        example(
+            "Send \"one\", then \"two\", then close.",
+            "[\"one\", \"two\"]"
+        ),
         r##"`rx.recv()` returns `Ok` for each queued message and `Err` once disconnected; loop with `while let`."##,
         r##"fn drain(rx: std::sync::mpsc::Receiver<String>) -> Vec<String> {
     todo!("Replace this with your code");
@@ -1036,7 +1060,8 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e01_parameters_challenge"##,
         r##"rb_c19e01_parameters"##,
         r##"Compute a signed offset"##,
-        r##"Implement fn delta(from: &(i32, i32), to: &(i32, i32)) -> (i32, i32). Return (to.x - from.x, to.y - from.y) by destructuring both borrowed tuples in the parameter list."##,
+        "Return (to.x - from.x, to.y - from.y) by destructuring both borrowed tuples in the parameter list.",
+        example("delta(&(2, -5), &(-3, 7))", "(-5, 12)"),
         r##"Replace each parameter name with a borrowed tuple pattern `&(..., ...)` right in the function signature."##,
         r##"fn delta(from: &(i32, i32), to: &(i32, i32)) -> (i32, i32) {
     todo!("Replace this with your code");
@@ -1057,7 +1082,9 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e02_challenge"##,
         r##"rb_c19e02"##,
         r##"Handle the missing first item"##,
-        r##"Implement fn front(labels: &[&str]) -> String. Return the first label as a String, or `"empty"` when the slice has no items. Use a refutable pattern with `let ... else`."##,
+        "Return the first label as a String, or `\"empty\"` when the slice has no items.",
+        rules["Use a refutable pattern with `let ... else`."],
+        example("front(&[\"A\", \"B\"])", "\"A\""),
         r##"A slice pattern with one named element and `..` fails on an empty slice, letting the `else` block return `"empty"`."##,
         r##"fn front(labels: &[&str]) -> String {
     todo!("Replace this with your code");
@@ -1081,7 +1108,8 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_challenge"##,
         r##"rb_c19e03"##,
         r##"Recognize command letters"##,
-        r##"Implement fn command(c: char) -> &'static str. Return `"print"` for `'p'`, `"quit"` for `'q'`, and `"unknown"` for every other character."##,
+        "Return `\"print\"` for `'p'`, `\"quit\"` for `'q'`, and `\"unknown\"` for every other character.",
+        example("command('p')", "\"print\""),
         r##"Match each literal character in its own arm and finish with a wildcard `_` arm."##,
         r##"fn command(c: char) -> &'static str {
     todo!("Replace this with your code");
@@ -1106,7 +1134,8 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_shadowing_challenge"##,
         r##"rb_c19e03_shadowing"##,
         r##"Keep the original limit visible"##,
-        r##"Implement fn pair_limits(default: u32, replacement: Option<u32>) -> (u32, u32). Return (original default, effective limit), using replacement whenever it is Some, even when Some(0)."##,
+        "Return (original default, effective limit), using replacement whenever it is Some, even when Some(0).",
+        example("pair_limits(8, Some(0))", "(8, 0)"),
         r##"Choose a fresh binding name inside the `Some` arm so it does not shadow the outer `default` parameter."##,
         r##"fn pair_limits(default: u32, replacement: Option<u32>) -> (u32, u32) {
     todo!("Replace this with your code");
@@ -1131,7 +1160,8 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_alternatives_challenge"##,
         r##"rb_c19e03_alternatives"##,
         r##"Classify queue commands"##,
-        r##"Implement fn moves_row(key: char) -> bool. Return true only for `'j'`, `'k'`, `'J'`, or `'K'`, and false for every other character."##,
+        "Return true only for `'j'`, `'k'`, `'J'`, or `'K'`, and false for every other character.",
+        example("moves_row('J')", "true"),
         r##"Join the four character literals with `|` in a single pattern."##,
         r##"fn moves_row(key: char) -> bool {
     todo!("Replace this with your code");
@@ -1152,7 +1182,8 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_range_challenge"##,
         r##"rb_c19e03_range"##,
         r##"Find the status band"##,
-        r##"Implement fn status_band(code: u16) -> &'static str. Return `"ok"` for 200..=299, `"client"` for 400..=499, and `"other"` for all other status codes."##,
+        "Return `\"ok\"` for 200..=299, `\"client\"` for 400..=499, and `\"other\"` for all other status codes.",
+        example("status_band(200)", "\"ok\""),
         r##"Use inclusive range patterns `..=` for both numeric bands and `_` for everything outside them."##,
         r##"fn status_band(code: u16) -> &'static str {
     todo!("Replace this with your code");
@@ -1177,7 +1208,9 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_struct_challenge"##,
         r##"rb_c19e03_struct"##,
         r##"Rename fields while unpacking"##,
-        r##"Implement fn render_seat(seat: Seat) -> String. The supplied Seat struct has `row: u8` and `letter: char`. Destructure it and return the row immediately followed by the letter."##,
+        "The supplied Seat struct has `row: u8` and `letter: char`.",
+        rules["Destructure it and return the row immediately followed by the letter."],
+        example("render_seat(Seat { row: 12, letter: 'B' })", "\"12B\""),
         r##"A struct pattern can use shorthand for one field and `field: new_name` to rename the other."##,
         r##"fn render_seat(seat: Seat) -> String {
     todo!("Replace this with your code");
@@ -1203,7 +1236,9 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_enum_challenge"##,
         r##"rb_c19e03_enum"##,
         r##"Format every dispatch result"##,
-        r##"Implement fn describe(outcome: Outcome) -> String. Format `Ready(n)` as `"ready {n}"`, `Issue(text)` as `"issue: {text}"`, and `Idle` as `"idle"`. Outcome is supplied."##,
+        "Format `Ready(n)` as `\"ready {n}\"`, `Issue(text)` as `\"issue: {text}\"`, and `Idle` as `\"idle\"`.",
+        rules["Outcome is supplied."],
+        example("describe(Outcome::Ready(9))", "\"ready 9\""),
         r##"Write one `match` arm per `Outcome` variant, binding only the payload that each variant carries."##,
         r##"fn describe(outcome: Outcome) -> String {
     todo!("Replace this with your code");
@@ -1233,7 +1268,12 @@ assert_eq!(live.0, "gate 4 - ready");"##,
         r##"rb_c19e03_nested_enum_challenge"##,
         r##"rb_c19e03_nested_enum"##,
         r##"Extract active courier details"##,
-        r##"Implement fn courier_route(job: Job) -> Option<u16>. Return Some(route) when job is Active with a Courier(route) delivery, and None for Active Mail or Canceled jobs. Delivery and Job are supplied."##,
+        "Return Some(route) when job is Active with a Courier(route) delivery, and None for Active Mail or Canceled jobs.",
+        rules["Delivery and Job are supplied."],
+        example(
+            "courier_route(Job::Active(Delivery::Courier(17)))",
+            "Some(17)"
+        ),
         r##"Nest the inner `Delivery` variant pattern directly inside the outer `Job::Active(...)` pattern."##,
         r##"fn courier_route(job: Job) -> Option<u16> {
     todo!("Replace this with your code");
@@ -1266,7 +1306,9 @@ enum Job {
         r##"rb_c19e03_tuple_struct_challenge"##,
         r##"rb_c19e03_tuple_struct"##,
         r##"Unpack a timestamped point"##,
-        r##"Implement fn snapshot(record: (u64, Point)) -> (u64, i32). The supplied Point has `x: i32` and `y: i32`. Destructure record in one nested pattern and return `(timestamp, x - y)`."##,
+        "The supplied Point has `x: i32` and `y: i32`.",
+        rules["Destructure record in one nested pattern and return `(timestamp, x - y)`."],
+        example("snapshot((5, Point { x: 3, y: 8 }))", "(5, -5)"),
         r##"Place the `Point { ... }` struct pattern directly inside the second slot of the `(ts, ...)` tuple pattern."##,
         r##"fn snapshot(record: (u64, Point)) -> (u64, i32) {
     todo!("Replace this with your code");
@@ -1292,7 +1334,9 @@ enum Job {
         r##"rb_c19e03_ignore_payload_challenge"##,
         r##"rb_c19e03_ignore_payload"##,
         r##"Recognize completed work"##,
-        r##"Implement fn is_done(work: Work) -> bool. Return true for Done regardless of its String label, and false for Pending or Canceled. Work is supplied."##,
+        "Return true for Done regardless of its String label, and false for Pending or Canceled.",
+        rules["Work is supplied."],
+        example("is_done(Work::Done(\"run41\".into()))", "true"),
         r##"Use `_` inside the `Done` tuple variant pattern so its inner string is never bound."##,
         r##"fn is_done(work: Work) -> bool {
     todo!("Replace this with your code");
@@ -1318,7 +1362,11 @@ enum Job {
         r##"rb_c19e03_ignore_tuple_challenge"##,
         r##"rb_c19e03_ignore_tuple"##,
         r##"Select the route endpoints"##,
-        r##"Implement fn route(item: (String, u32, String)) -> (String, String). Destructure item to return the first and last strings while ignoring the middle count."##,
+        "Destructure item to return the first and last strings while ignoring the middle count.",
+        example(
+            "route((\"CAI\".into(), 14, \"ATH\".into()))",
+            "(\"CAI\".into(), \"ATH\".into())"
+        ),
         r##"Place `_` in the second slot of the three-element tuple pattern."##,
         r##"fn route(item: (String, u32, String)) -> (String, String) {
     todo!("Replace this with your code");
@@ -1340,7 +1388,11 @@ enum Job {
         r##"rb_c19e03_preserve_value_challenge"##,
         r##"rb_c19e03_preserve_value"##,
         r##"Inspect without taking the label"##,
-        r##"Implement fn keep_label(label: Option<String>) -> (bool, Option<String>). Check whether label is Some without moving its String, then return (is_some, label)."##,
+        "Check whether label is Some without moving its String, then return (is_some, label).",
+        example(
+            "keep_label(Some(\"route\".into()))",
+            "(true, Some(\"route\".into()))"
+        ),
         r##"Matching `Some(_)` inspects the variant without binding or moving the inner `String`."##,
         r##"fn keep_label(label: Option<String>) -> (bool, Option<String>) {
     todo!("Replace this with your code");
@@ -1362,7 +1414,12 @@ enum Job {
         r##"rb_c19e03_remaining_fields_challenge"##,
         r##"rb_c19e03_remaining_fields"##,
         r##"Use only the destination"##,
-        r##"Implement fn destination(record: Route) -> String. Return the owned destination String from Route while ignoring `origin` and `segments` without listing them. Route is supplied."##,
+        "Return the owned destination String from Route while ignoring `origin` and `segments` without listing them.",
+        rules["Route is supplied."],
+        example(
+            "destination(Route { origin: \"CAI\".into(), destination: \"CPH\".into(), segments: 2 })",
+            "\"CPH\""
+        ),
         r##"Name the one field you want in the struct pattern and end the brace list with `..`."##,
         r##"fn destination(record: Route) -> String {
     todo!("Replace this with your code");
@@ -1389,7 +1446,8 @@ enum Job {
         r##"rb_c19e03_remaining_tuple_challenge"##,
         r##"rb_c19e03_remaining_tuple"##,
         r##"Compare only the boundary readings"##,
-        r##"Implement fn boundary(row: (i32, i32, i32, i32, i32)) -> (i32, i32). Return the first and last numbers while ignoring all middle values with a single rest pattern."##,
+        "Return the first and last numbers while ignoring all middle values with a single rest pattern.",
+        example("boundary((3, 4, 1, 8, -2))", "(3, -2)"),
         r##"Place one `..` between the first binding and the last binding inside the tuple pattern."##,
         r##"fn boundary(row: (i32, i32, i32, i32, i32)) -> (i32, i32) {
     todo!("Replace this with your code");
@@ -1411,7 +1469,8 @@ enum Job {
         r##"rb_c19e03_guard_challenge"##,
         r##"rb_c19e03_guard"##,
         r##"Accept positive measurements only"##,
-        r##"Implement fn usable(value: Option<i32>) -> bool. Return true only when value is Some(n) with n strictly greater than 0, and false for 0, negatives, and None."##,
+        "Return true only when value is Some(n) with n strictly greater than 0, and false for 0, negatives, and None.",
+        example("usable(Some(100))", "true"),
         r##"Attach an `if` guard after the `Some` pattern to enforce the positivity check."##,
         r##"fn usable(value: Option<i32>) -> bool {
     todo!("Replace this with your code");
@@ -1432,7 +1491,8 @@ enum Job {
         r##"rb_c19e03_guard_outer_challenge"##,
         r##"rb_c19e03_guard_outer"##,
         r##"Check a selected queue"##,
-        r##"Implement fn selected(request: Option<u16>, current: u16) -> bool. Return true only when request holds a value equal to current, comparing against the outer parameter via a match guard."##,
+        "Return true only when request holds a value equal to current, comparing against the outer parameter via a match guard.",
+        example("selected(Some(31), 31)", "true"),
         r##"Bind the `Some` payload to a new name rather than `current` so the guard can compare against the outer `current`."##,
         r##"fn selected(request: Option<u16>, current: u16) -> bool {
     todo!("Replace this with your code");
@@ -1453,7 +1513,8 @@ enum Job {
         r##"rb_c19e03_guard_alternatives_challenge"##,
         r##"rb_c19e03_guard_alternatives"##,
         r##"Guard every restricted command"##,
-        r##"Implement fn is_allowed(action: char, admin: bool) -> bool. Return true only when action is `'e'` or `'d'` and admin is true; return false otherwise."##,
+        "Return true only when action is `'e'` or `'d'` and admin is true; return false otherwise.",
+        example("is_allowed('e', true)", "true"),
         r##"Combine the two character patterns with `|` and attach one `if admin` guard to the combined pattern."##,
         r##"fn is_allowed(action: char, admin: bool) -> bool {
     todo!("Replace this with your code");
@@ -1474,7 +1535,8 @@ enum Job {
         r##"rb_c19e03_bind_range_challenge"##,
         r##"rb_c19e03_bind_range"##,
         r##"Keep the matched category number"##,
-        r##"Implement fn small_category(code: u16) -> Option<u16>. Return Some(code) when code is in 10..=19 inclusive, and None otherwise, using an `@` binding."##,
+        "Return Some(code) when code is in 10..=19 inclusive, and None otherwise, using an `@` binding.",
+        example("small_category(10)", "Some(10)"),
         r##"Use `name @ lower..=upper` in the first `match` arm to test the range and bind the matched code at once."##,
         r##"fn small_category(code: u16) -> Option<u16> {
     todo!("Replace this with your code");
@@ -1498,7 +1560,12 @@ enum Job {
         r##"rb_c20e01_challenge"##,
         r##"rb_c20e01"##,
         r##"Make a live address explicit"##,
-        r##"Implement `fn counter_address(counter: &mut i32) -> *mut i32`. Return a raw pointer to the same live value. Do not dereference it or perform arithmetic on the pointer."##,
+        "Return a raw pointer to the same live value.",
+        rules["Do not dereference it or perform arithmetic on the pointer."],
+        example(
+            "Pass a mutable counter containing 51.",
+            "A pointer to that same counter"
+        ),
         r##"Converting a mutable reference to a raw address is safe; using that address to read or write is a separate step."##,
         r##"fn counter_address(counter: &mut i32) -> *mut i32 {
     todo!("Replace this with your code");
@@ -1528,7 +1595,12 @@ assert_eq!(n, 99);"##,
         r##"rb_c20e01_split_slice_challenge"##,
         r##"rb_c20e01_split_slice"##,
         r##"Split a batch at a checked boundary"##,
-        r##"Implement `fn split_batch(data: &mut [i32], at: usize) -> Option<(&mut [i32], &mut [i32])>`. Return two disjoint slices at a valid boundary including the endpoints. Return `None` for an invalid boundary using safe Rust."##,
+        "Return two disjoint slices at a valid boundary including the endpoints.",
+        rules["Return `None` for an invalid boundary using safe Rust."],
+        example(
+            "Split [1, 2, 3] at index 1.",
+            "Some(([1], [2, 3])) as mutable slices"
+        ),
         r##"Use the standard library’s checked split method. The returned slices borrow the input and must not overlap."##,
         r##"fn split_batch(data: &mut [i32], at: usize) -> Option<(&mut [i32], &mut [i32])> {
     todo!("Replace this with your code");
@@ -1558,7 +1630,12 @@ assert!(split_batch(&mut empty, 1).is_none());"##,
         r##"rb_c20e02_challenge"##,
         r##"rb_c20e02"##,
         r##"Give an iterator one item type"##,
-        r##"Implement `Iterator` for the provided `TicketRange { next: u16, end: u16 }`. Its item type is `u16`. Return and advance the current value while `next` is below `end`; otherwise return `None`."##,
+        "Implement `Iterator` for the provided `TicketRange { next: u16, end: u16 }`.",
+        rules["Its item type is `u16`.", "Return and advance the current value while `next` is below `end`; otherwise return `None`."],
+        example(
+            "TicketRange { next: 8, end: 11 }.collect::<Vec<_>>()",
+            "vec![8, 9, 10]"
+        ),
         r##"Set the associated `Item` type in the `impl`. The upper endpoint is excluded."##,
         r##"impl Iterator for TicketRange {
     type Item = u16;
@@ -1596,7 +1673,9 @@ assert_eq!(r.next(), None);"##,
         r##"rb_c20e02_addition_challenge"##,
         r##"rb_c20e02_addition"##,
         r##"Add grid offsets"##,
-        r##"Implement `std::ops::Add` for `Offset(i32, i32)`, producing `Offset` with each coordinate added independently. Values fit in `i32`."##,
+        "Implement `std::ops::Add` for `Offset(i32, i32)`, producing `Offset` with each coordinate added independently.",
+        rules["Values fit in `i32`."],
+        example("Offset(2, -7) + Offset(5, 9)", "Offset(7, 2)"),
         r##"The trait’s `Output` is the resulting type. It owns both operands, so read the two pairs directly."##,
         r##"impl std::ops::Add for Offset {
     type Output = Offset;
@@ -1625,7 +1704,9 @@ struct Offset(i32, i32);"##,
         r##"rb_c20e02_unit_addition_challenge"##,
         r##"rb_c20e02_unit_addition"##,
         r##"Add seconds to minutes"##,
-        r##"Implement `Add<Seconds>` for `Minutes` with `Seconds` as output. Convert minutes to seconds before adding. Both supplied types are tuple structs wrapping `u32`; fixtures fit in `u32`."##,
+        "Implement `Add<Seconds>` for `Minutes` with `Seconds` as output.",
+        rules["Convert minutes to seconds before adding.", "Both supplied types are tuple structs wrapping `u32`; fixtures fit in `u32`."],
+        example("Minutes(3) + Seconds(37)", "Seconds(217)"),
         r##"Name a distinct right-hand type and output in the implementation."##,
         r##"impl std::ops::Add<Seconds> for Minutes {
     type Output = Seconds;
@@ -1650,14 +1731,19 @@ struct Seconds(u32);"##,
             r##"assert_eq!(Minutes(3) + Seconds(37), Seconds(217));"##,
             r##"assert_eq!(Minutes(0) + Seconds(91), Seconds(91));"##,
             r##"assert_eq!(Minutes(7) + Seconds(0), Seconds(420));
-assert_eq!(Minutes(0) + Seconds(0), Seconds(0));"##,
+    assert_eq!(Minutes(0) + Seconds(0), Seconds(0));"##,
         ],
     ),
     practice!(
         r##"rb_c20e02_method_names_challenge"##,
         r##"rb_c20e02_method_names"##,
         r##"Call two meanings of one method"##,
-        r##"Implement `fn versions(t: &Ticket) -> (String, String)`. `Ticket` implements `Printable::name` and has an inherent `name` method. Return `(trait name, inherent name)` by calling both methods."##,
+        "`Ticket` implements `Printable::name` and has an inherent `name` method.",
+        rules["Return `(trait name, inherent name)` by calling both methods."],
+        example(
+            "versions(&Ticket(42))",
+            "(\"print-42\".into(), \"ticket-42\".into())"
+        ),
         r##"Use `Printable::name(t)` to select the trait method. Method syntax chooses the inherent method here."##,
         r##"fn versions(t: &Ticket) -> (String, String) {
     todo!("Replace this with your code");
@@ -1697,7 +1783,9 @@ assert_ne!(trait_name, inherent_name);"##,
         r##"rb_c20e02_associated_call_challenge"##,
         r##"rb_c20e02_associated_call"##,
         r##"Name the correct associated function"##,
-        r##"Implement `fn channels() -> (&'static str, &'static str)`. Return `Pager`’s implementation of `LogTarget::channel()` followed by its inherent `channel()`. Call the actual functions."##,
+        "Return `Pager`’s implementation of `LogTarget::channel()` followed by its inherent `channel()`.",
+        rules["Call the actual functions."],
+        example("channels()", "(\"audit\", \"preview\")"),
         r##"When a trait method has no receiver, use fully qualified syntax to name both the type and trait."##,
         r##"fn channels() -> (&'static str, &'static str) {
     todo!("Replace this with your code");
@@ -1734,7 +1822,9 @@ assert_ne!(channels().0, channels().1);"##,
         r##"rb_c20e02_supertrait_challenge"##,
         r##"rb_c20e02_supertrait"##,
         r##"Bracket a displayable item"##,
-        r##"Define `trait Framed: std::fmt::Display` with a default `framed(&self) -> String` putting square brackets around the `Display` rendering. Supply a blanket implementation for all `Display` types."##,
+        "Define `trait Framed: std::fmt::Display` with a default `framed(&self) -> String` putting square brackets around the `Display` rendering.",
+        rules["Supply a blanket implementation for all `Display` types."],
+        example("36.framed()", "\"[36]\""),
         r##"Declare `Display` as a supertrait so the method can format `self`. Then implement `Framed` for any `T` that satisfies `Display`."##,
         r##"trait Framed: std::fmt::Display {
     fn framed(&self) -> String {
@@ -1770,7 +1860,9 @@ assert_eq!(Tag("ok").framed(), "[ok]");"##,
         r##"rb_c20e02_wrapper_challenge"##,
         r##"rb_c20e02_wrapper"##,
         r##"Display a local collection wrapper"##,
-        r##"Implement `std::fmt::Display` for the supplied `struct Summary(Vec<String>)`. Print its strings joined by ` | `, with no trailing separator and no text for an empty vector."##,
+        "Implement `std::fmt::Display` for the supplied `struct Summary(Vec<String>)`.",
+        rules["Print its strings joined by ` | `, with no trailing separator and no text for an empty vector."],
+        example("Summary containing \"a\", \"b\", \"c\"", "\"a | b | c\""),
         r##"The wrapper is local, so you can implement `Display` without changing `Vec`. Return the formatter result."##,
         r##"impl std::fmt::Display for Summary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1799,7 +1891,9 @@ assert_eq!(format!("<{empty}>"), "<>");"##,
         r##"rb_c20e03_challenge"##,
         r##"rb_c20e03"##,
         r##"Convert between named units"##,
-        r##"Implement `fn to_kilometers(miles: Miles) -> Kilometers`. Use exactly `1.609` kilometers per mile. Both supplied types wrap `f64`. Return the distinct `Kilometers` type."##,
+        "Use exactly `1.609` kilometers per mile.",
+        rules["Both supplied types wrap `f64`.", "Return the distinct `Kilometers` type."],
+        example("to_kilometers(Miles(2.0))", "Kilometers(3.218)"),
         r##"Unwrap the input’s inner value and wrap the converted value in the output unit."##,
         r##"fn to_kilometers(miles: Miles) -> Kilometers {
     todo!("Replace this with your code");
@@ -1815,14 +1909,19 @@ struct Kilometers(f64);"##,
             r##"assert!((to_kilometers(Miles(2.0)).0 - 3.218).abs() < 1e-10);"##,
             r##"assert_eq!(to_kilometers(Miles(0.0)).0, 0.0);"##,
             r##"assert!((to_kilometers(Miles(0.5)).0 - 0.8045).abs() < 1e-10);
-assert!((to_kilometers(Miles(1.0)).0 - 1.609).abs() < 1e-10);"##,
+    assert!((to_kilometers(Miles(1.0)).0 - 1.609).abs() < 1e-10);"##,
         ],
     ),
     practice!(
         r##"rb_c20e03_private_storage_challenge"##,
         r##"rb_c20e03_private_storage"##,
         r##"Expose a count, not the map"##,
-        r##"Implement `Stock::add(&mut self, code: &str, qty: u32)` and `Stock::quantity(&self, code: &str) -> u32` for the supplied `Stock` newtype. Repeated additions accumulate. Missing codes report zero, case-sensitive. Totals fit in `u32`."##,
+        "Implement `Stock::add(&mut self, code: &str, qty: u32)` and `Stock::quantity(&self, code: &str) -> u32` for the supplied `Stock` newtype.",
+        rules["Repeated additions accumulate.", "Missing codes report zero, case-sensitive.", "Totals fit in `u32`."],
+        example(
+            "Add 7 and then 3 to code \"A\".",
+            "quantity(\"A\") returns 10"
+        ),
         r##"Use the inner map’s `entry` API for adds. Lookups can use a borrowed `&str` instead of allocating."##,
         r##"impl Stock {
     fn add(&mut self, code: &str, qty: u32) {
@@ -1835,7 +1934,7 @@ assert!((to_kilometers(Miles(1.0)).0 - 1.609).abs() < 1e-10);"##,
 }
 "##,
         r##"#[derive(Default)]
-struct Stock(std::collections::HashMap<String, u32>);"##,
+    struct Stock(std::collections::HashMap<String, u32>);"##,
         r##"impl Stock {
     fn add(&mut self, code: &str, qty: u32) {
         *self.0.entry(code.to_owned()).or_default() += qty;
@@ -1868,7 +1967,9 @@ assert_eq!(b.quantity("X"), 0);"##,
         r##"rb_c20e03_alias_challenge"##,
         r##"rb_c20e03_alias"##,
         r##"Name a unit without changing its type"##,
-        r##"Define `type Millis = u64;` and implement `fn wait_total(a: Millis, b: u64) -> Millis` returning their sum. Inputs fit in `u64`."##,
+        "Define `type Millis = u64;` and implement `fn wait_total(a: Millis, b: u64) -> Millis` returning their sum.",
+        rules["Inputs fit in `u64`."],
+        example("wait_total(230, 15)", "245"),
         r##"A type alias is an alternative name, not a new wrapper; both spellings denote the same type."##,
         r##"type Millis = (); // Replace this with the correct alias.
 
@@ -1895,7 +1996,9 @@ assert_eq!(wait_total(10, 20), 30);"##,
         r##"rb_c20e03_thunk_challenge"##,
         r##"rb_c20e03_thunk"##,
         r##"Give a queued task a name"##,
-        r##"Define `type Task = Box<dyn FnOnce() -> String>;` and implement `fn perform(task: Task) -> String`. Invoke the queued task exactly once and return its text."##,
+        "Define `type Task = Box<dyn FnOnce() -> String>;` and implement `fn perform(task: Task) -> String`.",
+        rules["Invoke the queued task exactly once and return its text."],
+        example("A task that moves out the string \"moved\"", "\"moved\""),
         r##"`FnOnce` may take ownership of captured values when called. No `Clone` bound is needed."##,
         r##"type Task = (); // Replace with the callable type.
 
@@ -1925,7 +2028,9 @@ assert_eq!(perform(task), "queued");"##,
         r##"rb_c20e03_result_challenge"##,
         r##"rb_c20e03_result"##,
         r##"Name a shared error type"##,
-        r##"Define `type Decode<T> = Result<T, ParseFlag>;` and implement `fn decode_flag(input: &str) -> Decode<bool>`. Exact text `"on"` is `true` and `"off"` is `false`; otherwise return `Err(ParseFlag)`."##,
+        "Define `type Decode<T> = Result<T, ParseFlag>;` and implement `fn decode_flag(input: &str) -> Decode<bool>`.",
+        rules["Exact text `\"on\"` is `true` and `\"off\"` is `false`; otherwise return `Err(ParseFlag)`."],
+        example("decode_flag(\"on\")", "Ok(true)"),
         r##"Let the alias keep its success type generic while fixing the error type."##,
         r##"type Decode<T> = (); // Replace with the result alias.
 
@@ -1960,7 +2065,8 @@ assert_eq!(err, Err(ParseFlag));"##,
         r##"rb_c20e03_never_challenge"##,
         r##"rb_c20e03_never"##,
         r##"Keep searching until a branch makes a value"##,
-        r##"Implement `fn first_even(rows: &[i32]) -> Option<i32>`. Use a `loop` expression: `continue` on odd values and `break` with either the first even value or `None` at exhaustion."##,
+        "Use a `loop` expression: `continue` on odd values and `break` with either the first even value or `None` at exhaustion.",
+        example("first_even(&[-3, 7, -4, 12])", "Some(-4)"),
         r##"An iterator can provide the next value. `continue` produces no value for this iteration, while `break` sets the loop expression’s value."##,
         r##"fn first_even(rows: &[i32]) -> Option<i32> {
     todo!("Replace this with your code");
@@ -1989,7 +2095,12 @@ assert_eq!(first_even(&[8, 1, 2]), Some(8));"##,
         r##"rb_c20e03_dst_challenge"##,
         r##"rb_c20e03_dst"##,
         r##"Measure text and its handle"##,
-        r##"Implement `fn storage_measure(text: &str) -> (usize, usize)` returning the byte size of the referred-to text first and the byte size of the reference itself second. Do not hardcode platform pointer sizes."##,
+        "Return the byte size of the text followed by the byte size of the reference itself.",
+        rules["Do not hardcode the platform pointer size."],
+        example(
+            "storage_measure(\"ét\")",
+            "(3, std::mem::size_of::<&str>())"
+        ),
         r##"`size_of_val` can inspect a dynamically sized value; `size_of::<&str>()` tells you the size of the handle."##,
         r##"fn storage_measure(text: &str) -> (usize, usize) {
     todo!("Replace this with your code");
@@ -2010,7 +2121,8 @@ assert_eq!(storage_measure(&owned), (15, std::mem::size_of::<&str>()));"##,
         r##"rb_c20e04_challenge"##,
         r##"rb_c20e04"##,
         r##"Apply the same named operation twice"##,
-        r##"Implement `fn twice(op: fn(i32) -> i32, n: i32) -> i32`. Call `op` with `n`, then again with its output. Return the second result."##,
+        "Call `op` with `n`, then again with its output. Return the second result.",
+        example("Apply a step that adds 3 twice, starting at 5.", "11"),
         r##"A `fn` pointer is a callable argument. Feed the first call’s result to the second."##,
         r##"fn twice(op: fn(i32) -> i32, n: i32) -> i32 {
     todo!("Replace this with your code");
@@ -2036,7 +2148,11 @@ assert_eq!(twice(square, 2), 16);"##,
         r##"rb_c20e04_generic_callable_challenge"##,
         r##"rb_c20e04_generic_callable"##,
         r##"Accept a stateful callback"##,
-        r##"Implement `fn transform<F: FnMut(i32) -> i32>(values: &[i32], op: F) -> Vec<i32>`. Apply `op` to every value exactly once in input order, returning the results."##,
+        "Apply `op` to every value exactly once in input order, returning the results.",
+        example(
+            "[4, 4, -2], adding the call number starting at 1",
+            "[5, 6, 1]"
+        ),
         r##"`FnMut` supports callbacks that keep mutable captured state. You can bind `op` as mutable or hand it directly to `map`."##,
         r##"fn transform<F: FnMut(i32) -> i32>(values: &[i32], op: F) -> Vec<i32> {
     todo!("Replace this with your code");
@@ -2065,7 +2181,12 @@ assert_eq!(transform(&[-4, 0, 2], double), vec![-8, 0, 4]);"##,
         r##"rb_c20e04_map_function_challenge"##,
         r##"rb_c20e04_map_function"##,
         r##"Map via a method item"##,
-        r##"Implement `fn normalized(text: &[&str]) -> Vec<String>`. Trim each input, then convert it to `String`. Preserve order and empty results by passing named functions or method items into `map`."##,
+        "Trim each input, then convert it to `String`.",
+        rules["Preserve order and empty results by passing named functions or method items into `map`."],
+        example(
+            "normalized(&[\" A \", \"\", \"   \", \" b c \"])",
+            "[\"A\", \"\", \"\", \"b c\"]"
+        ),
         r##"Copied `&str` references let a mapper such as `str::trim` receive the exact type it expects."##,
         r##"fn normalized(text: &[&str]) -> Vec<String> {
     todo!("Replace this with your code");
@@ -2090,7 +2211,11 @@ assert_eq!(normalized(&["ok", " 42"]), ["ok", "42"]);"##,
         r##"rb_c20e04_constructor_challenge"##,
         r##"rb_c20e04_constructor"##,
         r##"Turn readings into typed events"##,
-        r##"Implement `fn readings(input: &[u16]) -> Vec<Event>`. Create one `Event::Reading(value)` per input, in the same order. `Event` is supplied."##,
+        "Create one `Event::Reading(value)` per input, in the same order. `Event` is supplied.",
+        example(
+            "readings(&[3, 12, 3])",
+            "[Reading(3), Reading(12), Reading(3)]"
+        ),
         r##"The tuple-like enum variant itself can be the callable argument to `map`."##,
         r##"fn readings(input: &[u16]) -> Vec<Event> {
     todo!("Replace this with your code");
@@ -2121,7 +2246,8 @@ assert_ne!(readings(&[0]), vec![Event::Closed]);"##,
         r##"rb_c20e04_return_closure_challenge"##,
         r##"rb_c20e04_return_closure"##,
         r##"Return a formatter with a captured prefix"##,
-        r##"Implement `fn prefixer(prefix: String) -> impl Fn(&str) -> String`. Move `prefix` into the returned closure and prepend it to every supplied value."##,
+        "Move `prefix` into the returned closure and prepend it to every supplied value.",
+        example("Prefix \"ref-\" applied to \"21\"", "\"ref-21\""),
         r##"Use `move` so the owned prefix lives as long as the returned closure. Formatting borrows it on each call."##,
         r##"fn prefixer(prefix: String) -> impl Fn(&str) -> String {
     move |_| todo!()
@@ -2147,7 +2273,12 @@ assert_eq!(b("x"), "b:x");"##,
         r##"rb_c20e04_boxed_closures_challenge"##,
         r##"rb_c20e04_boxed_closures"##,
         r##"Store differently shaped transforms together"##,
-        r##"Implement `fn options(offset: i32, scale: i32) -> Vec<Box<dyn Fn(i32) -> i32>>`. Return two closures, ordered add `offset` then multiply by `scale`. Each closure owns its parameter."##,
+        "Return two closures, ordered add `offset` then multiply by `scale`.",
+        rules["Each closure owns its parameter."],
+        example(
+            "options(3, 8), call each closure with 2",
+            "5 and 16, in that order"
+        ),
         r##"Let the annotated return type coerce each distinct closure into the same boxed trait-object type."##,
         r##"fn options(offset: i32, scale: i32) -> Vec<Box<dyn Fn(i32) -> i32>> {
     todo!("Replace this with your code");
@@ -2174,7 +2305,9 @@ assert_eq!(ops[1](9), 0);"##,
         r##"rb_c20e05_challenge"##,
         r##"rb_c20e05"##,
         r##"Repeat captured expressions safely"##,
-        r##"Define macro `gather!` to produce a vector of its supplied comma-separated expressions in order. Accept zero expressions and an optional trailing comma. Evaluate each expression once."##,
+        "Define macro `gather!` to produce a vector of its supplied comma-separated expressions in order.",
+        rules["Accept zero expressions and an optional trailing comma.", "Evaluate each expression once."],
+        example("gather![2 + 3, 7,]", "vec![5, 7]"),
         r##"Use an `expr` fragment and repetition; use `vec!` in the expansion instead of evaluating the input in separate steps."##,
         r##"macro_rules! gather {
     ($($item:expr),* $(,)?) => {
@@ -2191,7 +2324,7 @@ assert_eq!(ops[1](9), 0);"##,
         [
             r##"assert_eq!(gather![2 + 3, 7,], vec![5, 7]);"##,
             r##"let empty: Vec<u8> = gather![];
-assert!(empty.is_empty());"##,
+    assert!(empty.is_empty());"##,
             r##"let mut calls = 0;
 let out = gather![
     {
@@ -2211,7 +2344,9 @@ assert_eq!(calls, 2);"##,
         r##"rb_c20e05_arms_challenge"##,
         r##"rb_c20e05_arms"##,
         r##"Choose a macro arm by input shape"##,
-        r##"Define `label!` with two forms: `label!(name)` produces a `String` for the name; `label!(name, count)` formats `<name> x<count>` (for example, `Boxes x4`). Both forms receive expressions."##,
+        "Define `label!` with two forms: `label!(name)` produces a `String` for the name; `label!(name, count)` formats `<name> x<count>` (for example, `Boxes x4`).",
+        rules["Both forms receive expressions."],
+        example("label!(\"Boxes\", 2 + 2)", "\"Boxes x4\""),
         r##"Write a one-expression arm and a two-expression arm. Expand to expressions returning `String`."##,
         r##"macro_rules! label {
     ($name:expr) => {
@@ -2242,7 +2377,12 @@ assert_eq!(label!("Item"), "Item");"##,
         r##"rb_c20e05_generate_impl_challenge"##,
         r##"rb_c20e05_generate_impl"##,
         r##"Generate one trait implementation per type"##,
-        r##"Define macro `make_category!(Type, label)` that implements the supplied `Category` trait for `Type`. Its associated `fn label() -> &'static str` must return the supplied label, and the macro can be invoked more than once."##,
+        "Define macro `make_category!(Type, label)` that implements the supplied `Category` trait for `Type`.",
+        rules["Its associated `fn label() -> &'static str` must return the supplied label, and the macro can be invoked more than once."],
+        example(
+            "make_category!(Small, \"small\")",
+            "Small::label() returns \"small\""
+        ),
         r##"Capture the type with a `ty` fragment. Expand to `impl Category for …`; a `literal` fragment works for the label."##,
         r##"macro_rules! make_category {
     ($ty:ty, $label:literal) => {
@@ -2284,7 +2424,12 @@ assert_eq!(Boxed::<u8>::label(), "boxed-u8");"##,
         r##"rb_c21e01_challenge"##,
         r##"rb_c21e01"##,
         r##"Route one local HTTP request"##,
-        r##"Implement fn status_line(first_line: &str) -> &'static str. Recognize only `GET /health HTTP/1.1` as `HTTP/1.1 200 OK`. Other paths with GET and HTTP/1.1 return `HTTP/1.1 404 Not Found`. Missing, extra, or invalid tokens return `HTTP/1.1 400 Bad Request`. A valid path must start with `/`. No socket is needed."##,
+        "Recognize only `GET /health HTTP/1.1` as `HTTP/1.1 200 OK`.",
+        rules["Other paths with GET and HTTP/1.1 return `HTTP/1.1 404 Not Found`.", "Missing, extra, or invalid tokens return `HTTP/1.1 400 Bad Request`.", "A valid path must start with `/`.", "No socket is needed."],
+        example(
+            "status_line(\"GET /health HTTP/1.1\")",
+            "\"HTTP/1.1 200 OK\""
+        ),
         r##"Split the request line on ASCII whitespace and match on the exact three-token shape: method, path, and protocol."##,
         r##"fn status_line(first_line: &str) -> &'static str {
     todo!("Replace this with your code");
@@ -2324,7 +2469,11 @@ assert_eq!(Boxed::<u8>::label(), "boxed-u8");"##,
         r##"rb_c21e02_challenge"##,
         r##"rb_c21e02"##,
         r##"Start workers that run local jobs"##,
-        r##"Implement fn dispatch(jobs: Vec<Box<dyn FnOnce() -> i32 + Send>>) -> Vec<std::thread::JoinHandle<i32>>. Start one worker thread per job, return the handles in submission order, and do not join inside dispatch. This models dispatch only; it is not a production-size pool."##,
+        "Start one worker thread per job, return the handles in submission order, and do not join inside dispatch.",
+        example(
+            "Two jobs returning 7 and 2",
+            "Joining in order yields 7, then 2."
+        ),
         r##"Each boxed closure already implements `Send + 'static`, so you can move each job straight into a spawned thread and collect the handles."##,
         r##"fn dispatch(
     jobs: Vec<Box<dyn FnOnce() -> i32 + Send>>,
@@ -2379,7 +2528,9 @@ assert_eq!(outputs, vec![10, 20]);"##,
         r##"rb_c21e03_challenge"##,
         r##"rb_c21e03"##,
         r##"Close a queue before joining workers"##,
-        r##"Implement fn shutdown(sender: std::sync::mpsc::Sender<u32>, workers: Vec<std::thread::JoinHandle<usize>>) -> Result<usize, &'static str>. Drop sender first so workers exit their receive loops, then join every worker and return the total processed count. If any worker panicked, still join the remaining workers before returning Err("worker panicked")."##,
+        "Drop sender first so workers exit their receive loops, then join every worker and return the total processed count.",
+        rules["If any worker panicked, still join the remaining workers before returning Err(\"worker panicked\")."],
+        example("Workers process 2 and 3 items without panicking.", "Ok(5)"),
         r##"Drop the sender before looping over the workers. Accumulate counts from `Ok` results and track whether any join returned `Err` without returning early."##,
         r##"fn shutdown(
     sender: std::sync::mpsc::Sender<u32>,

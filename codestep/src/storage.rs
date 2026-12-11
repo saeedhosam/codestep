@@ -1,4 +1,4 @@
-use crate::curriculum::DEFAULT_GPUI_COURSE_SLUG;
+use crate::curriculum::{DEFAULT_GPUI_COURSE_SLUG, is_retired_gpui_slug};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -80,6 +80,8 @@ pub struct SavedProgress {
     pub code_font_px: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_zoom_percent: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom_pane_height: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_popups: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,15 +190,36 @@ fn legacy_progress_path() -> Option<PathBuf> {
     app_data_root("learn-gpui").map(|d| d.join("progress.json"))
 }
 
+fn restore_renamed_gpui_progress(progress: &mut SavedProgress, is_old: impl Fn(&str) -> bool) {
+    if progress.last_course.as_deref().is_some_and(&is_old) {
+        progress.last_course = Some(DEFAULT_GPUI_COURSE_SLUG.to_owned());
+    }
+    // If both records exist, prefer the newer course's record for the UI but
+    // do not delete the old record; it may contain work not in the new one.
+    if progress.courses.contains_key(DEFAULT_GPUI_COURSE_SLUG) {
+        return;
+    }
+    let old_key = progress.courses.keys().find(|key| is_old(key)).cloned();
+    if let Some(key) = old_key
+        && let Some(saved) = progress.courses.remove(&key)
+    {
+        progress
+            .courses
+            .insert(DEFAULT_GPUI_COURSE_SLUG.to_owned(), saved);
+    }
+}
+
 pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
-    if let Ok(parsed) = serde_json::from_str::<SavedProgress>(raw)
+    if let Ok(mut parsed) = serde_json::from_str::<SavedProgress>(raw)
         && (!parsed.courses.is_empty()
             || parsed.last_course.is_some()
             || parsed.app_zoom_percent.is_some()
+            || parsed.bottom_pane_height.is_some()
             || parsed.checkpoint_popups.is_some()
             || parsed.typing_style.is_some()
             || parsed.app_theme.is_some())
     {
+        restore_renamed_gpui_progress(&mut parsed, is_retired_gpui_slug);
         return Ok(parsed);
     }
     if let Ok(legacy) = serde_json::from_str::<LegacySavedProgress>(raw) {
@@ -226,6 +249,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             },
             code_font_px: legacy.code_font_px,
             app_zoom_percent: None,
+            bottom_pane_height: None,
             checkpoint_popups: None,
             typing_style: None,
             app_theme: None,
@@ -294,12 +318,21 @@ pub fn load_progress() -> SavedProgress {
 }
 
 /// Before changing any rows, retain an exact local copy (including unknown future fields).
-pub fn backup_progress_before_rust_book_v13() -> Result<(), StorageError> {
+pub fn backup_progress_before_rust_book_upgrade(version: u32) -> Result<(), StorageError> {
     let path = progress_path().ok_or(StorageError::UnavailableDataDir)?;
-    backup_progress_at_path(&path)
+    backup_progress_at_path(&path, version)
 }
 
-fn backup_progress_at_path(path: &Path) -> Result<(), StorageError> {
+pub fn backup_progress_before_gpui_upgrade() -> Result<(), StorageError> {
+    let path = progress_path().ok_or(StorageError::UnavailableDataDir)?;
+    backup_progress_at_path_named(&path, "pre-gpui-v2")
+}
+
+fn backup_progress_at_path(path: &Path, version: u32) -> Result<(), StorageError> {
+    backup_progress_at_path_named(path, &format!("pre-rust-book-v{version}"))
+}
+
+fn backup_progress_at_path_named(path: &Path, prefix: &str) -> Result<(), StorageError> {
     use std::io::{ErrorKind, Write};
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -312,9 +345,9 @@ fn backup_progress_at_path(path: &Path) -> Result<(), StorageError> {
     };
     for generation in 0.. {
         let extension = if generation == 0 {
-            "pre-rust-book-v13.json".to_owned()
+            format!("{prefix}.json")
         } else {
-            format!("pre-rust-book-v13.{generation}.json")
+            format!("{prefix}.{generation}.json")
         };
         let backup = path.with_extension(extension);
         match std::fs::OpenOptions::new()
@@ -417,13 +450,43 @@ mod tests {
     }
 
     #[test]
+    fn renamed_gpui_keeps_selection_and_drafts() {
+        let old_slug = "legacy-course-fixture";
+        let saved = CourseProgress {
+            selected_chapter: 2,
+            selected_lesson: 3,
+            bundle_version: Some(1),
+            typed_by_lesson: HashMap::from([("g3e04".into(), "partial draft".into())]),
+            ..Default::default()
+        };
+        let mut progress = SavedProgress {
+            last_course: Some(old_slug.into()),
+            courses: HashMap::from([(old_slug.into(), saved)]),
+            ..Default::default()
+        };
+        restore_renamed_gpui_progress(&mut progress, |slug| slug == old_slug);
+        assert_eq!(
+            progress.last_course.as_deref(),
+            Some(DEFAULT_GPUI_COURSE_SLUG)
+        );
+        assert!(!progress.courses.contains_key(old_slug));
+        let restored = &progress.courses[DEFAULT_GPUI_COURSE_SLUG];
+        assert_eq!(
+            (restored.selected_chapter, restored.selected_lesson),
+            (2, 3)
+        );
+        assert_eq!(restored.bundle_version, Some(1));
+        assert_eq!(restored.typed_by_lesson["g3e04"], "partial draft");
+    }
+
+    #[test]
     fn deserializes_legacy_multi_course_progress_aliases() {
         let old_multi_json = r#"{
-            "last_course": "gpui-helio-os",
+            "last_course": "gpui-fundamentals",
             "code_font_px": 15.0,
             "muted_docs": [],
             "courses": {
-                "gpui-helio-os": {
+                "gpui-fundamentals": {
                     "selected_season": 2,
                     "selected_episode": 4,
                     "typed_by_ep": { "s3e05": "let x = 42;" }
@@ -431,7 +494,7 @@ mod tests {
             }
         }"#;
         let parsed = parse_progress_json(old_multi_json);
-        let cp = parsed.courses.get("gpui-helio-os").unwrap();
+        let cp = parsed.courses.get("gpui-fundamentals").unwrap();
         assert_eq!(cp.selected_chapter, 2);
         assert_eq!(cp.selected_lesson, 4);
         assert_eq!(
@@ -474,6 +537,7 @@ mod tests {
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
             app_zoom_percent: Some(115),
+            bottom_pane_height: Some(240),
             checkpoint_popups: None,
             typing_style: None,
             app_theme: None,
@@ -482,6 +546,7 @@ mod tests {
         let raw = serde_json::to_string(&saved).unwrap();
         let round_trip = parse_progress_json(&raw);
         assert_eq!(round_trip.last_course.as_deref(), Some("rust-cli"));
+        assert_eq!(round_trip.bottom_pane_height, Some(240));
         assert_eq!(round_trip.courses["rust-cli"].selected_lesson, 3);
         assert_eq!(round_trip.courses["rust-cli"].bundle_version, Some(11));
         let restored = &round_trip.courses["rust-cli"];
@@ -620,6 +685,7 @@ mod tests {
             typing_style: None,
             app_theme: None,
             courses: HashMap::new(),
+            bottom_pane_height: None,
         };
         save_progress_to_path(&path, &saved).unwrap();
         let (reloaded, warn) = load_progress_from_path(&path);
@@ -645,19 +711,25 @@ mod tests {
         let old = b"{ \"unknown-field\": true }\n";
         let later = b"{ \"unknown-field\": false }\n";
         // First launch without a saved file has nothing to back up.
-        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
         assert!(!first.exists());
 
         std::fs::write(&path, old).unwrap();
-        backup_progress_at_path(&path).unwrap();
-        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
         assert_eq!(std::fs::read(&first).unwrap(), old);
         assert!(!second.exists());
 
         std::fs::write(&path, later).unwrap();
-        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
         assert_eq!(std::fs::read(&first).unwrap(), old);
         assert_eq!(std::fs::read(&second).unwrap(), later);
+        backup_progress_at_path(&path, 14).unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("progress.pre-rust-book-v14.json")).unwrap(),
+            later
+        );
+        assert_eq!(std::fs::read(&first).unwrap(), old);
         assert_eq!(std::fs::read(&path).unwrap(), later);
         let _ = std::fs::remove_dir_all(&dir);
     }

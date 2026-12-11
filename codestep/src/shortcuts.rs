@@ -1,9 +1,11 @@
 //! Application-wide help for the guided lesson keyboard controls.
-use crate::workspace_chrome as chrome;
+use crate::{sandbox::guessing_game::CheckMode, workspace_chrome as chrome};
 use gpui::{App, Div, FontWeight, Keystroke, Window, div, prelude::*, px};
 use gpui_component::{ActiveTheme, ThemeColor, WindowExt};
 
 pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
+pub const CHALLENGE_TEST_HINT: &str = "Run visible tests (Ctrl+Enter)";
+pub const CHALLENGE_SUBMIT_HINT: &str = "Submit challenge (Ctrl+Shift+Enter)";
 pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
 pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
 pub const PREVIEW_HINT: &str = "Toggle live preview (Ctrl+Shift+P)";
@@ -15,6 +17,10 @@ const LESSON: &[(&str, &str)] = &[
     ("Ctrl+Shift+P", "Toggle live preview (GPUI courses)"),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
+];
+const CHALLENGE: &[(&str, &str)] = &[
+    ("Ctrl+Enter", "Run visible tests"),
+    ("Ctrl+Shift+Enter", "Submit challenge"),
 ];
 const WINDOW: &[(&str, &str)] = &[
     ("Ctrl+scroll", "Zoom the whole app"),
@@ -54,6 +60,20 @@ pub(crate) fn lesson_navigation(keystroke: &Keystroke) -> Option<LessonNavigatio
 pub fn is_run_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
     (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key == "enter"
+}
+
+/// Challenges deliberately use the displayed Control chords on every platform.
+/// Keep this separate from lesson run, which also accepts Command on macOS.
+pub(crate) fn challenge_action(keystroke: &Keystroke) -> Option<CheckMode> {
+    let mods = &keystroke.modifiers;
+    if !mods.control || mods.platform || mods.alt || mods.function || keystroke.key != "enter" {
+        return None;
+    }
+    Some(if mods.shift {
+        CheckMode::Submit
+    } else {
+        CheckMode::Test
+    })
 }
 
 pub(crate) fn is_preview_toggle_key(keystroke: &Keystroke) -> bool {
@@ -117,6 +137,11 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
                     .gap_5()
                     .child(shortcut_section("LESSON", LESSON, colors))
                     .child(shortcut_section("TYPING", EDITING, colors)),
+            )
+            .child(
+                div()
+                    .mt_4()
+                    .child(shortcut_section("CHALLENGE", CHALLENGE, colors)),
             )
     });
 }
@@ -203,6 +228,29 @@ mod tests {
             "ctrl-/",
         ] {
             assert!(!is_run_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
+
+    #[test]
+    fn challenge_chords_distinguish_test_from_submit_and_leave_plain_enter_alone() {
+        for (input, action) in [
+            ("ctrl-enter", Some(CheckMode::Test)),
+            ("ctrl-shift-enter", Some(CheckMode::Submit)),
+            ("enter", None),
+            ("shift-enter", None),
+            ("ctrl-alt-enter", None),
+            ("ctrl-alt-shift-enter", None),
+            ("ctrl-cmd-enter", None),
+            ("fn-ctrl-enter", None),
+            ("cmd-enter", None),
+            ("cmd-shift-enter", None),
+            ("ctrl-shift-p", None),
+        ] {
+            assert_eq!(
+                challenge_action(&Keystroke::parse(input).unwrap()),
+                action,
+                "{input}"
+            );
         }
     }
 

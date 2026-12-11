@@ -39,7 +39,7 @@ impl PreviewView {
             .string_literals
             .first()
             .cloned()
-            .unwrap_or_else(|| "O2-SCRUBBER".to_string());
+            .unwrap_or_else(|| "API GATEWAY".to_string());
 
         let variants = [
             ("Nominal", colors.success),
@@ -156,7 +156,7 @@ impl PreviewView {
     fn render_g3e02_panel_card_slots(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.accent);
-        let heading = self.live_props.live_heading("Propulsion Manifold");
+        let heading = self.live_props.live_heading("Request Queue");
         let pad = self.live_props.live_padding(12.0).clamp(6.0, 24.0);
         let gap = self.live_props.live_gap(8.0).clamp(4.0, 20.0);
 
@@ -272,7 +272,7 @@ impl PreviewView {
                                     .justify_between()
                                     .text_xs()
                                     .text_color(rgb(colors.text))
-                                    .child(format!("Child Slot #{}: Valve Loop", i + 1))
+                                    .child(format!("Child Slot #{}: Metric", i + 1))
                                     .child(div().text_color(rgb(colors.success)).child("100%"))
                             })),
                     )
@@ -311,8 +311,8 @@ impl PreviewView {
         } else {
             vec![
                 "Overview".to_string(),
-                "Thermal".to_string(),
-                "Comms".to_string(),
+                "Latency".to_string(),
+                "Network".to_string(),
             ]
         };
         let active_seg = self.segmented_idx % segments.len();
@@ -355,15 +355,15 @@ impl PreviewView {
                                     .when(self.toggle_a, |b| b.primary())
                                     .when(!self.toggle_a, |b| b.secondary())
                                     .label(if self.toggle_a {
-                                        "Auto-Scrub: ON"
+                                        "Auto Refresh: ON"
                                     } else {
-                                        "Auto-Scrub: OFF"
+                                        "Auto Refresh: OFF"
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.toggle_a = !this.toggle_a;
                                         this.push_event(
                                             "Control",
-                                            format!("Auto-Scrub -> {}", this.toggle_a),
+                                            format!("Auto Refresh -> {}", this.toggle_a),
                                             cx,
                                         );
                                     })),
@@ -375,15 +375,15 @@ impl PreviewView {
                                     .when(self.toggle_b, |b| b.primary())
                                     .when(!self.toggle_b, |b| b.secondary())
                                     .label(if self.toggle_b {
-                                        "Beacon Lock: ON"
+                                        "Background Polling: ON"
                                     } else {
-                                        "Beacon Lock: OFF"
+                                        "Background Polling: OFF"
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.toggle_b = !this.toggle_b;
                                         this.push_event(
                                             "Control",
-                                            format!("Beacon Lock -> {}", this.toggle_b),
+                                            format!("Background Polling -> {}", this.toggle_b),
                                             cx,
                                         );
                                     })),
@@ -439,9 +439,9 @@ impl PreviewView {
         };
 
         let items = [
-            ("Life Support", "101.3 kPa", "Deck A"),
-            ("Airlock-B", "Sealed", "Deck B"),
-            ("Dorsal Dish", "1420.4 MHz", "Roof"),
+            ("API Gateway", "101 ms", "API"),
+            ("Background Queue", "Sealed", "Worker"),
+            ("Storage", "99.9% uptime", "Storage"),
         ];
         let selected = self.split_selected % items.len();
         let (sel_name, sel_val, sel_loc) = items[selected];
@@ -541,7 +541,7 @@ impl PreviewView {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(colors.text))
-                                    .child(format!("Reading: {sel_val} · Sector: {sel_loc}")),
+                                    .child(format!("Reading: {sel_val} · Group: {sel_loc}")),
                             ),
                     )
                     .when(is_wide, |el| {
@@ -582,10 +582,10 @@ impl PreviewView {
             self.live_props.dropdown_options.clone()
         } else {
             vec![
-                "Deck A · Life Support".to_string(),
-                "Deck B · Airlock Seal".to_string(),
-                "Dorsal · Deep-Space Dish".to_string(),
-                "Engineering · Warp Core".to_string(),
+                "API · Gateway".to_string(),
+                "Queue · Worker".to_string(),
+                "Storage · Database".to_string(),
+                "UI · Renderer".to_string(),
             ]
         };
         let selected_idx = self.dropdown_selected % options.len();
@@ -739,8 +739,8 @@ impl PreviewView {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.info);
         let targets = [
-            ("Thruster #1", "Nozzle temp: 412 K · Valve nominal"),
-            ("O2 Scrubber", "Flow rate: 18.4 L/min · Filter 94%"),
+            ("Render Worker", "Frame time: 16 ms · Queue idle"),
+            ("API Gateway", "Request rate: 18.4/s · Cache hit 94%"),
         ];
         let (t_name, t_desc) = targets[self.popover_anchor_idx % targets.len()];
 
@@ -886,9 +886,14 @@ impl PreviewView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_header(colors,
+            .child(section_header(
+                colors,
                 "MODAL DIALOG & FOCUS RESTORE",
-                if self.modal_open { "Modal Active" } else { "Idle" },
+                if self.modal_open {
+                    "Modal Active"
+                } else {
+                    "Idle"
+                },
                 accent,
             ))
             .child(
@@ -908,15 +913,15 @@ impl PreviewView {
                             .rounded(px(0.0))
                             .danger()
                             .small()
-                            .label("Open Override Dialog")
+                            .label("Open Reset Dialog")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.modal_open = true;
                                 this.modal_focus_restored = false;
-                                this.push_event("Modal", "Opened OverrideDialog (priority 20)", cx);
+                                this.push_event("Modal", "Opened ResetDialog (priority 20)", cx);
                             })),
                     )
                     .child(if self.modal_confirmed {
-                        Tag::success().outline().small().child("Override Confirmed")
+                        Tag::success().outline().small().child("Reset Confirmed")
                     } else if self.modal_focus_restored {
                         Tag::info().outline().small().child("Focus Restored")
                     } else {
@@ -972,13 +977,12 @@ impl PreviewView {
                                                 .text_sm()
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(rgb(accent))
-                                                .child("Airlock-B Manual Override"),
+                                                .child("Reset Dashboard Settings"),
                                         )
                                         .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(rgb(colors.text))
-                                                .child("Confirming vents reserve pressure and unlocks Level-3 bulkhead."),
+                                            div().text_xs().text_color(rgb(colors.text)).child(
+                                                "This resets the sample dashboard settings.",
+                                            ),
                                         )
                                         .child(
                                             div()
@@ -1014,7 +1018,7 @@ impl PreviewView {
                                                             this.modal_focus_restored = true;
                                                             this.push_event(
                                                                 "Modal",
-                                                                "Confirmed override",
+                                                                "Confirmed reset",
                                                                 cx,
                                                             );
                                                         })),
@@ -1057,7 +1061,7 @@ impl PreviewView {
                             .small()
                             .label("+ Success")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.push_toast(ToastSeverity::Success, "Scrubber nominal", cx);
+                                this.push_toast(ToastSeverity::Success, "API gateway online", cx);
                             })),
                     )
                     .child(
@@ -1067,7 +1071,11 @@ impl PreviewView {
                             .small()
                             .label("+ Warning")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.push_toast(ToastSeverity::Warning, "Hull temp +12 K", cx);
+                                this.push_toast(
+                                    ToastSeverity::Warning,
+                                    "Latency increased by 12 ms",
+                                    cx,
+                                );
                             })),
                     )
                     .child(
@@ -1077,7 +1085,11 @@ impl PreviewView {
                             .small()
                             .label("+ Error")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.push_toast(ToastSeverity::Error, "Valve #3 fault", cx);
+                                this.push_toast(
+                                    ToastSeverity::Error,
+                                    "Background queue unavailable",
+                                    cx,
+                                );
                             })),
                     )
                     .child(

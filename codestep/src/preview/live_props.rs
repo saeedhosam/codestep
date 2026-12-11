@@ -568,7 +568,6 @@ fn extract_strings(
                     || context_before.contains("text_lg")
                     || context_before.contains("text_base")
                     || context_before.contains("SEMIBOLD")
-                    || trimmed.contains("HELIO")
                 {
                     push_unique(headings, trimmed.to_string(), 6);
                 }
@@ -938,12 +937,12 @@ mod tests {
         let src = r#"
             div()
                 .id("ignored-id")
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("HELIO-OS Core"))
-                .child(Button::new("btn-1").label("Engage Thrusters"))
+                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Service Dashboard"))
+                .child(Button::new("btn-1").label("Refresh Metrics"))
         "#;
         let props = LiveProps::from_snapshot(&snapshot_with_main(src));
-        assert_eq!(props.live_heading("fallback"), "HELIO-OS Core");
-        assert_eq!(props.live_button_label(0, "fallback"), "Engage Thrusters");
+        assert_eq!(props.live_heading("fallback"), "Service Dashboard");
+        assert_eq!(props.live_button_label(0, "fallback"), "Refresh Metrics");
         assert!(
             !props
                 .string_literals
@@ -955,14 +954,14 @@ mod tests {
     #[test]
     fn extracts_dropdown_options_numeric_series_and_row_count() {
         let src = r#"
-            let sectors = ["Deck A · O2", "Deck B · Airlock", "Dorsal Dish"];
+            let sectors = ["API · Gateway", "Queue · Worker", "Storage"];
             let series = [18.0, 42.5, 67.0, 88.2, 74.0];
             uniform_list("telemetry-feed", 10_000, cx.processor(|_, _, _, _| vec![]));
         "#;
         let props = LiveProps::from_snapshot(&snapshot_with_main(src));
         assert_eq!(
             props.dropdown_options,
-            vec!["Deck A · O2", "Deck B · Airlock", "Dorsal Dish"]
+            vec!["API · Gateway", "Queue · Worker", "Storage"]
         );
         assert_eq!(props.numeric_series, vec![18.0, 42.5, 67.0, 88.2, 74.0]);
         assert_eq!(props.row_count, Some(10_000));
@@ -995,13 +994,13 @@ mod tests {
         snap.files.insert("src/main.rs".to_string(), String::new());
         snap.authored_files.insert(
             "src/main.rs".to_string(),
-            r#"div().bg(rgb(0xFF00FF)).child(div().text_lg().child("Authored Bridge"))"#
+            r#"div().bg(rgb(0xFF00FF)).child(div().text_lg().child("Authored Dashboard"))"#
                 .to_string(),
         );
         let props = LiveProps::from_snapshot(&snap);
         assert!(!props.has_live_code);
         assert!(props.colors.is_empty());
-        assert_eq!(props.live_heading("Fallback"), "Authored Bridge");
+        assert_eq!(props.live_heading("Fallback"), "Authored Dashboard");
         assert_eq!(props.completion_ratio, 0.0);
     }
 

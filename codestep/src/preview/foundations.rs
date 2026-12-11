@@ -31,7 +31,7 @@ impl PreviewView {
         let accent = self.live_props.accent_color(colors.info);
         let bg = self.live_props.color_at(1, 0x0B111A);
         let pad = self.live_props.live_padding(16.0).clamp(8.0, 28.0);
-        let title = self.live_props.live_heading("HELIO-OS // Cold Boot");
+        let title = self.live_props.live_heading("Operations Dashboard");
         let body = if self.live_props.has_live_code {
             self.live_props
                 .string_literals
@@ -216,9 +216,9 @@ impl PreviewView {
                     .gap(px(gap_px))
                     .children(
                         [
-                            ("O2 Loop", "101.3 kPa", 0x20E3B2),
-                            ("Comms", "1420 MHz", 0x8BE9FD),
-                            ("Core", "3.4 MN", 0xBD93F9),
+                            ("API Gateway", "101 ms", 0x20E3B2),
+                            ("Network", "99.9% uptime", 0x8BE9FD),
+                            ("Requests", "340 req/s", 0xBD93F9),
                         ]
                         .into_iter()
                         .map(|(name, metric, tone)| {
@@ -340,10 +340,10 @@ impl PreviewView {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.success);
         let items = [
-            ("Life Support", true, "Nominal · 101.3 kPa"),
-            ("Airlock-B Seal", false, "Depressurized · Maintenance"),
-            ("Dorsal Dish", true, "Locked · 1420.4 MHz"),
-            ("Auxiliary Thruster", false, "Standby · Valve closed"),
+            ("API Gateway", true, "Nominal · 101 ms"),
+            ("Cache Cluster", false, "Paused · Maintenance"),
+            ("Storage", true, "Online · 99.9% uptime"),
+            ("Render Worker", false, "Standby · No jobs"),
         ];
         let filtered: Vec<_> = items
             .iter()
@@ -482,7 +482,7 @@ impl PreviewView {
     fn render_g2e01_clicks_notify(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.accent);
-        let btn_label = self.live_props.live_button_label(0, "Pulse Diagnostic");
+        let btn_label = self.live_props.live_button_label(0, "Refresh Count");
 
         div()
             .flex()
@@ -520,7 +520,7 @@ impl PreviewView {
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(colors.text))
-                                    .child(format!("Diagnostic Cycles: {}", self.click_count)),
+                                    .child(format!("Refreshes: {}", self.click_count)),
                             )
                             .child(
                                 div()
@@ -573,31 +573,32 @@ impl PreviewView {
                     .items_center()
                     .gap_2()
                     .child(
-                        Button::new("g2e02-o2-down")
+                        Button::new("g2e02-latency-down")
                             .rounded(px(0.0))
                             .secondary()
                             .small()
-                            .label("-2 kPa")
+                            .label("-2 ms")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.store_o2_kpa = this.store_o2_kpa.saturating_sub(2).max(70);
+                                this.store_latency_ms =
+                                    this.store_latency_ms.saturating_sub(2).max(70);
                                 this.push_event(
                                     "cx.observe",
-                                    format!("TelemetryStore.o2_kpa = {}", this.store_o2_kpa),
+                                    format!("ServiceStore.latency_ms = {}", this.store_latency_ms),
                                     cx,
                                 );
                             })),
                     )
                     .child(
-                        Button::new("g2e02-o2-up")
+                        Button::new("g2e02-latency-up")
                             .rounded(px(0.0))
                             .secondary()
                             .small()
-                            .label("+2 kPa")
+                            .label("+2 ms")
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.store_o2_kpa = (this.store_o2_kpa + 2).min(115);
+                                this.store_latency_ms = (this.store_latency_ms + 2).min(115);
                                 this.push_event(
                                     "cx.observe",
-                                    format!("TelemetryStore.o2_kpa = {}", this.store_o2_kpa),
+                                    format!("ServiceStore.latency_ms = {}", this.store_latency_ms),
                                     cx,
                                 );
                             })),
@@ -616,7 +617,7 @@ impl PreviewView {
                                 this.store_alert = !this.store_alert;
                                 this.push_event(
                                     "cx.observe",
-                                    format!("TelemetryStore.alert = {}", this.store_alert),
+                                    format!("ServiceStore.alert = {}", this.store_alert),
                                     cx,
                                 );
                             })),
@@ -624,7 +625,7 @@ impl PreviewView {
             )
             .child(
                 div().flex().flex_wrap().gap_2().children(
-                    ["Bridge Observer", "Engineering Observer"]
+                    ["Overview Observer", "Details Observer"]
                         .into_iter()
                         .map(|title| {
                             div()
@@ -655,7 +656,7 @@ impl PreviewView {
                                         .text_sm()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(accent))
-                                        .child(format!("{} kPa", self.store_o2_kpa)),
+                                        .child(format!("{} ms", self.store_latency_ms)),
                                 )
                                 .child(div().text_xs().text_color(rgb(status_col)).child(
                                     if self.store_alert {
@@ -686,9 +687,9 @@ impl PreviewView {
             .child(
                 div().flex().flex_wrap().gap_2().children(
                     [
-                        ("g2e03-tick", "TelemetryTick"),
+                        ("g2e03-tick", "SampleReceived"),
                         ("g2e03-alert", "AlertRaised"),
-                        ("g2e03-cal", "CalibrationDone"),
+                        ("g2e03-cal", "RefreshFinished"),
                     ]
                     .into_iter()
                     .map(|(id, ev_name)| {
@@ -699,7 +700,8 @@ impl PreviewView {
                             .label(format!("cx.emit({ev_name})"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.emitter_seq += 1;
-                                let msg = format!("#{} BridgeEvent::{ev_name}", this.emitter_seq);
+                                let msg =
+                                    format!("#{} DashboardEvent::{ev_name}", this.emitter_seq);
                                 this.emitter_events.insert(0, msg.clone());
                                 this.emitter_events.truncate(5);
                                 this.push_event("EventEmitter", msg, cx);
@@ -727,7 +729,7 @@ impl PreviewView {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(colors.muted))
-                            .child("Subscriber Bus Log"),
+                            .child("Subscriber Log"),
                     )
                     .when(self.emitter_events.is_empty(), |el| {
                         el.child(
@@ -751,7 +753,7 @@ impl PreviewView {
         let modes = [
             ("Nominal", colors.success),
             ("Caution", colors.warning),
-            ("Red Alert", colors.error),
+            ("High Contrast", colors.error),
         ];
         let (mode_name, mode_col) = modes[self.global_alert_idx % modes.len()];
 
@@ -806,7 +808,7 @@ impl PreviewView {
             )
             .child(
                 div().flex().flex_wrap().gap_2().children(
-                    ["Bridge Header", "Airlock Panel", "Nav Beacon"]
+                    ["Overview Header", "Services Panel", "Status Badge"]
                         .into_iter()
                         .map(|pane| {
                             let col = if self.global_sync_on {

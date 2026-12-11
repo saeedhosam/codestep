@@ -147,7 +147,7 @@ pub struct PreviewView {
     pub(super) show_offline_items: bool,
     pub(super) selected_alert_idx: Option<usize>,
     pub(super) click_count: usize,
-    pub(super) store_o2_kpa: u32,
+    pub(super) store_latency_ms: u32,
     pub(super) store_alert: bool,
     pub(super) emitter_seq: usize,
     pub(super) emitter_events: Vec<String>,
@@ -222,7 +222,7 @@ impl PreviewView {
         log.push_back(PreviewEventEntry {
             seq: 1,
             category: "Init",
-            message: "HELIO-OS live preview engine ready".to_string(),
+            message: "GPUI teaching preview ready".to_string(),
         });
         Self {
             app_theme: crate::storage::AppTheme::default(),
@@ -230,7 +230,7 @@ impl PreviewView {
             lesson_idx: 0,
             lesson_id: "g1e01".to_string(),
             lesson_title: "Boot Window & First View".to_string(),
-            lesson_subtitle: "open_window, Render, & HELIO-OS Shell".to_string(),
+            lesson_subtitle: "open_window, Render, and the root view".to_string(),
             snapshot: LivePreviewSnapshot::default(),
             live_props: LiveProps::default(),
             hot_reload_enabled: true,
@@ -248,7 +248,7 @@ impl PreviewView {
             show_offline_items: true,
             selected_alert_idx: None,
             click_count: 0,
-            store_o2_kpa: 101,
+            store_latency_ms: 101,
             store_alert: false,
             emitter_seq: 0,
             emitter_events: Vec::new(),
@@ -294,9 +294,9 @@ impl PreviewView {
             sticky_scroll: ScrollHandle::new(),
             sticky_follow: true,
             sticky_logs: vec![
-                "[04:01] Bridge bus online".to_string(),
-                "[04:02] O2 scrubbers nominal (101.3 kPa)".to_string(),
-                "[04:03] Dorsal dish locked 1420.4 MHz".to_string(),
+                "[04:01] Dashboard started".to_string(),
+                "[04:02] API latency stable (101 ms)".to_string(),
+                "[04:03] Storage connectivity verified".to_string(),
             ],
             last_scroll_y: 0.0,
             async_progress: 0,
@@ -306,10 +306,7 @@ impl PreviewView {
             search_query: String::new(),
             search_gen: 0,
             search_status: "Click a query chip to test debounced cancellation".to_string(),
-            search_results: vec![
-                "O2-SCRUBBER-01 (Deck A)".to_string(),
-                "AIRLOCK-B-SEAL (Deck B)".to_string(),
-            ],
+            search_results: vec!["API gateway".to_string(), "Background queue".to_string()],
             search_task: None,
             custom_elem_bounds: Rc::new(Cell::new(None)),
             custom_elem_width_pct: 0.65,
@@ -495,7 +492,7 @@ impl PreviewView {
         self.show_offline_items = true;
         self.selected_alert_idx = None;
         self.click_count = 0;
-        self.store_o2_kpa = 101;
+        self.store_latency_ms = 101;
         self.store_alert = false;
         self.emitter_seq = 0;
         self.emitter_events.clear();

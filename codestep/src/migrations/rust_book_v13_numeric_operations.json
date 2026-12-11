@@ -1,0 +1,16 @@
+{
+  "id": "rb_c3e02_operations",
+  "number": "06",
+  "title": "Numeric Operations",
+  "subtitle": "Run arithmetic operators and integer division",
+  "active_file": "src/main.rs",
+  "project_files": [
+    "src/main.rs"
+  ],
+  "lore": "The operators are `+` (add), `-` (subtract), `*` (multiply), `/` (divide), and `%` (remainder). Each expression produces one value for its `let` binding.\n\nFind the two divisions before you run. The one with decimals keeps a fractional result. Integer division truncates toward zero, so `-5 / 3` becomes `-1`, not `-2`. What should `43 % 5` leave over?\n\n[Full operator reference](https://doc.rust-lang.org/book/appendix-02-operators.html)\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#numeric-operations)",
+  "source": "/// @static fn main() {\n    let sum = 5 + 10;\n    let difference = 95.5 - 4.3;\n    let product = 4 * 30;\n    /*@note[Floating-point division | #38bdf8]: Dividing two `f64` values preserves the fractional part of the quotient.*/let quotient = 56.7 / 32.2;/*@endnote*/\n    /*@note[Truncated integer division | #f59e0b]: Integer division rounds toward zero, so `-5 / 3` evaluates to `-1`, not `-2`.*/let truncated = -5 / 3;/*@endnote*/ // Results in -1\n    /*@note[Remainder operator | #c084fc]: The `%` operator returns what is left over after integer division (`43 = 8 * 5 + 3`).*/let remainder = 43 % 5;/*@endnote*/\n    /*@note[Compare the results of arithmetic | #34d399]: Print every arithmetic binding side by side to verify floating-point vs. integer division and remainder.*/println!(\"{sum} {difference} {product} {quotient} {truncated} {remainder}\");/*@endnote*/\n/// @static }\n",
+  "files": {
+    "src/main.rs": "/// @static fn main() {\n    let sum = 5 + 10;\n    let difference = 95.5 - 4.3;\n    let product = 4 * 30;\n    /*@note[Floating-point division | #38bdf8]: Dividing two `f64` values preserves the fractional part of the quotient.*/let quotient = 56.7 / 32.2;/*@endnote*/\n    /*@note[Truncated integer division | #f59e0b]: Integer division rounds toward zero, so `-5 / 3` evaluates to `-1`, not `-2`.*/let truncated = -5 / 3;/*@endnote*/ // Results in -1\n    /*@note[Remainder operator | #c084fc]: The `%` operator returns what is left over after integer division (`43 = 8 * 5 + 3`).*/let remainder = 43 % 5;/*@endnote*/\n    /*@note[Compare the results of arithmetic | #34d399]: Print every arithmetic binding side by side to verify floating-point vs. integer division and remainder.*/println!(\"{sum} {difference} {product} {quotient} {truncated} {remainder}\");/*@endnote*/\n/// @static }\n"
+  },
+  "blank_slate": true
+}
