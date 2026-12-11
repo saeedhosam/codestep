@@ -620,7 +620,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c4e01_copy_challenge_edit_copy",
         "rb_c4e01_copy",
         "Keep the old and new totals",
-        "A count is shown before and after new items arrive. Return a pair with the original count first and the updated count second.",
+        "A count is shown before and after new items arrive. Return a two-element tuple `(u16, u16)` with the original count first and the updated count second.",
         rules["Test sums fit in `u16`."],
         example("count_pair(5, 3)", "(5, 8)"),
         "A `u16` can be copied by assigning it to another binding. The original remains available after the copy is updated.",
