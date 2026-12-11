@@ -13,7 +13,7 @@ pub(super) static MIDDLE_PRACTICE: &[ChallengeSpec] = &[
             "Positions 9 and 4",
             "A distance of 5 passes. A result of -5 fails."
         ),
-        r###"Pick two distinct positions with the larger first, calculate the expected distance, and assert they are equal."###,
+        r###"Try a pair where reversing the arguments would make subtraction give the wrong sign."###,
         r###"fn check_distance(distance: fn(i32, i32) -> i32) {
     todo!("Replace this with your code");
 }
@@ -24,8 +24,13 @@ pub(super) static MIDDLE_PRACTICE: &[ChallengeSpec] = &[
 }
 "###,
         [
-            r####"// Accept the correct distance function and reject one that always returns zero.
-check_distance(|a, b| (a - b).abs());
+            r####"// Observe which input order the learner actually checks.
+thread_local! { static SAW_DESCENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+check_distance(|a, b| {
+    if a > b { SAW_DESCENDING.set(true); }
+    (a - b).abs()
+});
+assert!(SAW_DESCENDING.get(), "check at least one pair with the larger position first");
 assert!(std::panic::catch_unwind(|| check_distance(|_, _| 0)).is_err());"####,
             r####"// Doubling a correct distance is still wrong for unequal positions.
     assert!(std::panic::catch_unwind(|| check_distance(|a, b| 2 * (a - b).abs())).is_err());"####,
@@ -40,8 +45,8 @@ assert!(std::panic::catch_unwind(|| check_distance(|_, _| 0)).is_err());"####,
         "Test the rule that a parcel fits when its width and height are each no larger than the locker.",
         rules["Your check must accept both a smaller parcel and an exact fit, and reject a parcel taller than the locker even if narrower.", "The checker passes alternate implementations of fits; write assertions that catch their faults."],
         example(
-            "Parcel 2 × 5, locker 3 × 4",
-            "Reject the parcel because it is too tall."
+            "An exact fit: parcel 3 × 4, locker 3 × 4",
+            "The correct fit function accepts it; the check rejects a function that requires spare room."
         ),
         r###"Choose a fixed locker, then vary one boundary condition per assert! call."###,
         r###"fn check_fit(fits: fn((u32, u32), (u32, u32)) -> bool) {
@@ -62,7 +67,7 @@ assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w < x && h < y)).
             r####"// Ignoring height would misclassify some oversized parcels.
     assert!(std::panic::catch_unwind(|| check_fit(|(w, _), (x, _)| w <= x)).is_err());"####,
             r####"// A narrower parcel that is too tall must not pass.
-    assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w <= x || h <= y)).is_err());"####,
+    assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w <= x && (h <= y || w < x))).is_err());"####,
             r###"assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w == x && h == y)).is_err());"###,
         ],
     ),
@@ -103,7 +108,7 @@ assert!(std::panic::catch_unwind(|| check_clock(|n| n + 1)).is_err());"####,
             "Output \"Loaded FO-14.\", reference \"FO-14\"",
             "The assertion passes."
         ),
-        r###"Pass a format string and both strings as extra arguments to assert!."###,
+        r###"What would you need to see in a test failure to tell whether the reference or the output is wrong?"###,
         r###"fn check_reference(output: &str, reference: &str) {
     todo!("Replace this with your code");
 }
@@ -183,7 +188,7 @@ fn check_zero(reserve: fn(u32)) {
         "Verify that a receipt has the expected total.",
         rules["Return Ok(()) if both match, and Err with a message naming both values if they differ.", "Do not panic."],
         example("check_total(53, 53)", "Ok(())"),
-        r###"Use an if expression to return Ok(()) on equality or Err(format!(...)) mentioning both values."###,
+        r###"Think of the error text as the diagnostic a caller can show without crashing."###,
         r###"fn check_total(actual: u32, expected: u32) -> Result<(), String> {
     todo!("Replace this with your code");
 }
@@ -358,7 +363,7 @@ fn check_zero(reserve: fn(u32)) {
         r###"Count nonblank lines in a file"###,
         "Read a UTF-8 text file at the given path and count its nonblank lines.",
         rules["A line containing only whitespace is blank.", "Return file or UTF-8 errors to the caller instead of panicking."],
-        example("File containing \"one\\n  \\ntwo\\n\"", "Ok(2)"),
+        example("File containing \"first\\r\\n \\t\\r\\nlast\\n\"", "Ok(2)"),
         r###"read_to_string can return an io::Error. Use ? before processing lines."###,
         r###"fn count_nonblank(path: &std::path::Path) -> std::io::Result<usize> {
     todo!("Replace this with your code");
@@ -572,7 +577,15 @@ fn build_config(path: &str, limit: &str) -> Result<CheckConfig, &'static str> {
                 .unwrap_err()
                 .kind(),
             std::io::ErrorKind::BrokenPipe
-        );"###,
+        );
+        let mut out = vec![];
+        assert_eq!(
+            report(Err("bad path"), &mut out, &mut Fails)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::BrokenPipe
+        );
+        assert!(out.is_empty());"###,
         ],
     ),
     practice!(
@@ -734,8 +747,8 @@ fn build_config(path: &str, limit: &str) -> Result<CheckConfig, &'static str> {
         "Return an iterator of adjusted values.",
         rules["Apply adjust exactly when each value is pulled, including repeated inputs, and only once per pulled item.", "Do not collect first."],
         example(
-            "[2, 4, 6] with an adjustment that adds 1",
-            "First pull yields 3 after one call."
+            "[2, 4, 6] with an adjustment that triples each value",
+            "The callback is not called at creation. The first pull yields 6 after one call."
         ),
         r###"Chain an iterator over copied slice elements directly into map and return that adapter."###,
         r###"fn adjusted<'a>(
@@ -754,14 +767,14 @@ fn build_config(path: &str, limit: &str) -> Result<CheckConfig, &'static str> {
 }
 "###,
         [
-            r###"let mut calls = 0;
+            r###"let calls = std::cell::Cell::new(0);
         let mut it = adjusted(&[2, 4, 6], |v| {
-            calls += 1;
+            calls.set(calls.get() + 1);
             v * 3
         });
+        assert_eq!(calls.get(), 0);
         assert_eq!(it.next(), Some(6));
-        drop(it);
-        assert_eq!(calls, 1);"###,
+        assert_eq!(calls.get(), 1);"###,
             r###"let calls = std::cell::Cell::new(0);
         let it = adjusted(&[1, 1], |v| {
             calls.set(calls.get() + 1);
@@ -779,7 +792,7 @@ fn build_config(path: &str, limit: &str) -> Result<CheckConfig, &'static str> {
         r###"Retain matching owned records"###,
         "Take ownership of route records (destination, available seats).",
         rules["Return the original records with at least min seats, retaining order and duplicates.", "Move the kept strings rather than rebuilding them."],
-        example("[(\"CAI\", 3), (\"AMS\", 1)], minimum 2", "[(\"CAI\", 3)]"),
+        example("[(\"CAI\", 5), (\"ATH\", 1), (\"CAI\", 7)], minimum 5", "[(\"CAI\", 5), (\"CAI\", 7)]"),
         r###"Consume the vector with into_iter so filter inspects each borrowed item while collect gathers the owned pairs."###,
         r###"fn with_capacity(routes: Vec<(String, u32)>, min: u32) -> Vec<(String, u32)> {
     todo!("Replace this with your code");
@@ -793,10 +806,13 @@ fn build_config(path: &str, limit: &str) -> Result<CheckConfig, &'static str> {
         [
             r###"let first = String::from("CAI");
         let p = first.as_ptr();
-        let rows = vec![(first, 5), ("ATH".into(), 1), ("CAI".into(), 7)];
+        let second = String::from("CAI");
+        let q = second.as_ptr();
+        let rows = vec![(first, 5), ("ATH".into(), 1), (second, 7)];
         let kept = with_capacity(rows, 5);
         assert_eq!(kept, [(String::from("CAI"), 5), (String::from("CAI"), 7)]);
-        assert_eq!(kept[0].0.as_ptr(), p);"###,
+        assert_eq!(kept[0].0.as_ptr(), p);
+        assert_eq!(kept[1].0.as_ptr(), q);"###,
             r###"assert!(with_capacity(vec![("ASW".into(), 2)], 3).is_empty());"###,
             r###"assert_eq!(with_capacity(vec![("ASW".into(), 0)], 0).len(), 1);"###,
         ],
@@ -981,12 +997,11 @@ pub use units::{Timer as Duration, hours};
             r###"let duration: crate::Duration = crate::hours(2);
     assert_eq!(duration, crate::units::Timer { minutes: 120 });"###,
             r###"assert_eq!(crate::hours(0).minutes, 0);"###,
-            r###"let function: fn(u32) -> crate::units::Timer = crate::hours;
-assert_eq!(
-    function as usize,
-    crate::units::hours as fn(u32) -> crate::units::Timer as usize
-);"###,
-            r###"let direct = crate::Duration { minutes: 45 };
+            r###"pub use crate::{Duration, hours};
+fn same_item<T>(_: T, _: T) {}
+same_item(crate::units::hours, hours);"###,
+            r###"pub use crate::Duration;
+let direct = Duration { minutes: 45 };
 let via_mod: crate::units::Timer = direct;
 assert_eq!(via_mod.minutes, 45);"###,
         ],
@@ -1472,7 +1487,12 @@ assert_eq!(std::rc::Rc::strong_count(&a), 1);"###,
 }
 "###,
         [
-            r###"assert_eq!(finish_job(|| 31).unwrap(), 31);"###,
+            r###"static CALLER: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+CALLER.set(std::thread::current().id()).unwrap();
+assert_eq!(finish_job(|| {
+    assert_ne!(Some(&std::thread::current().id()), CALLER.get());
+    31
+}).unwrap(), 31);"###,
             r###"assert_eq!(finish_job(|| 0).unwrap(), 0);"###,
             r###"fn worker() -> u32 {
     let n = THREAD_MARK.with(|mark| mark.get());
