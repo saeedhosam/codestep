@@ -2763,18 +2763,6 @@ impl CodeStepApp {
         let line_num_px = (self.code_font_px - 2.0).max(10.0) * self.app_scale();
         let (err_col_w, line_num_w, _) = editor_gutter_metrics(self.code_font_px);
         let line_id: SharedString = format!("code-line-{line_idx}").into();
-        let gutter_color = if line_has_error {
-            Some(rgb(palette.error))
-        } else if is_active_line {
-            Some(rgb(palette.accent))
-        } else if rail.is_some() {
-            Some(rgba((palette.accent << 8) | 0xa0))
-        } else {
-            None
-        };
-        let gutter_pulse = rail
-            .and_then(|rail| rail.pulse)
-            .filter(|_| !is_active_line && !line_has_error);
 
         div()
             .id(line_id)
@@ -2811,8 +2799,7 @@ impl CodeStepApp {
                 })
             })
             .gap_2()
-            .when_some(gutter_color, |row, color| {
-                // The current row and checkpoint share a single gutter lane.
+            .when_some(rail, |row, rail| {
                 let inset = px((2.0 * self.app_scale()).max(1.0));
                 let marker = div()
                     .id("lesson-gutter-marker")
@@ -2821,8 +2808,8 @@ impl CodeStepApp {
                     .top(inset)
                     .bottom(inset)
                     .w(px((2.0 * self.app_scale()).max(1.0)))
-                    .bg(color);
-                let marker = if let Some(sequence) = gutter_pulse {
+                    .bg(rgba((palette.accent << 8) | 0xa0));
+                let marker = if let Some(sequence) = rail.pulse {
                     marker
                         .with_animation(
                             ("checkpoint-rail-pulse", sequence),
