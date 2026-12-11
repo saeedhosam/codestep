@@ -245,7 +245,7 @@ assert_eq!(to_seconds(2), 120);"####,
         "rb_c3e02_arrays_challenge_outer_pair",
         "rb_c3e02_arrays",
         "Read the outer readings",
-        "Return the first and last readings as a pair. Do not sum or sort the array.",
+        "Return a two-element tuple `(i32, i32)` containing the first reading, then the last. Do not sum or sort the array.",
         example("outer_pair([7, 12, 1, 9])", "(7, 9)"),
         "Array indices start at zero. Check what the final valid index is for a 4-element array.",
         r##"fn outer_pair(readings: [i32; 4]) -> (i32, i32) {
