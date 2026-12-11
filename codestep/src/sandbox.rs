@@ -30,13 +30,24 @@ pub fn check_rust_setup() -> Result<(), RustSetupError> {
         setup_command(command).map_err(|detail| RustSetupError::Tool { name, detail })?;
     }
 
-    fs::write(temp.path().join("main.rs"), "fn main() {}\n")
-        .map_err(|err| RustSetupError::Probe(err.to_string()))?;
-    let mut command = Command::new("rustc");
+    let manifest = temp.path().join("Cargo.toml");
+    let source = temp.path().join("src");
+    let write_probe_error = |err: std::io::Error| RustSetupError::Probe(err.to_string());
+    fs::create_dir(&source).map_err(write_probe_error)?;
+    fs::write(source.join("main.rs"), "fn main() {}\n").map_err(write_probe_error)?;
+    fs::write(
+        &manifest,
+        "[package]\nname = \"codestep-setup-check\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+    )
+    .map_err(write_probe_error)?;
+
+    let mut command = Command::new("cargo");
     command
         .current_dir(temp.path())
-        .args(["--edition=2024", "main.rs", "-o"])
-        .arg(format!("setup-check{}", std::env::consts::EXE_SUFFIX));
+        .args(["build", "--offline", "--manifest-path"])
+        .arg(manifest)
+        .arg("--target-dir")
+        .arg(temp.path().join("target"));
     setup_command(command).map_err(RustSetupError::Link)
 }
 

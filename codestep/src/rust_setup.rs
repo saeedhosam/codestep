@@ -1,8 +1,8 @@
-use crate::{CodeStepApp, chrome};
+use crate::CodeStepApp;
 use codestep::sandbox::{RustSetupError, check_rust_setup};
-use gpui::{Context, Div, FontWeight, div, prelude::*, px, rgb};
-use gpui_component::Sizable as _;
+use gpui::{Context, Div, FontWeight, div, prelude::*, px};
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Sizable as _};
 
 #[derive(Default)]
 pub(crate) enum SetupState {
@@ -19,28 +19,32 @@ impl CodeStepApp {
             SetupState::Idle | SetupState::Checking => "Check Rust setup",
             SetupState::Finished(_) => "Check again",
         };
+        let theme = cx.theme();
         let (status, color) = match &self.rust_setup {
             SetupState::Idle => (
                 "Check Cargo, rustc, and the linker before your first run.".into(),
-                chrome::MUTED,
+                theme.muted_foreground,
             ),
-            SetupState::Checking => ("Checking the Rust toolchain…".into(), chrome::MUTED),
+            SetupState::Checking => (
+                "Checking the Rust toolchain…".into(),
+                theme.muted_foreground,
+            ),
             SetupState::Finished(Ok(())) => (
                 "Rust is ready. Cargo, rustc, and the linker all worked.".into(),
-                chrome::SUCCESS,
+                theme.success,
             ),
-            SetupState::Finished(Err(error)) => (setup_message(error), chrome::WARNING),
+            SetupState::Finished(Err(error)) => (setup_message(error), theme.warning),
         };
         div()
             .border_1()
-            .border_color(rgb(chrome::LINE))
-            .bg(rgb(chrome::PANEL))
+            .border_color(theme.border)
+            .bg(theme.sidebar)
             .p_3()
             .flex()
             .flex_col()
             .gap_2()
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Rust setup"))
-            .child(div().text_sm().text_color(rgb(color)).child(status))
+            .child(div().text_sm().text_color(color).child(status))
             .child(
                 div()
                     .flex()
