@@ -21,6 +21,8 @@ const LESSON: &[(&str, &str)] = &[
 const CHALLENGE: &[(&str, &str)] = &[
     ("Ctrl+Enter", "Run visible tests"),
     ("Ctrl+Shift+Enter", "Submit challenge"),
+    ("F1 / K (Vim Normal)", "Rust docs at the cursor"),
+    ("Alt+Shift+F", "Format the Rust draft"),
 ];
 const WINDOW: &[(&str, &str)] = &[
     ("Ctrl+scroll", "Zoom the whole app"),
@@ -74,6 +76,20 @@ pub(crate) fn challenge_action(keystroke: &Keystroke) -> Option<CheckMode> {
     } else {
         CheckMode::Test
     })
+}
+
+pub(crate) fn is_challenge_docs_key(keystroke: &Keystroke) -> bool {
+    !keystroke.modifiers.modified() && keystroke.key == "f1"
+}
+
+pub(crate) fn is_challenge_format_key(keystroke: &Keystroke) -> bool {
+    let mods = &keystroke.modifiers;
+    mods.alt
+        && mods.shift
+        && !mods.control
+        && !mods.platform
+        && !mods.function
+        && keystroke.key.eq_ignore_ascii_case("f")
 }
 
 pub(crate) fn is_preview_toggle_key(keystroke: &Keystroke) -> bool {
@@ -267,6 +283,20 @@ mod tests {
             "ctrl-enter",
         ] {
             assert!(!is_guide_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
+
+    #[test]
+    fn challenge_tools_use_only_their_own_shortcuts() {
+        assert!(is_challenge_docs_key(&Keystroke::parse("f1").unwrap()));
+        assert!(!is_challenge_docs_key(
+            &Keystroke::parse("shift-f1").unwrap()
+        ));
+        assert!(is_challenge_format_key(
+            &Keystroke::parse("alt-shift-f").unwrap()
+        ));
+        for input in ["f", "alt-f", "shift-f", "ctrl-alt-shift-f", "alt-shift-g"] {
+            assert!(!is_challenge_format_key(&Keystroke::parse(input).unwrap()));
         }
     }
 

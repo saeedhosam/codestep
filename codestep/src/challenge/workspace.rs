@@ -156,7 +156,7 @@ impl CodeStepApp {
         let height = f32::from(window.viewport_size().height);
         let wide = brief_beside(metrics.vp_w, scale);
         let gap = px(metrics.panel_gap);
-        let editor = self.render_challenge_editor(checking, passed);
+        let editor = self.render_challenge_editor(checking, passed, cx);
         let brief = self
             .render_challenge_brief(active, window, cx)
             .when(wide, |el| {
@@ -208,7 +208,7 @@ impl CodeStepApp {
             })
     }
 
-    fn render_challenge_editor(&self, checking: bool, passed: bool) -> Div {
+    fn render_challenge_editor(&self, checking: bool, passed: bool, cx: &mut Context<Self>) -> Div {
         let app_colors = self.app_palette();
         panel(app_colors)
             .flex_1()
@@ -218,6 +218,7 @@ impl CodeStepApp {
                     .when(self.challenge_vim_enabled(), |el| {
                         el.child(self.render_vim_indicator())
                     })
+                    .child(self.render_editor_tools(cx))
                     .child(
                         div()
                             .text_color(rgb(if passed {

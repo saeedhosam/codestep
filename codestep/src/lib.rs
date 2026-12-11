@@ -5,6 +5,7 @@ pub mod editor_kit;
 pub mod gpui_progress;
 pub mod layout;
 pub mod lore;
+pub mod rust_tools;
 pub mod sandbox;
 pub mod storage;
 pub mod syntax;

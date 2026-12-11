@@ -936,6 +936,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-rust",
  "ureq",
+ "url",
  "vt100",
 ]
 

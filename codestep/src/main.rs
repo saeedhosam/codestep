@@ -3981,7 +3981,8 @@ fn main() {
                         }
                         if weak_view
                             .update(cx, |view, cx| {
-                                view.route_challenge_vim(&event.keystroke, window, cx)
+                                view.route_challenge_tool_key(&event.keystroke, window, cx)
+                                    || view.route_challenge_vim(&event.keystroke, window, cx)
                             })
                             .unwrap_or(false)
                         {

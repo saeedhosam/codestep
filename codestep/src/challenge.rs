@@ -38,6 +38,7 @@ macro_rules! practice {
 
 mod core_practice;
 mod early_practice;
+mod editor_tools;
 mod gpui_practice;
 mod late_practice;
 mod middle_practice;
@@ -196,6 +197,7 @@ pub(crate) struct ChallengeView {
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
+    editor_job: Option<editor_tools::EditorJob>,
     result: Option<guessing_game::CheckResult>,
 }
 
@@ -207,6 +209,7 @@ impl ChallengeView {
         self.edit_subscription = None;
         self.editor = None;
         self.hints_visible = 0;
+        self.editor_job = None;
         self.result = None;
     }
 }
