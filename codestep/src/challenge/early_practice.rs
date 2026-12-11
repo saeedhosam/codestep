@@ -245,7 +245,7 @@ assert_eq!(to_seconds(2), 120);"####,
         "rb_c3e02_arrays_challenge_outer_pair",
         "rb_c3e02_arrays",
         "Read the outer readings",
-        "Return the first and last readings as a pair. Do not sum or sort the array.",
+        "Return a two-element tuple `(i32, i32)` containing the first reading, then the last. Do not sum or sort the array.",
         example("outer_pair([7, 12, 1, 9])", "(7, 9)"),
         "Array indices start at zero. Check what the final valid index is for a 4-element array.",
         r##"fn outer_pair(readings: [i32; 4]) -> (i32, i32) {
@@ -262,24 +262,35 @@ assert_eq!(to_seconds(2), 120);"####,
         ],
     ),
     practice!(
-        "rb_c3e03_challenge_in_order",
+        "rb_c3e03_challenge_flight_minutes",
         "rb_c3e03",
-        "Hand off two arguments",
-        "Pass `row` and `column` to the supplied `encode` function in that order.",
-        rules["Return its result.", "The checker provides `encode`."],
-        example("forward(2, 7)", "209"),
-        "Both parameters have type u32, so match the argument order carefully when calling encode.",
-        r##"fn forward(row: u32, column: u32) -> u32 {
-    todo!("Replace this with your code");
+        "Convert a flight duration",
+        "A flight duration arrives as hours, then minutes. Use the helper in the starter code to return the total number of minutes.",
+        rules["The minutes part is between 0 and 59.", "Leave the helper unchanged."],
+        example("flight_minutes(2, 15)", "135"),
+        "Compare the parameter names in the two signatures. Both values are `u32`, so the compiler cannot tell whether the arguments are in the right order.",
+        r##"fn minutes_from_parts(minutes: u32, hours: u32) -> u32 {
+    hours * 60 + minutes
+}
+
+fn flight_minutes(hours: u32, minutes: u32) -> u32 {
+    todo!("Call the helper and return its result");
 }
 "##,
-        "fn encode(row: u32, column: u32) -> u32 { row * 101 + column }",
-        "fn forward(row: u32, column: u32) -> u32 { encode(row, column) }",
+        "",
+        r##"fn minutes_from_parts(minutes: u32, hours: u32) -> u32 {
+    hours * 60 + minutes
+}
+
+fn flight_minutes(hours: u32, minutes: u32) -> u32 {
+    minutes_from_parts(minutes, hours)
+}
+"##,
         [
-            "assert_eq!(forward(2, 7), encode(2, 7));",
-            "assert_eq!(forward(4, 1), encode(4, 1));",
-            "assert_eq!(forward(0, 6), encode(0, 6));",
-            "assert_eq!(forward(9, 0), encode(9, 0));",
+            "assert_eq!(flight_minutes(2, 15), 135);",
+            "assert_eq!(flight_minutes(0, 45), 45);",
+            "assert_eq!(flight_minutes(3, 0), 180);",
+            "assert_eq!(flight_minutes(1, 59), 119);",
         ],
     ),
     practice!(

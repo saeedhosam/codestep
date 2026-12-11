@@ -86,6 +86,8 @@ pub struct SavedProgress {
     pub checkpoint_popups: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing_style: Option<TypingStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_challenges_before_check: Option<bool>,
     #[serde(
         default,
         rename = "editor_theme",
@@ -103,6 +105,10 @@ impl SavedProgress {
 
     pub fn typing_style(&self) -> TypingStyle {
         self.typing_style.unwrap_or_default()
+    }
+
+    pub fn format_challenges_before_check(&self) -> bool {
+        self.format_challenges_before_check.unwrap_or_default()
     }
 
     pub fn checkpoint_popups_enabled(&self) -> bool {
@@ -217,6 +223,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             || parsed.bottom_pane_height.is_some()
             || parsed.checkpoint_popups.is_some()
             || parsed.typing_style.is_some()
+            || parsed.format_challenges_before_check.is_some()
             || parsed.app_theme.is_some())
     {
         restore_renamed_gpui_progress(&mut parsed, is_retired_gpui_slug);
@@ -252,6 +259,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             bottom_pane_height: None,
             checkpoint_popups: None,
             typing_style: None,
+            format_challenges_before_check: None,
             app_theme: None,
             courses,
         });
@@ -425,6 +433,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn challenge_formatting_is_opt_in_and_round_trips() {
+        let mut progress = parse_progress_json("{}");
+        assert!(!progress.format_challenges_before_check());
+        for enabled in [true, false] {
+            progress.format_challenges_before_check = Some(enabled);
+            let raw = serde_json::to_string(&progress).unwrap();
+            assert_eq!(
+                parse_progress_json(&raw).format_challenges_before_check(),
+                enabled
+            );
+        }
+    }
+
+    #[test]
     fn migrates_legacy_flat_progress_into_gpui_course() {
         let legacy_json = r#"{
             "selected_season": 1,
@@ -540,6 +562,7 @@ mod tests {
             bottom_pane_height: Some(240),
             checkpoint_popups: None,
             typing_style: None,
+            format_challenges_before_check: None,
             app_theme: None,
             courses,
         };
@@ -683,6 +706,7 @@ mod tests {
             app_zoom_percent: Some(90),
             checkpoint_popups: Some(false),
             typing_style: None,
+            format_challenges_before_check: None,
             app_theme: None,
             courses: HashMap::new(),
             bottom_pane_height: None,

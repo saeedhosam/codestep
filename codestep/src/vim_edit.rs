@@ -40,6 +40,7 @@ enum Command {
     AppendLine,
     Normal,
     BeginChange,
+    HoverDocs,
     Move(Motion),
     Edit(Edit),
     Undo,
@@ -98,6 +99,7 @@ fn command(mode: Mode, event: &Keystroke) -> Command {
         ("d", _, true) | (_, "D", _) => return Command::Edit(Edit::DeleteTail),
         ("i", _, true) | (_, "I", _) => return Command::InsertIndented,
         ("a", _, true) | (_, "A", _) => return Command::AppendLine,
+        ("k", _, true) | (_, "K", _) => return Command::HoverDocs,
         _ => {}
     }
     if key == "$" || typed == "$" {
@@ -359,6 +361,18 @@ impl CodeStepApp {
         self.challenge.vim_change = None;
     }
 
+    pub(crate) fn finish_vim_change_before_format(
+        &mut self,
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(change) = self.challenge.vim_change.take() {
+            editor.update(cx, |state, cx| state.unmark_text(window, cx));
+            finish_change(change, editor, window, cx);
+        }
+    }
+
     pub(crate) fn challenge_vim_enabled(&self) -> bool {
         self.challenge_is_open() && self.all_progress.typing_style() == TypingStyle::Vim
     }
@@ -464,6 +478,10 @@ impl CodeStepApp {
         match cmd {
             Command::Pass => return false,
             Command::Ignore => return true,
+            Command::HoverDocs => {
+                self.open_challenge_docs(window, cx);
+                return true;
+            }
             _ => {}
         }
         if cmd == Command::Normal
@@ -593,7 +611,7 @@ impl CodeStepApp {
                 window.dispatch_action(Box::new(Redo), cx);
                 None
             }
-            Command::Pass | Command::Ignore => unreachable!(),
+            Command::Pass | Command::Ignore | Command::HoverDocs => unreachable!(),
         };
         if let Some((r, c)) = next {
             editor.update(cx, |state, cx| {
@@ -636,6 +654,20 @@ mod tests {
             let stroke = Keystroke::parse(binding).unwrap();
             assert_eq!(command(Mode::Insert, &stroke), Command::Pass, "{binding}");
         }
+    }
+
+    #[test]
+    fn uppercase_k_only_requests_hover_in_vim_normal() {
+        let upper = key("k", Some("K"), true);
+        let lower = key("k", Some("k"), false);
+        assert_eq!(command(Mode::Normal, &upper), Command::HoverDocs);
+        assert_eq!(command(Mode::Insert, &upper), Command::Pass);
+        assert_eq!(command(Mode::Normal, &lower), Command::Move(Motion::Up));
+        assert_eq!(command(Mode::ChangePending(0), &upper), Command::Ignore);
+        assert_eq!(
+            command(Mode::Normal, &Keystroke::parse("ctrl-shift-k").unwrap()),
+            Command::Pass,
+        );
     }
 
     #[test]
