@@ -29,3 +29,9 @@ curl -fsSL https://raw.githubusercontent.com/saeedhosam/codestep/main/install.sh
 - **Build from source (development branch):** `cargo install --locked --git https://github.com/saeedhosam/codestep.git codestep` (or replace the final argument with `codestep-studio`). Use the prebuilt download if you want the latest stable version.
 - **Appearance:** JetBrainsMono Nerd Font is optional. It supplies the preferred monospace font and file icons.
 - **Running Rust lessons:** Prebuilt apps open without Rust installed. Running or checking Rust code requires [Rust](https://rustup.rs/) and the platform linker.
+
+## Optional Rust tools for challenges
+
+Challenge documentation uses `rust-analyzer`; formatting uses `rustfmt`. These are separate from CodeStep. For Rustup installations, run `rustup component add rust-analyzer rust-src rustfmt` for the toolchain you use. The matching `rust-src` component helps documentation lookups for standard-library items. With system Rust, install the equivalent tools through your system package manager.
+
+CodeStep needs to find these executables on its own `PATH`. If they work in your shell but not in the app, try launching CodeStep from that shell. Test and Submit do not require these optional tools.

@@ -41,9 +41,9 @@ fn badge(name: String) -> Badge {
         "rb_c5e01_tuple_and_unit",
         "Distinguish dimensions from a marker",
         "A layout tool rotates a panel. Define tuple struct `Dimensions(u32, u32)` in width-then-height order and a fieldless `Ready` marker.",
-        rules["Return the swapped dimensions and the marker as a pair."],
+        rules["Return a tuple `(Dimensions, Ready)` with the swapped dimensions first and the marker second."],
         example("orient(Dimensions(3, 8))", "(Dimensions(8, 3), Ready)"),
-        "Tuple struct fields use zero-based indices like .0 and .1, and a unit-like struct has no fields or parentheses.",
+        "Tuple struct fields use zero-based indices like `.0` and `.1`, and a unit-like struct has no fields or parentheses.",
         r##"// Define Dimensions and Ready above this function.
 fn orient(input: Dimensions) -> (Dimensions, Ready) {
     todo!("Replace this with your code");
