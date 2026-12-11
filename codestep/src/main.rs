@@ -1044,8 +1044,8 @@ impl CodeStepApp {
             .cloned()
             .unwrap_or_default();
         if self.all_progress.courses.contains_key(&course.slug)
-            && pacing_progress::needs_backup(&course, &saved_course)
-            && let Err(err) = storage::backup_progress_before_rust_book_v13()
+            && let Some(version) = pacing_progress::backup_version(&course, &saved_course)
+            && let Err(err) = storage::backup_progress_before_rust_book_upgrade(version)
         {
             self.catalog_error = Some(
                 format!("Cannot upgrade the Rust Book without a progress backup: {err}").into(),

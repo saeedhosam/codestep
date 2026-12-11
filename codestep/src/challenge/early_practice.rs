@@ -186,7 +186,7 @@ fn to_seconds(minutes: u32) -> u32 {
     ),
     practice!(
         "rb_c3e02_operations_challenge_leftover",
-        "rb_c3e02_operations",
+        "rb_c3e02_operations_remainder",
         "Find the unpacked items",
         "Implement fn leftover(count: u32, box_size: u32) -> u32. Return the items that won't fill a box. box_size is always positive.",
         "Use the remainder operator rather than integer division.",

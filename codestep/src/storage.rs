@@ -294,12 +294,12 @@ pub fn load_progress() -> SavedProgress {
 }
 
 /// Before changing any rows, retain an exact local copy (including unknown future fields).
-pub fn backup_progress_before_rust_book_v13() -> Result<(), StorageError> {
+pub fn backup_progress_before_rust_book_upgrade(version: u32) -> Result<(), StorageError> {
     let path = progress_path().ok_or(StorageError::UnavailableDataDir)?;
-    backup_progress_at_path(&path)
+    backup_progress_at_path(&path, version)
 }
 
-fn backup_progress_at_path(path: &Path) -> Result<(), StorageError> {
+fn backup_progress_at_path(path: &Path, version: u32) -> Result<(), StorageError> {
     use std::io::{ErrorKind, Write};
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -312,9 +312,9 @@ fn backup_progress_at_path(path: &Path) -> Result<(), StorageError> {
     };
     for generation in 0.. {
         let extension = if generation == 0 {
-            "pre-rust-book-v13.json".to_owned()
+            format!("pre-rust-book-v{version}.json")
         } else {
-            format!("pre-rust-book-v13.{generation}.json")
+            format!("pre-rust-book-v{version}.{generation}.json")
         };
         let backup = path.with_extension(extension);
         match std::fs::OpenOptions::new()
@@ -645,19 +645,25 @@ mod tests {
         let old = b"{ \"unknown-field\": true }\n";
         let later = b"{ \"unknown-field\": false }\n";
         // First launch without a saved file has nothing to back up.
-        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
         assert!(!first.exists());
 
         std::fs::write(&path, old).unwrap();
-        backup_progress_at_path(&path).unwrap();
-        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
         assert_eq!(std::fs::read(&first).unwrap(), old);
         assert!(!second.exists());
 
         std::fs::write(&path, later).unwrap();
-        backup_progress_at_path(&path).unwrap();
+        backup_progress_at_path(&path, 13).unwrap();
         assert_eq!(std::fs::read(&first).unwrap(), old);
         assert_eq!(std::fs::read(&second).unwrap(), later);
+        backup_progress_at_path(&path, 14).unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("progress.pre-rust-book-v14.json")).unwrap(),
+            later
+        );
+        assert_eq!(std::fs::read(&first).unwrap(), old);
         assert_eq!(std::fs::read(&path).unwrap(), later);
         let _ = std::fs::remove_dir_all(&dir);
     }

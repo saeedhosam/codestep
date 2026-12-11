@@ -348,7 +348,7 @@ mod tests {
 
         let records = entries(&course).collect::<Vec<_>>();
         let guided_count: usize = course.chapters.iter().map(|c| c.lessons.len()).sum();
-        assert_eq!(guided_count, 213);
+        assert_eq!(guided_count, 215);
         assert_eq!(records.len(), 192);
         assert_eq!(
             records.len(),
@@ -356,6 +356,18 @@ mod tests {
             "every challenge must have one unique, existing lesson anchor",
         );
         assert_eq!(records.iter().filter(|entry| entry.chapter < 4).count(), 36);
+        assert_eq!(
+            records
+                .iter()
+                .filter(|entry| entry.spec.after_lesson.starts_with("rb_c3e02_operations"))
+                .map(|entry| (entry.spec.id, entry.spec.after_lesson))
+                .collect::<Vec<_>>(),
+            [(
+                "rb_c3e02_operations_challenge_leftover",
+                "rb_c3e02_operations_remainder"
+            )],
+            "the three arithmetic lessons share one existing challenge at the end"
+        );
         assert_eq!(
             (4..course.chapters.len())
                 .map(|c| records.iter().filter(|entry| entry.chapter == c).count())

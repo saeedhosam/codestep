@@ -1,4 +1,4 @@
-//! Remap saved typing across the v12 lesson split and v13 source formatting.
+//! Remap saved typing across Rust Book layout and formatting changes.
 use crate::{
     build_lesson_sessions, curriculum::CourseBundle, data_types_progress, storage::CourseProgress,
 };
@@ -7,14 +7,18 @@ use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
 
 const SPLIT_VERSION: u32 = 12;
 const FORMATTED_VERSION: u32 = 13;
+const NUMERIC_SPLIT_VERSION: u32 = 14;
 
-pub(super) fn needs_backup(course: &CourseBundle, progress: &CourseProgress) -> bool {
-    course.slug == "rust-the-book"
-        && course.version >= FORMATTED_VERSION
-        && progress.bundle_version.unwrap_or(0) < FORMATTED_VERSION
+pub(super) fn backup_version(course: &CourseBundle, progress: &CourseProgress) -> Option<u32> {
+    let target = course.version.min(NUMERIC_SPLIT_VERSION);
+    (course.slug == "rust-the-book"
+        && target >= FORMATTED_VERSION
+        && progress.bundle_version.unwrap_or(0) < target)
+        .then_some(target)
 }
 
 mod formatted;
+mod numeric;
 
 // Exact v12 typing source from 06041f6, with lore and duplicate source omitted.
 static SPLIT_COURSE: LazyLock<CourseBundle> = LazyLock::new(|| {
@@ -46,6 +50,15 @@ pub(super) fn migrate<'a>(
     }
     if progress.bundle_version.is_some_and(|v| v >= course.version) {
         return Cow::Borrowed(progress);
+    }
+    if course.version >= NUMERIC_SPLIT_VERSION
+        && progress.bundle_version.unwrap_or(0) < NUMERIC_SPLIT_VERSION
+        && let Some((previous, chapter, index)) = numeric::previous_layout(course)
+    {
+        let formatted = migrate(&previous, progress);
+        return Cow::Owned(numeric::migrate(
+            course, &previous, chapter, index, &formatted,
+        ));
     }
     if course.version < FORMATTED_VERSION {
         return Cow::Owned(migrate_split(course, progress));
@@ -303,9 +316,15 @@ mod tests {
         }
 
         let migrated = migrate(&current, &progress);
-        assert_eq!(migrated.bundle_version, Some(FORMATTED_VERSION));
+        assert_eq!(migrated.bundle_version, Some(current.version));
         assert!(!files.is_empty());
-        for (ch, idx, path) in files {
+        for (ch, old_idx, path) in files {
+            let id = &SPLIT_COURSE.chapters[ch].lessons[old_idx].id;
+            let idx = current.chapters[ch]
+                .lessons
+                .iter()
+                .position(|lesson| &lesson.id == id)
+                .expect("existing lessons retain their stable IDs");
             let lesson = &current.chapters[ch].lessons[idx];
             let (sessions, _) = build_lesson_sessions(
                 &current,

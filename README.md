@@ -39,7 +39,7 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 215 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. | `cargo run` |
 | **GPUI: From Zero to Pro (HELIO-OS)** | 8 chapters · 32 guided lessons and 24 challenges, covering windows, flexbox, entities, `RenderOnce` components, overlays, focus/actions, `canvas()` visualizations, `uniform_list`, async tasks, and custom `Element`s with Zed & Delta patterns. | `cargo run` + Live Preview |
 | **Build a Rust CLI · Line Ledger** | 1 chapter · 3 guided lessons. Read a supply file, summarize its entries, add tests, and export the finished Cargo project. | `cargo run` |
 
