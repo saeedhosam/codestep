@@ -55,9 +55,9 @@ impl PreviewView {
         self.ensure_focus_handles(cx);
         let accent = self.live_props.accent_color(colors.info);
         let cards = [
-            ("Reactor Core", "3,400 kN"),
-            ("Nav Thrusters", "Aligned"),
-            ("Deep-Space Dish", "1420.4 MHz"),
+            ("Request Queue", "340 req/s"),
+            ("Render Worker", "Idle"),
+            ("Storage", "99.9% uptime"),
         ];
 
         div()
@@ -153,10 +153,10 @@ impl PreviewView {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.accent);
         let actions = [
-            ("ToggleBeacon", "ctrl-b"),
-            ("VentCoolant", "ctrl-k"),
-            ("LockBulkhead", "ctrl-l"),
-            ("ResetAlarms", "escape"),
+            ("ToggleFilter", "ctrl-b"),
+            ("Refresh", "ctrl-k"),
+            ("TogglePanel", "ctrl-l"),
+            ("ClearAlerts", "escape"),
         ];
 
         div()
@@ -167,7 +167,7 @@ impl PreviewView {
                 colors,
                 "ACTIONS & KEYBINDINGS · actions!",
                 if self.key_context_active {
-                    "Context: HelioBridge"
+                    "Context: Dashboard"
                 } else {
                     "Context: Global"
                 },
@@ -185,7 +185,7 @@ impl PreviewView {
                             .secondary()
                             .small()
                             .label(if self.key_context_active {
-                                "key_context: HelioBridge"
+                                "key_context: Dashboard"
                             } else {
                                 "key_context: Global"
                             })
@@ -243,12 +243,12 @@ impl PreviewView {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.accent);
         let commands = [
-            "Open Airlock Diagnostic",
-            "Calibrate Dorsal Dish",
-            "Toggle Telemetry Stream",
-            "Inspect Reactor Core",
-            "Switch Alert Theme",
-            "Dump Black-Box Log",
+            "Metrics: Refresh Samples",
+            "Cache: Recheck Status",
+            "Network: Ping Endpoint",
+            "Layout: Reset Panels",
+            "Logging: Toggle Requests",
+            "Logs: Export Events",
         ];
         let mut ranked: Vec<(&'static str, usize)> = commands
             .iter()
@@ -300,7 +300,7 @@ impl PreviewView {
             ))
             .child(
                 div().flex().flex_wrap().items_center().gap_1().children(
-                    ["", "air", "dish", "core", "log"]
+                    ["", "metrics", "cache", "net", "log"]
                         .into_iter()
                         .map(|preset| {
                             let active = self.palette_query == preset;
@@ -423,10 +423,10 @@ impl PreviewView {
         let colors = self.colors();
         let accent = self.live_props.accent_color(colors.info);
         let tabs = [
-            ("Telemetry", "O2: 101.3 kPa · Temp: 294 K · Pressure steady"),
-            ("Diagnostics", "All 4 hull bulkheads verified green"),
-            ("Comms", "1420.4 MHz beacon carrier locked"),
-            ("Manifest", "Cargo bay 82% · Cryo cells nominal"),
+            ("Telemetry", "API: 101 ms · Requests: 340/s · Queue: 0"),
+            ("Diagnostics", "All four service checks passed"),
+            ("Network", "Connected · 99.9% uptime"),
+            ("Storage", "Disk usage: 82% · Backups current"),
         ];
         let active = self.active_tab_idx % tabs.len();
 
@@ -585,8 +585,8 @@ impl PreviewView {
             .gap_3()
             .child(section_header(
                 colors,
-                "VECTOR RADAR · canvas() + PathBuilder",
-                &format!("Sweep {:.0}°", self.radar_sweep_deg),
+                "SCAN PLOT · canvas() + PathBuilder",
+                &format!("Angle {:.0}°", self.radar_sweep_deg),
                 accent,
             ))
             .child(
@@ -599,12 +599,12 @@ impl PreviewView {
                             .rounded(px(0.0))
                             .secondary()
                             .small()
-                            .label("Rotate Sweep +30°")
+                            .label("Rotate Selection +30°")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.radar_sweep_deg = (this.radar_sweep_deg + 30.0) % 360.0;
                                 this.push_event(
                                     "Canvas",
-                                    format!("Radar sweep -> {:.0}°", this.radar_sweep_deg),
+                                    format!("Selection angle → {:.0}°", this.radar_sweep_deg),
                                     cx,
                                 );
                             })),
@@ -614,12 +614,12 @@ impl PreviewView {
                             .rounded(px(0.0))
                             .secondary()
                             .small()
-                            .label("Next Blip")
+                            .label("Next Point")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.radar_selected_blip = (this.radar_selected_blip + 1) % 4;
                                 this.push_event(
                                     "Canvas",
-                                    format!("Highlighted blip #{}", this.radar_selected_blip + 1),
+                                    format!("Selected point #{}", this.radar_selected_blip + 1),
                                     cx,
                                 );
                             })),
@@ -654,7 +654,7 @@ impl PreviewView {
                             }
                         }
 
-                        // Filled sweep wedge
+                        // Filled selection wedge
                         let mut wedge = PathBuilder::fill();
                         wedge.move_to(point(cx_pt, cy_pt));
                         wedge.line_to(point(
@@ -852,7 +852,7 @@ impl PreviewView {
         let tracked = self.gauge_bounds.clone();
         let hover_pct = self.gauge_hover_pct;
         let readout = match hover_pct {
-            Some(pct) => format!("{pct:.1}% · {:.1} kPa", 70.0 + pct * 0.45),
+            Some(pct) => format!("{pct:.1}% · {:.1} ms", 70.0 + pct * 0.45),
             None => "Move cursor across gauge bar".to_string(),
         };
 
@@ -1145,7 +1145,7 @@ impl PreviewView {
                                                     .child(
                                                         div().text_color(rgb(colors.text)).child(
                                                             format!(
-                                                                "Frame #{idx:05} · Bus sample OK"
+                                                                "Frame #{idx:05} · Sample received"
                                                             ),
                                                         ),
                                                     ),
@@ -1193,7 +1193,7 @@ impl PreviewView {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let n = this.sticky_logs.len() + 1;
                                 this.sticky_logs
-                                    .push(format!("[04:{n:02}] Telemetry packet #{n} verified"));
+                                    .push(format!("[04:{n:02}] Service sample #{n} received"));
                                 if this.sticky_follow {
                                     this.sticky_scroll.scroll_to_bottom();
                                 }
@@ -1285,12 +1285,12 @@ impl PreviewView {
                             .rounded(px(0.0))
                             .primary()
                             .small()
-                            .label("Start cx.spawn Scan")
+                            .label("Start Background Check")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.async_running = true;
                                 this.async_progress = 0;
-                                this.async_status = "Scanning hull sectors...".to_string();
-                                this.push_event("Async", "Spawned background scan Task<()>", cx);
+                                this.async_status = "Checking services…".to_string();
+                                this.push_event("Async", "Spawned background check Task<()>", cx);
                                 this.async_task = Some(cx.spawn(async move |weak, cx| {
                                     for step in 1..=10 {
                                         cx.background_executor()
@@ -1302,7 +1302,7 @@ impl PreviewView {
                                                 if step == 10 {
                                                     view.async_running = false;
                                                     view.async_status =
-                                                        "Scan complete (100%)".to_string();
+                                                        "Checks complete (100%)".to_string();
                                                     view.push_event(
                                                         "Async",
                                                         "cx.spawn task completed",
@@ -1386,7 +1386,7 @@ impl PreviewView {
             ))
             .child(
                 div().flex().flex_wrap().gap_1().children(
-                    ["o2", "airlock", "dish", "reactor", "clear"]
+                    ["api", "queue", "storage", "render", "clear"]
                         .into_iter()
                         .map(|q| {
                             let active = self.search_query == q;
@@ -1418,10 +1418,10 @@ impl PreviewView {
                                                 return;
                                             }
                                             let catalog = [
-                                                "O2-SCRUBBER-01 (Deck A)",
-                                                "AIRLOCK-B-SEAL (Deck B)",
-                                                "DORSAL-DISH-1420 (Roof)",
-                                                "REACTOR-MK9 (Engineering)",
+                                                "API gateway",
+                                                "Background queue",
+                                                "Storage service",
+                                                "Render worker",
                                             ];
                                             view.search_results = catalog
                                                 .iter()
@@ -1558,7 +1558,7 @@ impl PreviewView {
             .child(section_header(
                 colors,
                 "MULTI-WINDOW COORDINATION",
-                &format!("Power {}%", self.multi_win_power),
+                &format!("Utilization {}%", self.multi_win_power),
                 tone,
             ))
             .child(
@@ -1590,7 +1590,7 @@ impl PreviewView {
                             .rounded(px(0.0))
                             .secondary()
                             .small()
-                            .label("Cycle Power +10%")
+                            .label("Cycle Utilization +10%")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.multi_win_power = if this.multi_win_power >= 100 {
                                     60
@@ -1599,7 +1599,7 @@ impl PreviewView {
                                 };
                                 this.push_event(
                                     "MultiWindow",
-                                    format!("Shared Entity power = {}%", this.multi_win_power),
+                                    format!("Shared utilization = {}%", this.multi_win_power),
                                     cx,
                                 );
                             })),
@@ -1607,7 +1607,7 @@ impl PreviewView {
             )
             .child(
                 div().flex().flex_wrap().gap_2().children(
-                    ["Window #1 · Bridge", "Window #2 · Cryo Bay"]
+                    ["Window #1 · Overview", "Window #2 · Details"]
                         .into_iter()
                         .map(|win_title| {
                             div()
@@ -1630,16 +1630,16 @@ impl PreviewView {
                                 )
                                 .child(div().text_xs().text_color(rgb(tone)).child(
                                     if self.multi_win_alert {
-                                        "RED ALERT · Synced"
+                                        "HIGH CONTRAST · Synced"
                                     } else {
-                                        "Nominal · Synced"
+                                        "Healthy · Synced"
                                     },
                                 ))
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(rgb(colors.muted))
-                                        .child(format!("Core Power: {}%", self.multi_win_power)),
+                                        .child(format!("Utilization: {}%", self.multi_win_power)),
                                 )
                         }),
                 ),
@@ -1758,7 +1758,7 @@ impl PreviewView {
         let accent = self.live_props.accent_color(colors.info);
         let eff_w = self.effective_viewport_width(window);
         let compact = eff_w < 440.0;
-        let sectors = ["All Sectors", "Life Support", "Airlock-B", "Dorsal Dish"];
+        let sectors = ["All Services", "API Gateway", "Background Queue", "Storage"];
         let active_sector = sectors[self.capstone_filter % sectors.len()];
         let series: Vec<f32> = if !self.live_props.numeric_series.is_empty() {
             self.live_props.numeric_series.clone()
@@ -1783,7 +1783,7 @@ impl PreviewView {
             )
             .child(section_header(
                 colors,
-                "CAPSTONE · HELIO-OS MISSION CONSOLE",
+                "CAPSTONE · SERVICE DASHBOARD",
                 &format!("{active_sector} · {eff_w:.0}px"),
                 accent,
             ))
@@ -1806,7 +1806,7 @@ impl PreviewView {
                                     .secondary()
                                     .small()
                                     .icon(IconName::ChevronDown)
-                                    .label(format!("Sector: {active_sector}"))
+                                    .label(format!("Service: {active_sector}"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.capstone_filter_open = !this.capstone_filter_open;
                                         cx.notify();
@@ -1857,7 +1857,7 @@ impl PreviewView {
                                                                 this.capstone_filter_open = false;
                                                                 this.push_event(
                                                                     "Capstone",
-                                                                    format!("Sector -> {s}"),
+                                                                    format!("Service -> {s}"),
                                                                     cx,
                                                                 );
                                                             }),
@@ -1901,7 +1901,7 @@ impl PreviewView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(accent))
-                                    .child("Telemetry Stream"),
+                                    .child("Metrics Stream"),
                             )
                             .child(
                                 canvas(
@@ -1959,7 +1959,7 @@ impl PreviewView {
                                                     .text_xs()
                                                     .text_color(rgb(colors.text))
                                                     .child(format!(
-                                                        "[{active_sector}] Packet #{i:04}"
+                                                        "[{active_sector}] Sample #{i:04}"
                                                     ))
                                                     .child(
                                                         div()

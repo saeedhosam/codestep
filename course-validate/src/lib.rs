@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 pub const DEFAULT_GPUI_CARGO_TOML: &str = r#"[package]
-name = "helio-os"
+name = "gpui-dashboard"
 version = "0.1.0"
 edition = "2024"
 
@@ -1396,7 +1396,7 @@ mod tests {
 
     #[test]
     fn validates_slugs() {
-        assert!(is_valid_slug("helio-os"));
+        assert!(is_valid_slug("gpui-dashboard"));
         assert!(is_valid_slug("rust_cli_101"));
         assert!(is_valid_slug("Course01"));
 

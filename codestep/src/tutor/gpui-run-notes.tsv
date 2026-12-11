@@ -1,32 +1,32 @@
-g1e01	Open the HELIO-07 desktop window (720x460) showing the dark bridge canvas and Flight Deck A header rendered by BridgeShell::render.
-g1e02	Inspect the Taffy flexbox split: the top bar pins Ship Name left and ORBIT: LEO-412 right, while the 200px sidebar sits beside a flex_1 main panel.
-g1e03	Confirm semantic HelioTheme tokens style the canvas, panel borders, cyan orbit badge, and FontWeight::SEMIBOLD headings across both src/theme.rs and src/main.rs.
-g1e04	Observe the three subsystem rows rendered via .children(...) and the Airlock-B Seal warning border and CHECK SEAL badge produced by .when and .when_some.
-g2e01	Click any subsystem row in the preview or native window to move the cyan selection border, then click Toggle to flip its status and trigger cx.notify().
-g2e02	Click rows and Toggle to dispatch store.update(cx, ...) calls into src/state.rs TelemetryStore; cx.observe refreshes the online count and list immediately.
-g2e03	Select rows and toggle power to watch TelemetryStore emit BridgeEvent::Selected and BridgeEvent::Toggled into the sidebar EVENT BUS feed via cx.subscribe.
-g2e04	Click STANDARD / LOCKDOWN in the header to run cx.update_global::<MissionConfig, _> and watch observe_global repaint the amber alert border immediately.
-g3e01	CodeStep's Live Hot-Reload Preview opens automatically here. As you edit `src/components/badge.rs`, watch the three `StatusBadge` pills update with Nominal, Caution (compact), and Critical styling, then launch `Run App` to verify the compiled binary.
-g3e02	Observe `PanelCard` mounting its `header_slot` badge on the right of the header and stacking `.child(...)` plus `.children(...)` inside the body container in the Live Hot-Reload Preview.
-g3e03	Click the Deflector Shield `TogglePill` and the ECO/CRUISE/BOOST `SegmentedControl` in the Live Hot-Reload Preview. Each click invokes your `cx.listener(...)` closure and updates the header badge tone live.
-g3e04	Switch the Live Hot-Reload Preview's Viewport density pill between Compact, Panel, and Full (or resize the `Run App` window) to watch the layout transition across stacked, 2-pane, and 3-pane desktop breakpoints.
-g4e01	Open the Sector dropdown in the Live Hot-Reload Preview, hover rows without bleeding through to the card underneath, and click outside the menu to verify `.occlude()`, `cx.stop_propagation()`, and `.on_mouse_down_out(...)` dismissal.
-g4e02	Hover Beacon Info in the Live Hot-Reload Preview to reveal the zero-shift `.tooltip(...)` view, then click it to attach the `anchored()` popover cleanly with `.snap_to_window()` clamping.
-g4e03	Click Purge Thrusters to focus the priority-15 modal backdrop, then test Cancel, Confirm Purge, clicking the dimmed scrim, or pressing `Escape` to confirm input occlusion and focus restoration.
-g4e04	Switch sectors, confirm a purge, and click Emit Warning in the Live Hot-Reload Preview to push severity-colored toasts into the priority-20 stack and watch the 3-toast cap evict older entries.
-g5e01	Click any telemetry pane in the preview or launched GPUI window to move keyboard focus via `window.focus(&handle, cx)`. The focused card lights up with a cyan 2 px border ring while the header updates to show the active `FocusHandle` owner.
-g5e02	Focus a panel and press `Tab` or `Shift-Tab` to cycle across tab stops, then press `Ctrl+Enter` to dispatch `helio::ToggleArm`. The header prints the focused panel alongside the last action handled inside the `"BridgeConsole"` key context.
-g5e03	Press `Ctrl+K` to open the floating Zed-style Command Palette. Type characters such as `vent` or `ping` to watch `fuzzy_score` re-rank commands live, use `Up`/`Down` and `Enter` to run one, or press `Esc` / click outside to restore console focus.
-g5e04	Press `Ctrl+L` at any time to toggle the capture-phase console lock (`cx.stop_propagation()`), blocking child shortcuts with a crimson banner. When unlocked, click or focus the tab bar and press `Left`, `Right`, or `1`–`3` to switch tabs during bubble dispatch.
-g6e01	Inspect the Delta-style Telemetry Radar painted inside `canvas()`. Toggle `Grid: ON/OFF` to show or hide the stroked `PathBuilder` range rings, and click `Sector` to rotate the closed `PathBuilder::fill()` scanner wedge across the four GPU quad blips.
-g6e02	Click `Push Sample` to stream new values into the 16-point rolling window, or `Spike Surge` to inject a 94 kPa spike. Watch the normalized sparkline polyline and area fill scroll together while threshold bars switch from emerald to amber or crimson.
-g6e03	Move the cursor horizontally across the sparkline canvas to scrub the inspection crosshair. `MouseMoveEvent.position` is converted with `f32::from(...)` against the prepaint `Bounds<Pixels>`, snapping an amber marker onto the nearest vertex and updating the header readout.
-g6e04	Watch the radar scanner sweep smoothly at display refresh rate driven by `cx.on_next_frame(window, ...)` and `Instant` delta-time. Click `Pause Sweep` to stop scheduling next-frame callbacks so idle GPU demand drops to zero, then click `Resume Sweep` to restart without a time jump.
-g7e01	The preview renders a virtualized 10,000-row HELIO-OS telemetry feed via `uniform_list`. Only rows visible inside the viewport are materialized each frame, keeping scrolling smooth at 120 FPS. Click Jump Top or Jump Bottom to move via `UniformListScrollHandle` (`ScrollStrategy::Top` / `Bottom`).
-g7e02	Scrolling the log feed triggers `on_scroll` with a `ScrollEvent`, updating the live wheel delta readout and sticky-follow badge. Scrolling upward pauses `auto_follow` so you can inspect older packets; clicking Jump Bottom or scrolling back to the end re-engages bottom tailing.
-g7e03	Clicking Sync Telemetry spawns a `cx.spawn` foreground coordinator that offloads batch generation to `cx.background_spawn` without blocking the UI thread. Click Cancel Sync mid-flight to drop `sync_task`, immediately cancelling the `Task<()>` before it commits back through `WeakEntity<Self>`.
-g7e04	Rapidly clicking filter chips increments the search generation and replaces `search_task`, dropping the prior timer task before its 120 ms debounce fires. Only the final settled query runs on the background pool and updates the filtered telemetry list.
-g8e01	Two custom `MeterBar` elements render reactor load and coolant flow directly through GPUI's 3-phase `Element` pipeline (`request_layout`, `prepaint`, `paint`) with zero wrapper `Div` allocations. Hover a bar to trigger its `Hitbox` highlight, and adjust values with the step buttons.
-g8e02	Two independent native windows—Bridge Console and Power Inspector—observe one shared `Entity<MissionStore>`. Adjusting reactor thrust or toggling cooldown in either window calls `cx.notify()` on the store and immediately updates both windows in sync.
-g8e03	Terminal output prints the deterministic `TelemetryState::apply` transition checks before opening the Bridge Console window. Running `cargo test` executes the decoupled `#[cfg(test)]` unit suite in milliseconds without a display server, while `lore` documents `#[gpui::test]` with `TestAppContext`.
-g8e04	The HELIO-OS Mission Console capstone unites theme tokens, a decoupled `MissionModel`, reusable `RenderOnce` badges, custom `MeterBar` elements, a `canvas()` sparkline, a `deferred` filter dropdown, a command palette, `uniform_list` 10,000-row logs, and async telemetry ticks.
+g1e01	Run App. A desktop window opens with an Operations Dashboard heading. Resize it and check that its root surface fills the window.
+g1e02	Resize the window down and back up. The header stays aligned, the sidebar starts at 200 px, and the main panel takes the remaining width.
+g1e03	Run App and identify which surfaces, borders, and headings share theme tokens. Make a temporary token change and confirm that all its consumers update.
+g1e04	Run App. Confirm all three rows render and only the one with a warning has the badge and warning border.
+g2e01	Click one row, then another. The selection border moves; toggling the selected row refreshes its status without selecting a different one.
+g2e02	Select and toggle rows. The list and active count should agree immediately after every update.
+g2e03	Select a row and then toggle it. The feed should distinguish the two actions, and the status should still reflect the store.
+g2e04	Toggle the header mode. The alert styling changes immediately without reopening the window or replacing the root entity.
+g3e01	Compare the three badge tones and the compact variant in preview; Run App and verify the same hierarchy.
+g3e02	Inspect the header accessory and body rows. Confirm a single child and multiple children render in the order supplied.
+g3e03	Click the toggle and each segment. The control selection and header indicator should agree, with independent changes remaining independent.
+g3e04	Use the preview density options or resize Run App around 760 and 1080 px. Confirm the center remains usable even when a side pane enters.
+g4e01	Open the selector, choose an option, then reopen and click outside. Verify the underlying panel does not respond to clicks on the menu.
+g4e02	Hover the information control, click to open it, and resize the window. The two interactions stay distinct and the popover stays within the window.
+g4e03	Open the confirmation. Cancel or use Escape without changing state, then confirm once and verify the saved focus and intended result.
+g4e04	Generate four notifications by using the filter, confirmation, and warning controls. Verify the oldest disappears and keyboard input stays with the active view.
+g5e01	Click different panes. Exactly the focused pane gets the ring, and the header identifies the same region.
+g5e02	Focus a pane and cycle with Tab and Shift-Tab. Use Ctrl+Enter in the dashboard and verify the header identifies both the focused pane and the action.
+g5e03	Press Ctrl+K, type part of a command, and navigate with Up or Down. Verify Enter runs the highlighted command and Escape closes without running one.
+g5e04	Toggle the input lock with Ctrl+L. In the unlocked state, focus tabs and navigate with Left, Right, or 1–3. Confirm that the lock blocks those child shortcuts.
+g6e01	Toggle the grid and advance the scan region. Rings, wedge, and markers stay aligned when the window is resized.
+g6e02	Push samples and inject a spike. Verify the sample window rolls forward, the plot fills correctly, and the threshold style matches the original value.
+g6e03	Move across the chart and past its left and right edges. The marker stays in range and the header value follows the selected point.
+g6e04	Pause the sweep; it should stop changing. After waiting, resume and verify that it continues without a large positional jump.
+g7e01	Scroll in the 10,000-row log and use Jump Top and Jump Bottom. Resize to a shorter window and verify the list stays inside it.
+g7e02	Scroll up while new log rows arrive; the view stays put. Jump to the end and confirm later rows follow automatically again.
+g7e03	Start a sync and see that the UI still responds. Cancel a sync before it completes; then let a subsequent sync finish and verify only that one commits.
+g7e04	Change filters quickly several times, then stop. The results must match the last selected filter, not an earlier search that completed later.
+g8e01	Hover a meter and adjust its value. Its hit area stays aligned, and the filled width changes without disturbing the neighboring UI.
+g8e02	Run App to see both windows. Change a value in each and confirm the other updates; move or close one window independently.
+g8e03	Read the terminal transition checks and run the unit tests. Add a boundary-case test for the reducer before trying to test desktop behavior.
+g8e04	Run the dashboard and review the same workflow with mouse and keyboard: filter the log, inspect the chart, resize the window, and confirm background updates do not steal focus or scroll.

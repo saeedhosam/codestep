@@ -12,12 +12,21 @@ use gpui_component::{
 
 impl CodeStepApp {
     pub(crate) fn render_settings_button(&self, cx: &mut Context<Self>) -> Button {
+        self.settings_button(cx).label("Settings")
+    }
+
+    pub(crate) fn render_settings_icon_button(&self, cx: &mut Context<Self>) -> Button {
+        self.settings_button(cx)
+            .accessibility_label("Settings")
+            .tooltip("Settings")
+    }
+
+    fn settings_button(&self, cx: &mut Context<Self>) -> Button {
         Button::new("open-settings")
             .rounded(px(0.0))
             .small()
             .ghost()
             .icon(IconName::Settings)
-            .label("Settings")
             .on_click(cx.listener(|this, _, window, cx| {
                 this.settings_open = true;
                 this.selector_open = false;

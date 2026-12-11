@@ -1,4 +1,4 @@
-//! Checkpoint guidance for the bundled GPUI (HELIO-OS) course.
+//! Checkpoint guidance for the bundled GPUI Fundamentals course.
 
 use super::{CheckpointRegion, Guidance, Run, collect_ordered_checkpoints, finish_run_guidance};
 use crate::typing::TypingSession;
@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn every_gpui_lesson_has_valid_checkpoints_and_unique_run_note() {
         let course = codestep::courses::bundled_course(DEFAULT_GPUI_COURSE_SLUG)
-            .expect("gpui-helio-os must be bundled");
+            .expect("GPUI Fundamentals must be bundled");
         let mut seen_run_notes = HashSet::new();
         let mut covered = 0;
 

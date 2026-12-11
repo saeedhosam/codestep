@@ -15,7 +15,7 @@
 
 ## Curriculum & Content Guardrails
 - **PC/Desktop-only scope:** Exclude mobile-only gestures (swipe-to-archive, pull-to-refresh).
-- **Story voice:** Write lesson `lore` as crisp, plain-English sci-fi dialogue scenes (`VEX:`, `SERA:`, short `[stage beats]`) for **HELIO-OS** (*The Martian* × *Outer Wilds* × *Portal*) — never use pretentious archaic prose or `"you want to..."`.
+- **Teaching voice:** Use plain-English goals and real programming terms. Explain why a GPUI pattern matters, then tell the learner what to observe when they run it.
 - **Code formatting & order:** Lesson snippets must follow standard `rustfmt` layout in logical top-to-bottom order (`/// @static` `use` imports → `/// @static` blank spacer → structs/actions → `impl`), with consistent plain `()` delimiters.
 - **Runnable-matches-authored invariant:** What the user runs must strictly match what they have written or seen up to that lesson. A runnable binary lesson needs a real `fn main()`; a GPUI binary starts with `gpui_platform::application().run(...)`. `PreviewView` must not display features or data ahead of the authored lesson.
 

@@ -1,14 +1,19 @@
 //! Challenge presentation only. Entry selection, persistence, and checks live in the parent.
-use super::ChallengeEntry;
-use crate::{CodeStepApp, chrome, layout::LayoutMetrics, shortcuts};
+use crate::{
+    CodeStepApp, chrome,
+    layout::LayoutMetrics,
+    sandbox::guessing_game::{CheckMode, CheckResult, HiddenStatus},
+};
 use gpui::{
-    Context, Div, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton, ScrollHandle,
+    AnyElement, Context, Div, Focusable as _, FontWeight, IntoElement, MouseButton, ScrollHandle,
     Window, div, prelude::*, px, rgb,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Editor, RopeExt};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
+
+mod brief;
 
 const BRIEF_BREAKPOINT: f32 = 1000.0;
 
@@ -20,15 +25,6 @@ fn brief_beside(width: f32, scale: f32) -> bool {
 
 fn brief_height(height: f32) -> f32 {
     (height * 0.25).clamp(112.0, 180.0)
-}
-
-fn output_height(height: f32, lines: usize, scale: f32) -> f32 {
-    let available = (height * 0.32).clamp(138.0, 300.0);
-    // Keep short feedback compact, but let diagnostics take a meaningful
-    // fraction of the viewport, including at the app's minimum height.
-    ((58.0 + 19.0 * lines.min(25) as f32) * scale)
-        .max(76.0)
-        .min(available)
 }
 
 fn panel(app_colors: &chrome::AppPalette) -> Div {
@@ -70,6 +66,74 @@ fn heading(app_colors: &chrome::AppPalette, icon: IconName, title: &'static str)
         .child(title)
 }
 
+fn section_title(app_colors: &chrome::AppPalette, title: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_xs()
+        .text_color(rgb(app_colors.accent))
+        .child(title)
+}
+
+fn value_block(app_colors: &chrome::AppPalette, label: &'static str, value: String) -> Div {
+    div()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .px_2()
+        .py_1()
+        .bg(rgb(app_colors.canvas))
+        .text_xs()
+        .child(div().text_color(rgb(app_colors.muted)).child(label))
+        .children(value.split_terminator('\n').map(|line| {
+            div()
+                .whitespace_normal()
+                .child(if line.is_empty() { " " } else { line }.to_owned())
+        }))
+        .when(value.is_empty(), |el| el.child("(empty)"))
+}
+
+fn render_diagnostic_line(
+    result: Option<&CheckResult>,
+    index: usize,
+    line: &str,
+    cx: &mut Context<CodeStepApp>,
+) -> AnyElement {
+    if let Some((row, col)) = result.and_then(|r| r.diagnostic_location(line)) {
+        return Button::new(("challenge-diagnostic", index))
+            .ghost()
+            .small()
+            .label(line.trim().to_owned())
+            .accessibility_label(format!("Go to line {}, column {}", row + 1, col + 1))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(editor) = &this.challenge.editor {
+                    editor.update(cx, |state, cx| {
+                        let rope = state.text();
+                        if row < rope.lines_len() {
+                            let line = rope.slice_line(row).to_string();
+                            let byte = line
+                                .char_indices()
+                                .nth(col)
+                                .map_or(line.trim_end_matches('\r').len(), |(offset, _)| offset);
+                            let pos = rope.offset_to_position(rope.line_start_offset(row) + byte);
+                            state.set_cursor_position(pos, window, cx);
+                            window.focus(&state.focus_handle(cx), cx);
+                        }
+                    });
+                }
+            }))
+            .into_any_element();
+    }
+
+    // Preserve indentation and caret placement. Wide excerpts scroll sideways.
+    div()
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .child(if line.is_empty() { " " } else { line }.to_owned())
+        .into_any_element()
+}
+
 impl CodeStepApp {
     pub(crate) fn render_challenge(
         &self,
@@ -94,9 +158,9 @@ impl CodeStepApp {
         let gap = px(metrics.panel_gap);
         let editor = self.render_challenge_editor(checking, passed);
         let brief = self
-            .render_challenge_brief(active, cx)
+            .render_challenge_brief(active, window, cx)
             .when(wide, |el| {
-                let w = (metrics.vp_w * 0.32).clamp(308.0, 450.0);
+                let w = (metrics.vp_w * 0.35).clamp(340.0 * scale, 500.0 * scale);
                 el.w(px(w)).flex_shrink_0().h_full()
             })
             .when(!wide, |el| {
@@ -125,14 +189,6 @@ impl CodeStepApp {
             .bg(rgb(app_colors.canvas))
             .text_color(rgb(app_colors.text))
             .font_family(self.code_font_family)
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if shortcuts::is_run_key(&event.keystroke) {
-                    cx.stop_propagation();
-                    if !event.is_held {
-                        this.check_challenge(cx);
-                    }
-                }
-            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -147,7 +203,8 @@ impl CodeStepApp {
             .children(self.render_progress_warning("challenge-progress-warning"))
             .child(work_area)
             .when(checking || self.challenge.result.is_some(), |el| {
-                el.child(self.render_challenge_output(height, scale, checking, window, cx))
+                let content = self.render_challenge_output(checking, window, cx);
+                el.child(self.render_bottom_pane(height, content, cx))
             })
     }
 
@@ -178,95 +235,35 @@ impl CodeStepApp {
             )
             .when_some(self.challenge.editor.as_ref(), |el, editor| {
                 el.child(
-                    div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
-                        Editor::new(editor)
-                            .text_size(px(self.scaled_code_font()))
-                            .readonly(checking)
-                            .bordered(false)
-                            .appearance(false)
-                            .h_full(),
-                    ),
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(
+                            Editor::new(editor)
+                                .text_size(px(self.scaled_code_font()))
+                                .readonly(checking)
+                                .bordered(false)
+                                .appearance(false)
+                                .h_full(),
+                        )
+                        .when(
+                            self.challenge_vim_enabled()
+                                && matches!(
+                                    self.challenge.vim_mode,
+                                    crate::vim_edit::Mode::Normal
+                                        | crate::vim_edit::Mode::ChangePending(_)
+                                ),
+                            |el| el.child(self.vim_block_cursor(editor.clone())),
+                        ),
                 )
             })
     }
 
-    fn render_challenge_brief(&self, active: ChallengeEntry, cx: &mut Context<Self>) -> Div {
-        let app_colors = self.app_palette();
-        let shown = self.challenge.hints_visible;
-        let hints = active.spec.hints;
-        panel(app_colors)
-            .child(
-                header(app_colors)
-                    .child(heading(app_colors, IconName::BookOpen, "Challenge brief"))
-                    .when(!hints.is_empty(), |el| {
-                        el.child(
-                            Button::new("challenge-hint")
-                                .rounded(px(0.0))
-                                .ghost()
-                                .xsmall()
-                                .label(if shown >= hints.len() {
-                                    "Hide hints"
-                                } else if shown > 0 {
-                                    "Next hint"
-                                } else {
-                                    "Show hint"
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.challenge.hints_visible =
-                                        if shown >= hints.len() { 0 } else { shown + 1 };
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .gap_3()
-                    .p_3()
-                    .pr_4()
-                    .overflow_y_scrollbar()
-                    .id(("challenge-brief-scroll", active.number))
-                    .child(
-                        div()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(active.spec.title),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .whitespace_normal()
-                            .child(active.spec.prompt),
-                    )
-                    .children(hints.iter().take(shown).enumerate().map(|(i, hint)| {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .border_t_1()
-                            .border_color(rgb(app_colors.line))
-                            .pt_2()
-                            .text_sm()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(app_colors.accent))
-                                    .child(format!("Hint {}", i + 1)),
-                            )
-                            .child(*hint)
-                    })),
-            )
-    }
-
     fn render_challenge_output(
         &self,
-        height: f32,
-        scale: f32,
         checking: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -281,28 +278,26 @@ impl CodeStepApp {
             .read(cx)
             .clone();
         let result = self.challenge.result.as_ref();
-        let (status, color) = if checking {
-            ("Checking…", app_colors.muted)
-        } else if result.is_some_and(|r| r.passed) {
-            ("Passed", app_colors.success)
+        let mode = self.challenge_running_mode.or(self.challenge_feedback_mode);
+        let title = if mode == Some(CheckMode::Submit) {
+            "Submission results"
         } else {
-            ("Needs attention", app_colors.warning)
+            "Test results"
         };
-        let message = result.map_or("Compiling and checking your draft…", |r| {
-            r.message.as_str()
-        });
-        let comparisons = result.into_iter().flat_map(|r| &r.comparisons);
-        let lines = message.lines().count() + 3 * comparisons.clone().count();
+        let (status, color) = match (checking, mode, result.map(|r| r.passed)) {
+            (true, Some(CheckMode::Submit), _) => ("Submitting…", app_colors.muted),
+            (true, _, _) => ("Testing…", app_colors.muted),
+            (_, Some(CheckMode::Submit), Some(true)) => ("Passed", app_colors.success),
+            (_, _, Some(true)) => ("Visible tests passed", app_colors.success),
+            _ => ("Needs attention", app_colors.warning),
+        };
+        let message = result.map_or("Compiling your draft…", |r| r.message.as_str());
+        let diagnostics = result.and_then(|r| r.compiler_diagnostics.as_deref());
         panel(app_colors)
-            .h(px(output_height(height, lines, scale)))
-            .flex_shrink_0()
+            .size_full()
             .child(
                 header(app_colors)
-                    .child(heading(
-                        app_colors,
-                        IconName::SquareTerminal,
-                        "Check output",
-                    ))
+                    .child(heading(app_colors, IconName::SquareTerminal, title))
                     .child(div().text_color(rgb(color)).child(status)),
             )
             .child(
@@ -327,62 +322,68 @@ impl CodeStepApp {
                             .overflow_scroll()
                             .track_scroll(&scroll)
                             .text_sm()
-                            .children(comparisons.map(|comparison| {
-                                div()
-                                    .mb_2()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(comparison.case.clone()),
-                                    )
-                                    .child(format!("Expected  {}", comparison.expected))
-                                    .child(format!("Actual    {}", comparison.actual))
-                            }))
-                            .children(message.lines().enumerate().map(|(index, line)| {
-                                if let Some((row, col)) =
-                                    result.and_then(|r| r.diagnostic_location(line))
-                                {
-                                    return Button::new(("challenge-diagnostic", index))
-                                        .ghost()
-                                        .small()
-                                        .label(line.trim().to_owned())
-                                        .accessibility_label(format!(
-                                            "Go to line {}, column {}",
-                                            row + 1,
-                                            col + 1
+                            .gap_2()
+                            .when_some(result.filter(|r| r.visible_total > 0), |el, result| {
+                                el.child(section_title(app_colors, "Visible test results").child(
+                                    format!(
+                                        " · {}/{} passed",
+                                        result.visible_passed, result.visible_total
+                                    ),
+                                ))
+                            })
+                            .children(result.into_iter().flat_map(|r| &r.comparisons).map(
+                                |comparison| {
+                                    div()
+                                        .mb_1()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(comparison.case.clone()),
+                                        )
+                                        .child(value_block(
+                                            app_colors,
+                                            "Expected",
+                                            comparison.expected.clone(),
                                         ))
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if let Some(editor) = &this.challenge.editor {
-                                                editor.update(cx, |state, cx| {
-                                                    let rope = state.text();
-                                                    if row < rope.lines_len() {
-                                                        let line = rope.slice_line(row).to_string();
-                                                        let byte =
-                                                            line.char_indices().nth(col).map_or(
-                                                                line.trim_end_matches('\r').len(),
-                                                                |(offset, _)| offset,
-                                                            );
-                                                        let pos = rope.offset_to_position(
-                                                            rope.line_start_offset(row) + byte,
-                                                        );
-                                                        state.set_cursor_position(pos, window, cx);
-                                                        window.focus(&state.focus_handle(cx), cx);
-                                                    }
-                                                });
-                                            }
-                                        }))
-                                        .into_any_element();
-                                }
-                                // Preserve indentation and caret placement in Rust
-                                // diagnostics. Wide code excerpts scroll sideways.
-                                div()
-                                    .flex_shrink_0()
-                                    .whitespace_nowrap()
-                                    .child(if line.is_empty() { " " } else { line }.to_owned())
-                                    .into_any_element()
-                            })),
+                                        .child(value_block(
+                                            app_colors,
+                                            "Actual",
+                                            comparison.actual.clone(),
+                                        ))
+                                },
+                            ))
+                            .when_some(result.and_then(|r| r.hidden.as_ref()), |el, hidden| {
+                                let (text, color) = match hidden {
+                                    HiddenStatus::Passed => ("Passed", app_colors.success),
+                                    HiddenStatus::Failed => ("Needs attention", app_colors.warning),
+                                };
+                                el.child(section_title(app_colors, "Unseen checks").child(
+                                    div().text_color(rgb(color)).child(format!(" · {text}")),
+                                ))
+                            })
+                            .when(!message.trim().is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_sm()
+                                        .whitespace_normal()
+                                        .child(message.to_owned()),
+                                )
+                            })
+                            .when(diagnostics.is_some(), |el| {
+                                el.child(section_title(app_colors, "Rust compiler diagnostics"))
+                            })
+                            .children(
+                                diagnostics
+                                    .into_iter()
+                                    .flat_map(str::lines)
+                                    .enumerate()
+                                    .map(|(index, line)| {
+                                        render_diagnostic_line(result, index, line, cx)
+                                    }),
+                            ),
                     )
                     .vertical_scrollbar(&scroll)
                     .horizontal_scrollbar(&scroll),
@@ -399,8 +400,5 @@ mod tests {
         assert!(brief_beside(1280.0, 1.0));
         assert!(!brief_beside(760.0, 1.0));
         assert!(!brief_beside(1280.0, 1.5));
-        assert!(brief_height(520.0) + output_height(520.0, 80, 1.0) < 310.0);
-        assert!(output_height(740.0, 80, 1.0) > output_height(520.0, 80, 1.0));
-        assert!(output_height(740.0, 2, 1.0) < output_height(740.0, 80, 1.0));
     }
 }

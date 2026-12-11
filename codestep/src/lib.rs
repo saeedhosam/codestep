@@ -2,6 +2,7 @@ pub mod courses;
 pub mod curriculum;
 pub mod diff;
 pub mod editor_kit;
+pub mod gpui_progress;
 pub mod layout;
 pub mod lore;
 pub mod sandbox;

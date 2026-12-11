@@ -1,5 +1,6 @@
 use crate::CodeStepApp;
 use crate::layout::LayoutMetrics;
+use crate::sandbox::guessing_game::CheckMode;
 use crate::shortcuts;
 use crate::storage::ChallengeProgress;
 use gpui::{
@@ -227,6 +228,7 @@ impl CodeStepApp {
                     .items_center()
                     .flex_shrink_0()
                     .gap_2()
+                    .child(self.render_settings_icon_button(cx))
                     .when(done, |el| {
                         el.when_some(self.next_practice_label(), |el, label| {
                             el.child(
@@ -242,24 +244,41 @@ impl CodeStepApp {
                             )
                         })
                     })
-                    .child(self.render_settings_button(cx))
                     .when(self.is_export_lesson(), |actions| {
                         actions.child(self.render_export_button(cx))
                     })
                     .when(challenge.is_some(), |el| {
                         el.child(
-                            Button::new("challenge-check")
+                            Button::new("challenge-test")
+                                .rounded(px(0.0))
+                                .ghost()
+                                .small()
+                                .disabled(self.terminal_running)
+                                .label(if self.challenge_running_mode == Some(CheckMode::Test) {
+                                    "Testing…"
+                                } else {
+                                    "Test"
+                                })
+                                .tooltip(shortcuts::CHALLENGE_TEST_HINT)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.start_challenge_check(CheckMode::Test, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("challenge-submit")
                                 .rounded(px(0.0))
                                 .primary()
                                 .small()
                                 .disabled(self.terminal_running)
-                                .label(if self.terminal_running {
-                                    "Checking…"
+                                .label(if self.challenge_running_mode == Some(CheckMode::Submit) {
+                                    "Submitting…"
                                 } else {
-                                    "Check solution"
+                                    "Submit"
                                 })
-                                .tooltip("Check solution (Ctrl+Enter)")
-                                .on_click(cx.listener(|this, _, _, cx| this.check_challenge(cx))),
+                                .tooltip(shortcuts::CHALLENGE_SUBMIT_HINT)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.start_challenge_check(CheckMode::Submit, cx);
+                                })),
                         )
                     })
                     .when(challenge.is_none(), |el| {

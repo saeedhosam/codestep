@@ -7,8 +7,8 @@ use gpui_component::text::TextView;
 pub enum LoreTone {
     Default,
     StageBeat,
-    Vex,
-    Sera,
+    Tip,
+    Note,
 }
 
 /// A contiguous block of lesson lore rendered with a consistent base tone.
@@ -40,10 +40,10 @@ fn classify_block(block: &str) -> LoreTone {
     let trimmed = block.trim();
     if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
         LoreTone::Default
-    } else if trimmed.starts_with("VEX:") || trimmed.starts_with("VEX (") {
-        LoreTone::Vex
-    } else if trimmed.starts_with("SERA:") || trimmed.starts_with("SERA (") {
-        LoreTone::Sera
+    } else if trimmed.starts_with("Tip:") || trimmed.starts_with("Tip (") {
+        LoreTone::Tip
+    } else if trimmed.starts_with("Note:") || trimmed.starts_with("Note (") {
+        LoreTone::Note
     } else if !trimmed.contains('\n')
         && trimmed.starts_with('[')
         && trimmed.ends_with(']')
@@ -56,7 +56,7 @@ fn classify_block(block: &str) -> LoreTone {
 }
 
 /// Splits lesson `lore` into Markdown segments while keeping fenced code blocks intact
-/// and preserving HELIO-OS dialogue & stage-beat color coding.
+/// and preserving tip, note, and caption styling.
 pub fn split_lore_segments(lore: &str) -> Vec<LoreSegment> {
     let mut raw_blocks: Vec<String> = Vec::new();
     let mut current_lines: Vec<&str> = Vec::new();
@@ -111,7 +111,7 @@ pub fn split_lore_segments(lore: &str) -> Vec<LoreSegment> {
 }
 
 /// Renders lesson `lore` as rich Markdown (bold, italic, inline code, fenced code blocks,
-/// headings, lists, blockquotes, links, tables) with HELIO-OS speaker & stage-beat colors.
+/// headings, lists, blockquotes, links, tables) with styled tips, notes, and captions.
 pub fn render_lore_markdown(
     id_prefix: &'static str,
     lore: &str,
@@ -171,11 +171,11 @@ pub fn render_lore_with_style(
         .children(segments.into_iter().enumerate().map(|(idx, seg)| {
             let color = match seg.tone {
                 LoreTone::StageBeat => theme.dim,
-                LoreTone::Vex => theme.code,
-                LoreTone::Sera => theme.warm,
+                LoreTone::Tip => theme.code,
+                LoreTone::Note => theme.warm,
                 LoreTone::Default => theme.text,
             };
-            let inline_code_fg = if seg.tone == LoreTone::Vex {
+            let inline_code_fg = if seg.tone == LoreTone::Tip {
                 theme.text
             } else {
                 theme.code
@@ -261,13 +261,13 @@ Closing note.";
     }
 
     #[test]
-    fn helio_os_dialogue_preserves_stage_beat_vex_and_sera_tones() {
-        let src = "[Cryo-Pod 04 hisses open.]\n\nVEX: \"Boot `gpui_platform::application()`.\"\n\nSERA (over static): \"Anyone on the bridge?!\"";
+    fn markdown_preserves_caption_tip_and_note_tones() {
+        let src = "[Window setup]\n\nTip: \"Boot `gpui_platform::application()`.\"\n\nNote: \"The main loop remains responsive.\"";
         let segs = split_lore_segments(src);
         assert_eq!(segs.len(), 3);
         assert_eq!(segs[0].tone, LoreTone::StageBeat);
-        assert_eq!(segs[1].tone, LoreTone::Vex);
-        assert_eq!(segs[2].tone, LoreTone::Sera);
+        assert_eq!(segs[1].tone, LoreTone::Tip);
+        assert_eq!(segs[2].tone, LoreTone::Note);
     }
 
     #[test]
@@ -284,12 +284,12 @@ Closing note.";
     }
 
     #[test]
-    fn dialogue_followed_by_fenced_code_block_with_blank_lines_keeps_code_intact() {
+    fn tip_followed_by_fenced_code_block_with_blank_lines_keeps_code_intact() {
         let src =
-            "VEX: \"Try this snippet:\"\n\n```rust\nfn ping() {\n\n    println!(\"ok\");\n}\n```";
+            "Tip: \"Try this snippet:\"\n\n```rust\nfn ping() {\n\n    println!(\"ok\");\n}\n```";
         let segs = split_lore_segments(src);
         assert_eq!(segs.len(), 2);
-        assert_eq!(segs[0].tone, LoreTone::Vex);
+        assert_eq!(segs[0].tone, LoreTone::Tip);
         assert_eq!(segs[1].tone, LoreTone::Default);
         assert_eq!(
             segs[1].markdown,

@@ -6,7 +6,19 @@ pub use course_validate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const DEFAULT_GPUI_COURSE_SLUG: &str = "gpui-helio-os";
+pub const DEFAULT_GPUI_COURSE_SLUG: &str = "gpui-fundamentals";
+
+// Stable fingerprint of the retired bundled course slug. Recognize legacy
+// saves and catalog entries without exposing the retired course name.
+pub(crate) fn is_retired_gpui_slug(slug: &str) -> bool {
+    slug.len() == 13 && stable_text_fingerprint(slug.as_bytes()) == 0x3c9d136a9464e5ed
+}
+
+pub(crate) fn stable_text_fingerprint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |id, byte| {
+        (id ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CourseBundle {
@@ -47,7 +59,7 @@ impl CourseBundle {
 }
 
 pub const DEFAULT_GPUI_CARGO_TOML: &str = r#"[package]
-name = "helio-os"
+name = "gpui-dashboard"
 version = "0.1.0"
 edition = "2024"
 

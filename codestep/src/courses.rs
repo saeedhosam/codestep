@@ -1,5 +1,6 @@
 use crate::curriculum::{
-    ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, parse_hex_color,
+    ChapterData, CourseBundle, LessonData, RunnerConfig, RunnerKind, is_retired_gpui_slug,
+    parse_hex_color,
 };
 use crate::storage::courses_dir;
 use crate::syntax::palette;
@@ -15,7 +16,7 @@ pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnP
 const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.json");
 const BUNDLED_LINE_LEDGER_JSON: &str = include_str!("../../courses/line-ledger.json");
 pub const LINE_LEDGER_SLUG: &str = "line-ledger";
-const BUNDLED_GPUI_HELIO_OS_JSON: &str = include_str!("../../courses/gpui-helio-os.json");
+const BUNDLED_GPUI_FUNDAMENTALS_JSON: &str = include_str!("../../courses/gpui-fundamentals.json");
 
 #[derive(Deserialize)]
 struct BundledCourseFile {
@@ -34,7 +35,7 @@ fn bundled_catalog() -> &'static [CourseBundle] {
         [
             BUNDLED_RUST_BOOK_JSON,
             BUNDLED_LINE_LEDGER_JSON,
-            BUNDLED_GPUI_HELIO_OS_JSON,
+            BUNDLED_GPUI_FUNDAMENTALS_JSON,
         ]
         .into_iter()
         .filter_map(
@@ -242,6 +243,7 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
 
     Ok(rows
         .into_iter()
+        .filter(|row| !is_retired_gpui_slug(&row.slug))
         .map(|row| {
             let chapter_count = row.chapters.len();
             let lesson_count = row.chapters.iter().map(|c| c.lessons.len()).sum();
@@ -467,6 +469,7 @@ pub fn list_installed_courses() -> Vec<CourseBundle> {
                 .ok()
                 .and_then(|raw| serde_json::from_str::<CourseBundle>(&raw).ok())
             {
+                Some(bundle) if is_retired_gpui_slug(&bundle.slug) => {}
                 Some(bundle) if !bundle.chapters.is_empty() => {
                     let should_replace = by_slug
                         .get(&bundle.slug)
@@ -580,7 +583,7 @@ mod tests {
         for json in [
             BUNDLED_RUST_BOOK_JSON,
             BUNDLED_LINE_LEDGER_JSON,
-            BUNDLED_GPUI_HELIO_OS_JSON,
+            BUNDLED_GPUI_FUNDAMENTALS_JSON,
         ] {
             let parsed: BundledCourseFile =
                 serde_json::from_str(json).expect("bundled course JSON must parse");
@@ -633,7 +636,7 @@ mod tests {
     #[test]
     fn bundled_gpui_course_loads_with_32_lessons() {
         let gpui = bundled_course(crate::curriculum::DEFAULT_GPUI_COURSE_SLUG)
-            .expect("gpui-helio-os must be bundled");
+            .expect("GPUI Fundamentals must be bundled");
         assert_eq!(gpui.runner_kind, RunnerKind::RustGpui);
         assert_eq!(gpui.chapters.len(), 8);
         assert_eq!(gpui.total_lessons(), 32);

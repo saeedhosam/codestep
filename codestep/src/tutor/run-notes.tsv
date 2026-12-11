@@ -5,7 +5,9 @@ rb_c3e01_constants	Check the number of seconds printed for three hours (`10800`)
 rb_c3e01_shadowing	Compare the inner (`12`) and outer (`6`) values of `x`, then check the numeric count (`3`) printed for `spaces`.
 rb_c3e02	Find the parsed value `42` in the terminal. The `: u32` annotation tells `parse()` which integer type to produce.
 rb_c3e02_floats	Compare the printed output for `x` (`2`) and `y` (`3`). Their declarations pick `f64` vs. `f32` even when values look whole.
-rb_c3e02_operations	Compare the two division results: `56.7 / 32.2` keeps decimals, while `-5 / 3` truncates to `-1`. Check `43 % 5` (`3`).
+rb_c3e02_operations	Check `Sum: 15`, `Difference: 91.2`, and `Product: 120` on separate lines. The subtraction keeps its decimal part.
+rb_c3e02_operations_division	Compare `Decimal: 1.760…` with `Integer: -1`. The integer result truncates toward zero.
+rb_c3e02_operations_remainder	Check `Remainder: 3`. Eight full groups of five account for 40 of the 43 items.
 rb_c3e02_booleans_chars	Check the two Boolean values (`true`, `false`) and three characters (`z`, `ℤ`, `😻`). A `char` holds any Unicode scalar value.
 rb_c3e02_tuples	Compare the two tuple output lines (`500 6.4 1`). One destructures the fields with a pattern; the other reads `tup.0`–`tup.2`.
 rb_c3e02_arrays	Check that indices `0` and `1` print `1` and `2`. Unlike a tuple, an array has one element type and a fixed length.

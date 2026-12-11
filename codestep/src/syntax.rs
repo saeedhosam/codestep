@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn manual_skip_markers_work_for_any_span_and_multiline() {
         let src = concat!(
-            "    div().bg(/*@skip*/rgb(0x0b0e14)/*@endskip*/).child(\"/*@skip*/HELIO/*@endskip*/-OS\")\n",
+            "    div().bg(/*@skip*/rgb(0x0b0e14)/*@endskip*/).child(\"/*@skip*/SERVICE/*@endskip*/-STATUS\")\n",
             "    /*@skip*/let a = 1;\n",
             "    let b = 2;/*@endskip*/"
         );
@@ -1182,7 +1182,7 @@ mod tests {
         assert_eq!(
             reconstruct(&parsed),
             vec![
-                r#"    div().bg(rgb(0x0b0e14)).child("HELIO-OS")"#,
+                r#"    div().bg(rgb(0x0b0e14)).child("SERVICE-STATUS")"#,
                 "    let a = 1;",
                 "    let b = 2;",
             ]
@@ -1202,10 +1202,10 @@ mod tests {
         assert!(line0.iter().any(|s| s.text == "0x0b0e14"
             && s.auto_skip
             && s.accent == Some(palette::ACCENT_AMBER)));
-        assert!(line0.iter().any(|s| s.text == "HELIO"
+        assert!(line0.iter().any(|s| s.text == "SERVICE"
             && s.auto_skip
             && s.accent == Some(palette::ACCENT_EMERALD)));
-        assert!(line0.iter().any(|s| s.text == "-OS\""
+        assert!(line0.iter().any(|s| s.text == "-STATUS\""
             && !s.auto_skip
             && s.accent == Some(palette::ACCENT_EMERALD)));
 
