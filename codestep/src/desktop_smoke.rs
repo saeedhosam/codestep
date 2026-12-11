@@ -70,7 +70,8 @@ pub fn run(resume: bool) {
                     let deadline = Instant::now() + Duration::from_secs(45);
                     let mut checking_challenge = false;
                     loop {
-                        let complete = window
+                        // Vim routing reads the root to check for open dialogs.
+                        let complete = gpui::AnyWindowHandle::from(window)
                             .update(cx, |_, window, cx| {
                                 view.update(cx, |this, cx| {
                                     if this.terminal_running {
