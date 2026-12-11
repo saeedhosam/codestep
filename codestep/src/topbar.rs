@@ -5,7 +5,7 @@ use crate::storage::ChallengeProgress;
 use crate::workspace_chrome as chrome;
 use gpui::{
     Context, Entity, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton,
-    SharedString, Subscription, Window, deferred, div, prelude::*, px, rgb, rgba,
+    ScrollHandle, SharedString, Subscription, Window, deferred, div, prelude::*, px, rgb, rgba,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -34,11 +34,32 @@ impl PracticeFilter {
     }
 }
 
+#[derive(Clone, Copy)]
+enum BrowserTarget {
+    Chapter(usize),
+    Lesson(usize, usize),
+    Challenge(crate::challenge::ChallengeEntry),
+}
+
+fn next_result(selected: Option<usize>, count: usize, down: bool) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    Some(match (selected.filter(|index| *index < count), down) {
+        (None, true) => 0,
+        (None, false) => count - 1,
+        (Some(index), true) => (index + 1).min(count - 1),
+        (Some(index), false) => index.saturating_sub(1),
+    })
+}
+
 #[derive(Default)]
 pub(crate) struct LessonBrowser {
     search: Option<Entity<InputState>>,
     _subscription: Option<Subscription>,
     filter: PracticeFilter,
+    active_result: Option<usize>,
+    scroll: ScrollHandle,
 }
 
 fn matches_query(query: &str, searchable: &str) -> bool {
@@ -55,8 +76,9 @@ impl CodeStepApp {
             window,
             cx,
         );
-        let subscription = cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+        let subscription = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                this.reset_browser_results();
                 cx.notify();
             }
         });
@@ -64,10 +86,34 @@ impl CodeStepApp {
         self.lesson_browser = LessonBrowser {
             search: Some(input),
             _subscription: Some(subscription),
-            filter: PracticeFilter::All,
+            ..LessonBrowser::default()
         };
         self.expanded_chapter = Some(self.selected_chapter);
         self.selector_open = true;
+    }
+
+    fn reset_browser_results(&mut self) {
+        self.lesson_browser.active_result = None;
+        self.lesson_browser.scroll.scroll_to_top_of_item(0);
+    }
+
+    fn activate_browser_target(
+        &mut self,
+        target: BrowserTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            BrowserTarget::Chapter(chapter) => {
+                self.expanded_chapter = (self.expanded_chapter != Some(chapter)).then_some(chapter);
+                self.lesson_browser.active_result = None;
+                cx.notify();
+            }
+            BrowserTarget::Lesson(chapter, lesson) => {
+                self.select_lesson(chapter, lesson, window, cx)
+            }
+            BrowserTarget::Challenge(entry) => self.open_challenge_entry(entry, window, cx),
+        }
     }
 
     pub(crate) fn render_topbar(
@@ -237,7 +283,11 @@ impl CodeStepApp {
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        // Flat children let the scrollbar reveal the exact active row, rather
+        // than jumping to the start of a long chapter.
         let mut chapter_blocks = Vec::new();
+        let mut targets = Vec::new();
+        let active_result = self.lesson_browser.active_result;
         let chapters = &self.active_course().chapters;
         let challenges: std::collections::BTreeMap<_, _> =
             crate::challenge::entries(self.active_course())
@@ -259,6 +309,12 @@ impl CodeStepApp {
             let chapter_id: SharedString = format!("chapter-hdr-{}", chapter.number).into();
 
             let mut lesson_rows = Vec::new();
+            let has_keyboard_header = !filtering;
+            let header_row = chapter_blocks.len();
+            let header_keyboard = has_keyboard_header && active_result == Some(targets.len());
+            if has_keyboard_header {
+                targets.push((header_row, BrowserTarget::Chapter(chapter_idx)));
+            }
             if is_expanded {
                 for (lesson_idx, lesson) in chapter.lessons.iter().enumerate() {
                     let is_selected = chapter_idx == self.selected_chapter
@@ -272,6 +328,9 @@ impl CodeStepApp {
                         chapter.number, chapter.title, lesson.number, lesson.title
                     );
                     if filter == PracticeFilter::All && matches_query(&query, &context) {
+                        let target = BrowserTarget::Lesson(chapter_idx, lesson_idx);
+                        let keyboard = active_result == Some(targets.len());
+                        targets.push((header_row + 1 + lesson_rows.len(), target));
                         lesson_rows.push(
                             div()
                                 .id(row_id)
@@ -279,19 +338,19 @@ impl CodeStepApp {
                                 .px_2p5()
                                 .py_1p5()
                                 .border_1()
-                                .border_color(if is_selected {
+                                .border_color(if is_selected || keyboard {
                                     rgb(chrome::ACCENT)
                                 } else {
                                     rgba(0x00000000)
                                 })
-                                .bg(if is_selected {
+                                .bg(if is_selected || keyboard {
                                     rgba(chrome::ACCENT_SOFT)
                                 } else {
                                     rgba(0x00000000)
                                 })
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.select_lesson(chapter_idx, lesson_idx, window, cx);
+                                    this.activate_browser_target(target, window, cx);
                                 }))
                                 .flex()
                                 .flex_row()
@@ -352,6 +411,9 @@ impl CodeStepApp {
                             ),
                         )
                     {
+                        let target = BrowserTarget::Challenge(entry);
+                        let keyboard = active_result == Some(targets.len());
+                        targets.push((header_row + 1 + lesson_rows.len(), target));
                         let selected = self
                             .challenge
                             .active
@@ -368,19 +430,19 @@ impl CodeStepApp {
                                 .px_2p5()
                                 .py_1p5()
                                 .border_1()
-                                .border_color(if selected {
+                                .border_color(if selected || keyboard {
                                     rgb(chrome::ACCENT)
                                 } else {
                                     rgba(0x00000000)
                                 })
-                                .bg(if selected {
+                                .bg(if selected || keyboard {
                                     rgba(chrome::ACCENT_SOFT)
                                 } else {
                                     rgba(0x00000000)
                                 })
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_challenge_entry(entry, window, cx);
+                                    this.activate_browser_target(target, window, cx);
                                 }))
                                 .flex()
                                 .flex_row()
@@ -426,68 +488,69 @@ impl CodeStepApp {
             }
             chapter_blocks.push(
                 div()
+                    .id(chapter_id)
+                    .when(header_row > 0, |header| header.mt_1())
+                    .border_1()
+                    .border_color(if header_keyboard {
+                        rgb(chrome::ACCENT)
+                    } else {
+                        rgba(0x00000000)
+                    })
+                    .px_2()
+                    .py_1p5()
+                    .bg(rgb(if is_expanded {
+                        chrome::HOVER
+                    } else {
+                        chrome::PANEL
+                    }))
+                    .when(!filtering, |header| {
+                        header
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.activate_browser_target(
+                                    BrowserTarget::Chapter(chapter_idx),
+                                    window,
+                                    cx,
+                                );
+                            }))
+                    })
                     .flex()
-                    .flex_col()
-                    .gap_1()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .child(
                         div()
-                            .id(chapter_id)
-                            .px_2()
-                            .py_1p5()
-                            .bg(rgb(if is_expanded {
-                                chrome::HOVER
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(if is_current_chapter {
+                                chrome::ACCENT
                             } else {
-                                chrome::PANEL
+                                chrome::MUTED
                             }))
-                            .when(!filtering, |header| {
-                                header.cursor_pointer().on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        if this.expanded_chapter == Some(chapter_idx) {
-                                            this.expanded_chapter = None;
-                                        } else {
-                                            this.expanded_chapter = Some(chapter_idx);
-                                        }
-                                        cx.notify();
-                                    },
-                                ))
-                            })
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(rgb(if is_current_chapter {
-                                        chrome::ACCENT
-                                    } else {
-                                        chrome::MUTED
-                                    }))
-                                    .child(format!(
-                                        "CHAPTER {} · {}",
-                                        chapter.number,
-                                        chapter.title.to_uppercase()
-                                    )),
-                            )
-                            .when(!filtering, |header| {
-                                header.child(
-                                    Icon::new(if is_expanded {
-                                        IconName::ChevronDown
-                                    } else {
-                                        IconName::ChevronRight
-                                    })
-                                    .xsmall()
-                                    .flex_shrink_0()
-                                    .text_color(rgb(chrome::MUTED)),
-                                )
-                            }),
+                            .child(format!(
+                                "CHAPTER {} · {}",
+                                chapter.number,
+                                chapter.title.to_uppercase()
+                            )),
                     )
-                    .children(lesson_rows),
+                    .when(!filtering, |header| {
+                        header.child(
+                            Icon::new(if is_expanded {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(rgb(chrome::MUTED)),
+                        )
+                    })
+                    .into_any_element(),
             );
+            chapter_blocks.extend(lesson_rows);
         }
 
         // The border belongs to the fixed viewport, outside the scroll content.
@@ -501,6 +564,8 @@ impl CodeStepApp {
             (PracticeFilter::Passed, "Passed"),
         ];
 
+        let search = self.lesson_browser.search.clone();
+        let scroll = self.lesson_browser.scroll.clone();
         div().absolute().top_full().left_0().mt_2().child(
             deferred(
                 // Keep the blocking hitbox outside the scrollable. Putting it
@@ -513,15 +578,54 @@ impl CodeStepApp {
                     .border_color(rgb(chrome::ACCENT))
                     .shadow_lg()
                     .occlude()
-                    .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "escape" {
+                    .capture_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                        let key = &event.keystroke;
+                        if key.key == "escape" {
                             this.selector_open = false;
                             if !this.restore_challenge_editor_focus(window, cx) {
                                 window.focus(&this.focus_handle, cx);
                             }
-                            cx.stop_propagation();
-                            cx.notify();
+                        } else if key.modifiers.control
+                            || key.modifiers.platform
+                            || key.modifiers.alt
+                            || key.modifiers.shift
+                            || !search.as_ref().is_some_and(|input| {
+                                input.read(cx).focus_handle(cx).is_focused(window)
+                            })
+                        {
+                            return;
+                        } else {
+                            match key.key.as_str() {
+                                "up" | "down" => {
+                                    let next = next_result(
+                                        this.lesson_browser.active_result,
+                                        targets.len(),
+                                        key.key == "down",
+                                    );
+                                    this.lesson_browser.active_result = next;
+                                    if let Some(index) = next {
+                                        this.lesson_browser.scroll.scroll_to_item(targets[index].0);
+                                    }
+                                }
+                                "enter" => {
+                                    if let Some(&(_, target)) = this
+                                        .lesson_browser
+                                        .active_result
+                                        .and_then(|index| targets.get(index))
+                                        .or_else(|| {
+                                            targets.iter().find(|(_, target)| {
+                                                !matches!(target, BrowserTarget::Chapter(_))
+                                            })
+                                        })
+                                    {
+                                        this.activate_browser_target(target, window, cx);
+                                    }
+                                }
+                                _ => return,
+                            }
                         }
+                        cx.stop_propagation();
+                        cx.notify();
                     }))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -550,10 +654,21 @@ impl CodeStepApp {
                                                 .outline()
                                                 .label(label)
                                                 .when(filter == option, |button| button.primary())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.lesson_browser.filter = option;
-                                                    cx.notify();
-                                                }))
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.lesson_browser.filter = option;
+                                                        this.reset_browser_results();
+                                                        if let Some(input) =
+                                                            &this.lesson_browser.search
+                                                        {
+                                                            window.focus(
+                                                                &input.read(cx).focus_handle(cx),
+                                                                cx,
+                                                            );
+                                                        }
+                                                        cx.notify();
+                                                    },
+                                                ))
                                         },
                                     ),
                                 ),
@@ -567,8 +682,10 @@ impl CodeStepApp {
                             .p_3()
                             .flex()
                             .flex_col()
-                            .gap_2()
-                            .overflow_y_scrollbar()
+                            .gap_1()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .vertical_scrollbar(&scroll)
                             .when(chapter_blocks.is_empty(), |content| {
                                 content.child("No lessons or challenges match.")
                             })
@@ -583,6 +700,17 @@ impl CodeStepApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_results_clamp_and_handle_empty_or_changed_results() {
+        assert_eq!(next_result(None, 0, true), None);
+        assert_eq!(next_result(None, 3, true), Some(0));
+        assert_eq!(next_result(None, 3, false), Some(2));
+        assert_eq!(next_result(Some(0), 3, false), Some(0));
+        assert_eq!(next_result(Some(0), 3, true), Some(1));
+        assert_eq!(next_result(Some(2), 3, true), Some(2));
+        assert_eq!(next_result(Some(2), 1, false), Some(0));
+    }
 
     #[test]
     fn lesson_browser_search_and_practice_filters_use_saved_state() {
