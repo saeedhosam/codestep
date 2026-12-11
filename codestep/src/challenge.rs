@@ -3,7 +3,7 @@ use crate::{
     curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG},
     sandbox::guessing_game::{self, ChallengeKind},
     storage::ChallengeProgress,
-    vim_edit::Mode,
+    vim_edit::{ChangeSession, Mode},
 };
 use gpui::{AppContext, Context, Entity, Focusable as _, Subscription, Window};
 use gpui_component::input::{EditorState, InputEvent};
@@ -151,6 +151,7 @@ pub(crate) struct ChallengeView {
     pub active: Option<ChallengeEntry>,
     pub drafts: BTreeMap<String, ChallengeProgress>,
     pub(crate) vim_mode: Mode,
+    pub(crate) vim_change: Option<ChangeSession>,
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
@@ -161,6 +162,7 @@ impl ChallengeView {
     pub fn close(&mut self) {
         self.active = None;
         self.vim_mode = Mode::default();
+        self.vim_change = None;
         self.edit_subscription = None;
         self.editor = None;
         self.hints_visible = 0;

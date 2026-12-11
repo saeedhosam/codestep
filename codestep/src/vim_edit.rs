@@ -5,7 +5,7 @@ use gpui::{
 };
 use gpui_component::{
     WindowExt,
-    input::{Delete, EditorState, MoveLeft, RopeExt, Undo},
+    input::{Delete, EditorState, MoveLeft, Redo, Rope, RopeExt, Undo},
     tooltip::Tooltip,
 };
 use std::ops::Range;
@@ -43,6 +43,7 @@ enum Command {
     Move(Motion),
     Edit(Edit),
     Undo,
+    Redo,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,6 +60,16 @@ fn command(mode: Mode, event: &Keystroke) -> Command {
     use Motion::{Down, End, Left, NextWord, PrevWord, Right, Start, Up};
 
     let mods = event.modifiers;
+    if mode == Mode::Normal
+        && mods.control
+        && !mods.alt
+        && !mods.platform
+        && !mods.function
+        && !mods.shift
+        && event.key == "r"
+    {
+        return Command::Redo;
+    }
     if mods.control || mods.alt || mods.platform || mods.function {
         return Pass;
     }
@@ -227,9 +238,112 @@ fn move_to_byte(
     state.set_cursor_position(position, window, cx);
 }
 
+pub(crate) struct ChangeSession {
+    original: Rope,
+    after_delete: Rope,
+    cursor: usize,
+}
+
+// Keep the unchanged prefix and suffix out of the history entry. If the net
+// change only inserts text, include one unchanged neighbor so GPUI treats
+// this replay as a replacement rather than a new interactive keystroke.
+fn net_replacement<'a>(before: &str, after: &'a str) -> (Range<usize>, &'a str) {
+    let commons = |a: char, b: char| (a == b).then_some(a.len_utf8());
+    let prefix = before
+        .chars()
+        .zip(after.chars())
+        .map_while(|(a, b)| commons(a, b))
+        .sum::<usize>();
+    let mut suffix = before[prefix..]
+        .chars()
+        .rev()
+        .zip(after[prefix..].chars().rev())
+        .map_while(|(a, b)| commons(a, b))
+        .sum::<usize>();
+    let mut start = prefix;
+    if before.len() - suffix == prefix {
+        if let Some(prev) = before[..prefix].chars().next_back() {
+            start -= prev.len_utf8();
+        } else if let Some(next) = before[prefix..].chars().next() {
+            suffix -= next.len_utf8();
+        }
+    }
+    (
+        start..before.len() - suffix,
+        &after[start..after.len() - suffix],
+    )
+}
+
+// The pinned editor exposes no transaction bracket for a client. Rewind
+// only this Insert session using the editor's own undo stack, then record the
+// net replacement once through the standard range-edit API. Native undo and
+// redo can then operate on the result with no separate Vim history stack.
+fn finish_change(
+    change: ChangeSession,
+    editor: &Entity<EditorState>,
+    window: &mut Window,
+    cx: &mut Context<CodeStepApp>,
+) {
+    let state = editor.read(cx);
+    let final_text = state.text().clone();
+    if final_text == change.after_delete || final_text == change.original {
+        return;
+    }
+    let final_cursor = state.cursor();
+    let focus = state.focus_handle(cx);
+    let mut rewound = 0;
+    // Bounded so a broken/missing native history boundary cannot stall input.
+    // Native redo of those same steps restores the final draft on failure.
+    while rewound < 128 && editor.read(cx).text() != &change.original {
+        let previous = editor.read(cx).text().clone();
+        focus.dispatch_action(&Undo, window, cx);
+        if editor.read(cx).text() == &previous {
+            break;
+        }
+        rewound += 1;
+    }
+    if editor.read(cx).text() != &change.original {
+        for _ in 0..rewound {
+            focus.dispatch_action(&Redo, window, cx);
+        }
+        editor.update(cx, |state, cx| {
+            restore_final_draft(state, &final_text, final_cursor, window, cx);
+        });
+        return;
+    }
+    let before = change.original.to_string();
+    let after = final_text.to_string();
+    let (range, replacement) = net_replacement(&before, &after);
+    let range = change.original.offset_to_offset_utf16(range.start)
+        ..change.original.offset_to_offset_utf16(range.end);
+    editor.update(cx, |state, cx| {
+        move_to_byte(state, change.cursor, window, cx);
+        state.replace_text_in_range(Some(range), replacement, window, cx);
+        restore_final_draft(state, &final_text, final_cursor, window, cx);
+    });
+}
+
+fn restore_final_draft(
+    state: &mut EditorState,
+    text: &Rope,
+    cursor: usize,
+    window: &mut Window,
+    cx: &mut Context<EditorState>,
+) {
+    // Normally the replay or rollback already restored the exact buffer. If
+    // the native editor normalizes an unexpected input, keep the learner's
+    // final draft rather than persisting any intermediate history state.
+    if state.text() != text {
+        let whole = 0..state.text().len_utf16();
+        state.replace_text_in_range(Some(whole), &text.to_string(), window, cx);
+    }
+    move_to_byte(state, cursor, window, cx);
+}
+
 impl CodeStepApp {
     pub(crate) fn reset_vim_mode(&mut self) {
         self.challenge.vim_mode = Mode::default();
+        self.challenge.vim_change = None;
     }
 
     pub(crate) fn challenge_vim_enabled(&self) -> bool {
@@ -238,7 +352,7 @@ impl CodeStepApp {
 
     pub(crate) fn render_vim_indicator(&self) -> impl IntoElement {
         let app_colors = self.app_palette();
-        let help = "i/a/I/A insert · Esc normal · hjkl / w b / 0 $ move · s/S/cc/C change · x/D delete · u undo";
+        let help = "i/a/I/A insert · Esc normal · hjkl / w b / 0 $ move · s/S/cc/C change · x/D delete · u undo / Ctrl+r redo";
         div()
             .id("vim-mode")
             .text_xs()
@@ -279,6 +393,13 @@ impl CodeStepApp {
             Command::Pass => return false,
             Command::Ignore => return true,
             _ => {}
+        }
+        if cmd == Command::Normal
+            && let Some(change) = self.challenge.vim_change.take()
+        {
+            // Finish platform composition before consolidating its edits.
+            editor.update(cx, |state, cx| state.unmark_text(window, cx));
+            finish_change(change, &editor, window, cx);
         }
         let state = editor.read(cx);
         let row = state.cursor_position().line as usize;
@@ -331,12 +452,23 @@ impl CodeStepApp {
                 if col < len {
                     // Use the editor's grapheme-aware Delete, but never a
                     // mouse selection or the newline at the end of the row.
-                    if state.selected_text().len() != 0 {
-                        let cursor = state.cursor();
+                    let cursor = state.cursor();
+                    if substitute {
+                        let original = state.text().clone();
+                        let focus = state.focus_handle(cx);
+                        // Close preceding history coalescing before the change.
                         editor.update(cx, |state, cx| move_to_byte(state, cursor, window, cx));
-                    }
-                    window.dispatch_action(Box::new(Delete), cx);
-                    if !substitute {
+                        focus.dispatch_action(&Delete, window, cx);
+                        self.challenge.vim_change = Some(ChangeSession {
+                            original,
+                            after_delete: editor.read(cx).text().clone(),
+                            cursor,
+                        });
+                    } else {
+                        if state.selected_text().len() != 0 {
+                            editor.update(cx, |state, cx| move_to_byte(state, cursor, window, cx));
+                        }
+                        window.dispatch_action(Box::new(Delete), cx);
                         let edited = editor.clone();
                         window.defer(cx, move |window, cx| {
                             let state = edited.read(cx);
@@ -360,12 +492,22 @@ impl CodeStepApp {
                 }
                 let utf16 = rope.offset_to_offset_utf16(line_start + range.start)
                     ..rope.offset_to_offset_utf16(line_start + range.end);
+                let cursor = state.cursor();
+                let original = (insert && !range.is_empty()).then(|| state.text().clone());
                 editor.update(cx, |state, cx| {
                     if !utf16.is_empty() {
+                        move_to_byte(state, cursor, window, cx);
                         state.replace_text_in_range(Some(utf16), "", window, cx);
                     }
                     move_to_byte(state, line_start + range.start, window, cx);
                 });
+                if let Some(original) = original {
+                    self.challenge.vim_change = Some(ChangeSession {
+                        original,
+                        after_delete: editor.read(cx).text().clone(),
+                        cursor,
+                    });
+                }
                 if !insert && range.start > 0 {
                     window.dispatch_action(Box::new(MoveLeft), cx);
                 }
@@ -373,6 +515,10 @@ impl CodeStepApp {
             }
             Command::Undo => {
                 window.dispatch_action(Box::new(Undo), cx);
+                None
+            }
+            Command::Redo => {
+                window.dispatch_action(Box::new(Redo), cx);
                 None
             }
             Command::Pass | Command::Ignore => unreachable!(),
@@ -497,5 +643,21 @@ mod tests {
             text.len()..text.len()
         );
         assert_eq!(line_edit_range(" \t", 0, Edit::ChangeLine), 2..2);
+    }
+
+    #[test]
+    fn consolidation_replacement_preserves_unicode_and_unchanged_document() {
+        for (before, after) in [
+            ("match α {\n    old\n}", "match α {\n    new\n}"),
+            ("abc", "aXbc"),
+            ("é", "𐐷é"),
+            ("tail", "tail!"),
+            ("one\ntwo", "one\n"),
+        ] {
+            let (range, replacement) = net_replacement(before, after);
+            let mut value = before.to_owned();
+            value.replace_range(range, replacement);
+            assert_eq!(value, after);
+        }
     }
 }
