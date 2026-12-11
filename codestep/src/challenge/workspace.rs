@@ -178,14 +178,25 @@ impl CodeStepApp {
             )
             .when_some(self.challenge.editor.as_ref(), |el, editor| {
                 el.child(
-                    div().flex_1().min_h_0().min_w_0().overflow_hidden().child(
-                        Editor::new(editor)
-                            .text_size(px(self.scaled_code_font()))
-                            .readonly(checking)
-                            .bordered(false)
-                            .appearance(false)
-                            .h_full(),
-                    ),
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(
+                            Editor::new(editor)
+                                .text_size(px(self.scaled_code_font()))
+                                .readonly(checking)
+                                .bordered(false)
+                                .appearance(false)
+                                .h_full(),
+                        )
+                        .when(
+                            self.challenge_vim_enabled()
+                                && self.challenge.vim_mode == crate::vim_edit::Mode::Normal,
+                            |el| el.child(self.vim_block_cursor(editor.clone())),
+                        ),
                 )
             })
     }

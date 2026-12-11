@@ -96,6 +96,21 @@ pub fn run(resume: bool) {
                                         )
                                         .unwrap();
                                     this.open_challenge_entry(entry, window, cx);
+                                    this.all_progress.typing_style =
+                                        Some(storage::TypingStyle::Vim);
+                                    for exit in ["escape", "ctrl-[", "ctrl-c"] {
+                                        for (key, expected) in [
+                                            ("i", crate::vim_edit::Mode::Insert),
+                                            (exit, crate::vim_edit::Mode::Normal),
+                                        ] {
+                                            let stroke = gpui::Keystroke::parse(key).unwrap();
+                                            assert!(
+                                                this.route_challenge_vim(&stroke, window, cx),
+                                                "{key}"
+                                            );
+                                            assert_eq!(this.challenge.vim_mode, expected);
+                                        }
+                                    }
                                     this.write_smoke_challenge_draft(DRAFT, window, cx);
                                     this.check_challenge(cx);
                                     checking_challenge = true;

@@ -1,5 +1,8 @@
 use crate::{CodeStepApp, storage::TypingStyle};
-use gpui::{Context, Entity, Focusable as _, IntoElement, Keystroke, Window, div, prelude::*, rgb};
+use gpui::{
+    Context, Entity, Focusable as _, IntoElement, Keystroke, Window, canvas, div, fill, font,
+    prelude::*, px, rgb,
+};
 use gpui_component::{
     WindowExt,
     input::{Delete, EditorState, RopeExt, Undo},
@@ -42,12 +45,17 @@ fn command(mode: Mode, event: &Keystroke) -> Command {
     use Motion::{Down, End, Left, NextWord, PrevWord, Right, Start, Up};
 
     let mods = event.modifiers;
-    if mods.control || mods.alt || mods.platform || mods.function {
-        return Pass;
-    }
     let key = event.key.as_str();
     if mode == Mode::Insert {
-        return if key == "escape" { Normal } else { Pass };
+        let exit = !mods.alt
+            && !mods.platform
+            && !mods.function
+            && ((!mods.control && key == "escape")
+                || (mods.control && !mods.shift && matches!(key, "[" | "c")));
+        return if exit { Normal } else { Pass };
+    }
+    if mods.control || mods.alt || mods.platform || mods.function {
+        return Pass;
     }
     if key == "$" || event.key_char.as_deref() == Some("$") {
         return Move(End);
@@ -166,9 +174,70 @@ impl CodeStepApp {
         self.challenge_is_open() && self.all_progress.typing_style() == TypingStyle::Vim
     }
 
+    pub(crate) fn vim_block_cursor(&self, editor: Entity<EditorState>) -> impl IntoElement + use<> {
+        let colors = self.app_palette();
+        let font_size = px(self.scaled_code_font());
+        let family = self.code_font_family;
+        // Paint after the editor so we use this frame's scrolled caret and cover
+        // the native blinking beam without changing the selection or global theme.
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, cx| {
+                let state = editor.read(cx);
+                if !window.is_window_active() || !state.focus_handle(cx).is_focused(window) {
+                    return;
+                }
+                let Some(geometry) = state.prepaint_caret_geometry() else {
+                    return;
+                };
+                let mut cell = geometry.cursor_bounds();
+                cell.origin.y +=
+                    geometry.scroll_offset().y + (cell.size.height - geometry.line_height()) / 2.;
+                cell.size.height = geometry.line_height();
+                let ch = state
+                    .text()
+                    .char_at(state.cursor())
+                    .filter(|c| !c.is_control())
+                    .unwrap_or(' ');
+                let run = gpui::TextRun {
+                    len: ch.len_utf8(),
+                    font: font(family),
+                    color: rgb(colors.panel).into(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let glyph =
+                    window
+                        .text_system()
+                        .shape_line(ch.to_string().into(), font_size, &[run], None);
+                cell.size.width = glyph.width;
+                window.with_content_mask(
+                    Some(gpui::ContentMask {
+                        bounds: geometry.input_bounds(),
+                    }),
+                    |window| {
+                        window.paint_quad(fill(cell, rgb(colors.accent)));
+                        let _ = glyph.paint(
+                            cell.origin,
+                            cell.size.height,
+                            gpui::TextAlign::Left,
+                            None,
+                            window,
+                            cx,
+                        );
+                    },
+                );
+            },
+        )
+        .absolute()
+        .size_full()
+    }
+
     pub(crate) fn render_vim_indicator(&self) -> impl IntoElement {
         let app_colors = self.app_palette();
-        let help = "i/a insert · Esc normal · hjkl / w b / 0 $ move · x delete · u undo";
+        let help =
+            "i/a insert · Esc / Ctrl+[ / Ctrl+C normal · hjkl / w b / 0 $ move · x delete · u undo";
         div()
             .id("vim-mode")
             .text_xs()
@@ -191,7 +260,7 @@ impl CodeStepApp {
     ) -> bool {
         if !self.challenge_vim_enabled()
             || self.selector_open
-            || self.terminal_running
+            || (self.terminal_running && self.challenge.vim_mode != Mode::Insert)
             || window.has_active_dialog(cx)
             || !editor.read(cx).focus_handle(cx).is_focused(window)
         {
@@ -258,8 +327,8 @@ impl CodeStepApp {
             });
         }
         cx.notify();
-        // GPUI still dismisses its own menus/selections on Escape.
-        cmd != Command::Normal
+        // Consume mode changes before the editor can copy or dismiss the workspace.
+        true
     }
 }
 
@@ -275,6 +344,19 @@ mod tests {
                 shift,
                 ..Default::default()
             },
+        }
+    }
+
+    #[test]
+    fn insert_exit_chords_are_scoped_to_insert_mode() {
+        for binding in ["escape", "ctrl-[", "ctrl-c"] {
+            let stroke = Keystroke::parse(binding).unwrap();
+            assert_eq!(command(Mode::Insert, &stroke), Command::Normal, "{binding}");
+            assert_eq!(command(Mode::Normal, &stroke), Command::Pass, "{binding}");
+        }
+        for binding in ["[", "c", "cmd-c", "ctrl-shift-c", "ctrl-alt-[", "ctrl-v"] {
+            let stroke = Keystroke::parse(binding).unwrap();
+            assert_eq!(command(Mode::Insert, &stroke), Command::Pass, "{binding}");
         }
     }
 
