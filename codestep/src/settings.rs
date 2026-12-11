@@ -8,6 +8,7 @@ use gpui_component::{
     IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     scroll::ScrollableElement as _,
+    switch::Switch,
 };
 
 impl CodeStepApp {
@@ -196,6 +197,23 @@ impl CodeStepApp {
                                 "Challenge typing style",
                                 "Use Normal for direct typing or Neovim-style for Normal and Insert modes in challenges. Guided lessons always use direct typing.",
                                 typing_choices.map(IntoElement::into_any_element),
+                            ))
+                            .child(settings_section(
+                                app_colors,
+                                "Challenge formatting",
+                                "Use the installed rustfmt before checking challenge drafts. Guided lessons are not affected.",
+                                std::iter::once(
+                                    Switch::new("settings-challenge-format-before-check")
+                                        .checked(self.all_progress.format_challenges_before_check())
+                                        .label("Format before Test and Submit")
+                                        .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                                            this.all_progress.format_challenges_before_check =
+                                                Some(*enabled);
+                                            this.persist_progress();
+                                            cx.notify();
+                                        }))
+                                        .into_any_element(),
+                                ),
                             )),
                     ),
             )

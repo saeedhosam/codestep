@@ -148,6 +148,7 @@ pub(crate) struct CodeStepApp {
     bottom_pane_resize: Option<bottom_pane::PaneResize>,
     pub(crate) terminal_running: bool,
     challenge_running_mode: Option<sandbox::guessing_game::CheckMode>,
+    challenge_formatting: bool,
     challenge_feedback_mode: Option<sandbox::guessing_game::CheckMode>,
     run_generation: u64,
     tutor_run: tutor::Run,
@@ -452,6 +453,7 @@ impl CodeStepApp {
             bottom_pane_resize: None,
             terminal_running: false,
             challenge_running_mode: None,
+            challenge_formatting: false,
             challenge_feedback_mode: None,
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
@@ -855,6 +857,7 @@ impl CodeStepApp {
         self.tutor_run = tutor::Run::Idle;
         self.terminal_running = false;
         self.challenge_running_mode = None;
+        self.challenge_formatting = false;
     }
 
     fn schedule_catalog_refresh(&mut self, cx: &mut Context<Self>) {
@@ -2751,13 +2754,10 @@ impl CodeStepApp {
         if is_active_line && session.cursor_col >= target_chars.len().max(actual_chars.len()) {
             span_elements.push(
                 div()
-                    .px_1()
                     .bg(rgba(palette.caret_fill))
                     .border_b_2()
                     .border_color(rgb(palette.accent))
-                    .text_color(rgb(palette.accent))
-                    .text_xs()
-                    .child("↵")
+                    .child(" ")
                     .into_any_element(),
             );
         }
@@ -3292,7 +3292,7 @@ impl Render for CodeStepApp {
                 if let Some(mode) = shortcuts::challenge_action(&event.keystroke) {
                     cx.stop_propagation();
                     if !event.is_held {
-                        this.start_challenge_check(mode, cx);
+                        this.start_challenge_check(mode, window, cx);
                     }
                 }
             }))
@@ -3981,7 +3981,8 @@ fn main() {
                         }
                         if weak_view
                             .update(cx, |view, cx| {
-                                view.route_challenge_vim(&event.keystroke, window, cx)
+                                view.route_challenge_tool_key(&event.keystroke, window, cx)
+                                    || view.route_challenge_vim(&event.keystroke, window, cx)
                             })
                             .unwrap_or(false)
                         {
