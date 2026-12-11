@@ -1,6 +1,8 @@
-//! Checkpoint guidance for the bundled Rust Book.
+//! Checkpoint guidance for bundled courses.
 mod book;
+mod gpui;
 
+use crate::curriculum::{DEFAULT_GPUI_COURSE_SLUG, TokenNote};
 use crate::typing::TypingSession;
 use std::collections::BTreeMap;
 
@@ -158,7 +160,7 @@ pub(crate) fn saw_expected_output(lesson_id: &str, output: &str) -> bool {
             .lines()
             .any(|line| line.starts_with(lesson.output_prefix))
     } else {
-        book::run_note(lesson_id).is_some()
+        book::run_note(lesson_id).is_some() || gpui::run_note(lesson_id).is_some()
     }
 }
 
@@ -294,10 +296,207 @@ impl CheckpointPause {
 
 impl Guidance {
     pub fn book_note(&self) -> String {
-        format!(
-            "{}\n\n[Read the full Rust Book chapter](https://doc.rust-lang.org/book/{})",
-            self.note, self.chapter_page
-        )
+        if self.chapter_page.is_empty() {
+            self.note.clone()
+        } else {
+            format!(
+                "{}\n\n[Read the full Rust Book chapter](https://doc.rust-lang.org/book/{})",
+                self.note, self.chapter_page
+            )
+        }
+    }
+}
+
+pub(super) struct Checkpoint<'a> {
+    pub file: &'a str,
+    pub session: &'a TypingSession,
+    pub from: usize,
+    pub through: usize,
+    pub note: Option<&'a TokenNote>,
+}
+
+impl Checkpoint<'_> {
+    pub(super) fn matched(&self) -> bool {
+        (self.from..=self.through).all(|i| {
+            !self.session.lines[i].is_editable()
+                || self.session.line_buffers[i] == self.session.target_lines[i]
+        })
+    }
+
+    pub(super) fn cue(&self) -> &str {
+        match self.note {
+            Some(note) => note
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or("See what this code does"),
+            None => "Put this part together",
+        }
+    }
+
+    pub(super) fn note_text(&self, active_file: &str, extra_markdown: Option<&str>) -> String {
+        let body = self.note.map_or(
+            "Follow the marked code. The prefilled code is already part of the program.",
+            |note| note.body.as_str(),
+        );
+        let mut text = if self.file == active_file {
+            body.to_owned()
+        } else {
+            format!("Work in `{}`.\n\n{body}", self.file)
+        };
+        if let Some(markdown) = extra_markdown {
+            text.push_str("\n\n");
+            text.push_str(markdown);
+        }
+        text
+    }
+}
+
+pub(super) fn split_long_step<'a>(
+    file: &'a str,
+    session: &'a TypingSession,
+    mut from: usize,
+    through: usize,
+    steps: &mut Vec<Checkpoint<'a>>,
+) -> usize {
+    const MAX_TYPED_LINES: usize = 12;
+    loop {
+        let mut editable = (from..=through)
+            .filter(|&i| {
+                session.lines[i].is_editable() && !session.target_lines[i].trim().is_empty()
+            })
+            .peekable();
+        let chunk: Vec<_> = editable.by_ref().take(MAX_TYPED_LINES).collect();
+        if editable.peek().is_none() {
+            return from;
+        }
+        let cut = chunk
+            .iter()
+            .rposition(|&i| session.target_lines[i].trim_end().ends_with([';', '}']))
+            .filter(|i| *i >= MAX_TYPED_LINES / 2)
+            .unwrap_or(MAX_TYPED_LINES - 1);
+        let end = chunk[cut];
+        steps.push(Checkpoint {
+            file,
+            session,
+            from,
+            through: end,
+            note: None,
+        });
+        from = end + 1;
+    }
+}
+
+pub(super) fn collect_file_checkpoints<'a>(
+    max_notes: usize,
+    snap_trailing_braces: bool,
+    file: &'a str,
+    session: &'a TypingSession,
+    steps: &mut Vec<Checkpoint<'a>>,
+) {
+    let Some(last) = session.lines.iter().rposition(|line| line.is_editable()) else {
+        return;
+    };
+    let notes = session
+        .lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| {
+            line.is_editable()
+                .then(|| {
+                    line.spans
+                        .iter()
+                        .find_map(|span| span.note.as_ref().filter(|n| !n.body.trim().is_empty()))
+                })
+                .flatten()
+                .map(|note| (i, note))
+        })
+        .collect::<Vec<_>>();
+
+    let count = notes.len().min(max_notes);
+    let mut from = 0;
+    for idx in 0..count {
+        let note_idx = if count == 1 {
+            0
+        } else {
+            idx * (notes.len() - 1) / (count - 1)
+        };
+        let (mut line, note) = notes[note_idx];
+        if snap_trailing_braces
+            && idx + 1 == count
+            && session.target_lines[line + 1..=last]
+                .iter()
+                .all(|text| matches!(text.trim(), "" | "}" | "};"))
+        {
+            line = last;
+        }
+        from = split_long_step(file, session, from, line, steps);
+        steps.push(Checkpoint {
+            file,
+            session,
+            from,
+            through: line,
+            note: Some(note),
+        });
+        from = line + 1;
+    }
+    if from <= last {
+        from = split_long_step(file, session, from, last, steps);
+        steps.push(Checkpoint {
+            file,
+            session,
+            from,
+            through: last,
+            note: None,
+        });
+    }
+}
+
+pub(super) fn collect_ordered_checkpoints<'a>(
+    lesson: &str,
+    active_file: &'a str,
+    sessions: &'a BTreeMap<String, TypingSession>,
+) -> Vec<Checkpoint<'a>> {
+    let max_notes = if lesson == "rb_c3e05" { 7 } else { 5 };
+    let snap = lesson == "rb_c3e05";
+    let mut steps = Vec::new();
+    if let Some((file, session)) = sessions.get_key_value(active_file) {
+        collect_file_checkpoints(max_notes, snap, file, session, &mut steps);
+    }
+    for (file, session) in sessions {
+        if file != active_file {
+            collect_file_checkpoints(max_notes, snap, file, session, &mut steps);
+        }
+    }
+    steps
+}
+
+pub(super) fn finish_run_guidance(
+    total: usize,
+    code_complete: bool,
+    empty_steps: bool,
+    run: Run,
+    run_note: &str,
+    chapter_page: &'static str,
+) -> Guidance {
+    let complete = (code_complete || empty_steps) && run == Run::Passed;
+    let cue = if complete {
+        "Checkpoint complete."
+    } else if run == Run::Running {
+        "Check the result in the terminal."
+    } else {
+        "Run and check the result."
+    };
+    Guidance {
+        cue: cue.into(),
+        note: run_note.into(),
+        illustration: None,
+        step: total,
+        total,
+        complete,
+        chapter_page,
+        region: None,
     }
 }
 
@@ -327,6 +526,9 @@ pub(crate) fn guidance(
     code_complete: bool,
     run: Run,
 ) -> Option<Guidance> {
+    if course_slug == DEFAULT_GPUI_COURSE_SLUG {
+        return gpui::guidance(lesson_id, active_file, sessions, code_complete, run);
+    }
     if course_slug != "rust-the-book" {
         return None;
     }

@@ -35,22 +35,24 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 **Typing is practice, not proof.** With faint code you're following a worked example, not recalling it. [Retrieval-practice experiments](https://pubmed.ncbi.nlm.nih.gov/16507066/) found that recalling studied material improved later retention more than rereading it. That's why CodeStep follows guided practice with challenges: work without faint reference code, retrieve what you can, and use compiler feedback to get unstuck. The goal is to build and debug without the guide, not to get fast at copying it.
 
-## Start here: The Rust Book
+## Start here: Bundled courses
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. The CodeStep course is still in development. | `cargo run` |
+| **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. | `cargo run` |
+| **GPUI: From Zero to Pro (HELIO-OS)** | 8 chapters · 32 guided lessons and 24 challenges, covering windows, flexbox, entities, `RenderOnce` components, overlays, focus/actions, `canvas()` visualizations, `uniform_list`, async tasks, and custom `Element`s with Zed & Delta patterns. | `cargo run` + Live Preview |
 
-**Try it without the ghost text:** About 9 in 10 guided lessons have a follow-up challenge. Open the lesson browser and choose a numbered **Challenge**. Each opens in a Rust editor without faint reference code, offers optional hints, and checks behavior rather than matching a reference solution. Some give you a function signature so you can focus on its implementation.
+**Live Hot-Reload Preview & UI Inspector (`Ctrl+Shift+P`):** For GPUI courses, toggle the docked **Preview** pane from the bottom dock bar or press `Ctrl+Shift+P` (auto-opens side-by-side starting in Chapter 3 and expands into a modal with **Expand**). As you type, `LIVE` updates the stage in real time alongside **Bounds** layout overlays, a **Viewport** width switcher (`360px` / `520px` / `Full`), a live **Events** & render log drawer, **Reset**, and **Run App** to launch the compiled native GPUI binary in an isolated sandbox.
 
-> **Book text attribution:** The lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
+**Try it without the ghost text:** Guided lessons have follow-up challenges. Open the lesson browser and choose a numbered **Challenge**. Each opens in a Rust editor without faint reference code, offers optional hints, and checks behavior rather than matching a reference solution. Some give you a function signature so you can focus on its implementation.
+
+> **Book text attribution:** The Rust Book lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
 ## Where CodeStep is headed
 
-The goal is to take you from your first `cargo run` to building Rust projects you can use. These tracks are planned, not available yet:
+The goal is to take you from your first `cargo run` to building Rust projects you can use. More tracks are planned next:
 
 - **Cargo and CLI tools:** Build a small command-line tool that reads a file, handles bad input, and has tests you can run before shipping it.
-- **Desktop apps with GPUI:** Build a small app with real keyboard shortcuts, state, and saved settings.
 - **Graphics with wgpu:** Start with a triangle, then turn it into a tiny interactive scene.
 
 Along the way, learn Rust crates by using them in a project. Start with a practical pair like `clap` and `serde` for the CLI track.
@@ -112,6 +114,10 @@ With `CODESTEP_SUPABASE_URL` and `CODESTEP_SUPABASE_SERVICE_KEY` set in the envi
 ```bash
 # Inspect the remote -> local delta without writing anything
 cargo run -p codestep-studio -- --publish --dry-run courses/rust-the-book.json
+
+# Validate course JSONs and compile-check CLI or GPUI lessons
+cargo run -p course-validate -- courses/*.json
+cargo run -p course-validate -- --check-gpui courses/gpui-helio-os.json
 
 # Push one explicit course file (--force only to intentionally drop remote-only lessons)
 cargo run -p codestep-studio -- --publish courses/rust-the-book.json

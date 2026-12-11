@@ -6,11 +6,13 @@ use gpui_component::WindowExt;
 pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
 pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
 pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
+pub const PREVIEW_HINT: &str = "Toggle live preview (Ctrl+Shift+P)";
 pub const GUIDE_HINT: &str = "Keyboard shortcuts (Ctrl+/)";
 
 const LESSON: &[(&str, &str)] = &[
     ("Ctrl+Enter", "Run / restart lesson (also in terminal)"),
     ("Ctrl+`", "Toggle terminal"),
+    ("Ctrl+Shift+P", "Toggle live preview (GPUI courses)"),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
 ];
@@ -51,6 +53,14 @@ pub(crate) fn lesson_navigation(keystroke: &Keystroke) -> Option<LessonNavigatio
 pub fn is_run_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
     (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key == "enter"
+}
+
+pub(crate) fn is_preview_toggle_key(keystroke: &Keystroke) -> bool {
+    let mods = &keystroke.modifiers;
+    (mods.control || mods.platform)
+        && mods.shift
+        && !mods.alt
+        && keystroke.key.eq_ignore_ascii_case("p")
 }
 
 fn is_guide_key(keystroke: &Keystroke) -> bool {
@@ -191,6 +201,22 @@ mod tests {
         assert!(is_guide_key(&Keystroke::parse("ctrl-/").unwrap()));
         for input in ["/", "alt-/", "ctrl-alt-/", "ctrl-shift-/", "ctrl-enter"] {
             assert!(!is_guide_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
+
+    #[test]
+    fn preview_toggle_requires_ctrl_shift_p() {
+        for input in ["ctrl-shift-p", "cmd-shift-p"] {
+            assert!(
+                is_preview_toggle_key(&Keystroke::parse(input).unwrap()),
+                "{input}"
+            );
+        }
+        for input in ["p", "ctrl-p", "shift-p", "ctrl-alt-shift-p", "ctrl-shift-r"] {
+            assert!(
+                !is_preview_toggle_key(&Keystroke::parse(input).unwrap()),
+                "{input}"
+            );
         }
     }
 }

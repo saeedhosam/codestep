@@ -41,10 +41,10 @@ use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel,
 use gpui_platform::application;
 use layout::{
     EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
-    PROJECT_AUTOCOLLAPSE_WIDTH, SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics,
-    initial_window_bounds,
+    PREVIEW_AUTOCOLLAPSE_WIDTH, PREVIEW_MAX_WIDTH, PREVIEW_MIN_WIDTH, PROJECT_AUTOCOLLAPSE_WIDTH,
+    SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
 };
-use preview::PreviewView;
+use preview::{LivePreviewSnapshot, PreviewAction, PreviewCheckStatus, PreviewView};
 use selection::{Cell, CodeSelection};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -124,6 +124,17 @@ pub(crate) struct CodeStepApp {
     pub(crate) lore_open: bool,
     pub(crate) preview_view: Entity<PreviewView>,
     pub(crate) preview_open: bool,
+    pub(crate) preview_docked: bool,
+    preview_check_status: PreviewCheckStatus,
+    pub(crate) gpui_app_child: Option<sandbox::ManagedAppChild>,
+    gpui_app_launching: bool,
+    gpui_app_generation: u64,
+    gpui_app_cancel: Option<Arc<AtomicBool>>,
+    gpui_app_task: Option<Task<()>>,
+    gpui_app_monitor_task: Option<Task<()>>,
+    hot_reload_task: Option<Task<()>>,
+    pending_trigger_run: bool,
+    _preview_subscription: gpui::Subscription,
     pub(crate) terminal_open: bool,
     pub(crate) terminal_running: bool,
     run_generation: u64,
@@ -326,6 +337,13 @@ fn aggregate_sessions_stats(
     )
 }
 
+impl Drop for CodeStepApp {
+    fn drop(&mut self) {
+        self.stop_gpui_app();
+        self.cancel_active_run();
+    }
+}
+
 impl CodeStepApp {
     fn new(cx: &mut Context<Self>) -> Self {
         let (all_progress, load_warning) = load_progress_with_warning();
@@ -340,6 +358,36 @@ impl CodeStepApp {
         };
         let code_font_family = chrome::workspace_font(cx);
         let preview_view = cx.new(|_| PreviewView::new());
+        let preview_subscription = cx.subscribe(
+            &preview_view,
+            |this, _, action: &PreviewAction, cx| match action {
+                PreviewAction::ToggleExpand => {
+                    if this
+                        .active_course
+                        .as_ref()
+                        .is_some_and(|c| c.runner_kind == RunnerKind::RustGpui)
+                    {
+                        if this.preview_open {
+                            this.preview_open = false;
+                            this.preview_docked = true;
+                        } else {
+                            this.preview_open = true;
+                        }
+                        this.sync_preview_dock_state(cx);
+                        this.sync_live_preview(cx);
+                        this.pending_scroll_sync = true;
+                        cx.notify();
+                    }
+                }
+                PreviewAction::LaunchNativeApp => {
+                    this.launch_native_gpui_app(cx);
+                }
+                PreviewAction::TriggerCheck => {
+                    this.pending_trigger_run = true;
+                    cx.notify();
+                }
+            },
+        );
         let course_progress_cache: HashMap<String, (usize, usize)> = installed_courses
             .iter()
             .map(|c| {
@@ -371,6 +419,17 @@ impl CodeStepApp {
             lore_open: true,
             preview_view,
             preview_open: false,
+            preview_docked: false,
+            preview_check_status: PreviewCheckStatus::Idle,
+            gpui_app_child: None,
+            gpui_app_launching: false,
+            gpui_app_generation: 0,
+            gpui_app_cancel: None,
+            gpui_app_task: None,
+            gpui_app_monitor_task: None,
+            hot_reload_task: None,
+            pending_trigger_run: false,
+            _preview_subscription: preview_subscription,
             terminal_open: false,
             terminal_running: false,
             run_generation: 0,
@@ -420,6 +479,317 @@ impl CodeStepApp {
         app.refresh_catalog(cx);
         app.schedule_catalog_refresh(cx);
         app
+    }
+
+    pub(crate) fn gpui_app_active(&self) -> bool {
+        self.gpui_app_child.is_some() || self.gpui_app_launching
+    }
+
+    fn sync_preview_dock_state(&mut self, cx: &mut Context<Self>) {
+        let is_gpui = self
+            .active_course
+            .as_ref()
+            .is_some_and(|c| c.runner_kind == RunnerKind::RustGpui);
+        let docked = is_gpui && self.preview_docked && !self.preview_open;
+        self.preview_view
+            .update(cx, |v, cx| v.set_docked(docked, cx));
+    }
+
+    pub(crate) fn set_preview_modal(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.preview_open = open;
+        self.sync_preview_dock_state(cx);
+        if open {
+            self.sync_live_preview(cx);
+        } else {
+            window.focus(&self.focus_handle, cx);
+        }
+        cx.notify();
+    }
+
+    fn collapse_sidebars_for_docked_preview(&mut self) {
+        if !self.preview_docked || self.last_viewport_width <= 0.0 {
+            return;
+        }
+        if self.last_viewport_width < SINGLE_SIDEBAR_WIDTH {
+            self.sidebar_open = false;
+            self.lore_open = false;
+        } else if self.last_viewport_width < 1360.0 && self.sidebar_open && self.lore_open {
+            self.sidebar_open = false;
+        }
+    }
+
+    pub(crate) fn toggle_docked_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_course().runner_kind != RunnerKind::RustGpui {
+            return;
+        }
+        if self.preview_open {
+            self.preview_open = false;
+            self.preview_docked = true;
+        } else {
+            self.preview_docked = !self.preview_docked;
+        }
+        self.collapse_sidebars_for_docked_preview();
+        self.sync_preview_dock_state(cx);
+        if self.preview_docked {
+            self.sync_live_preview(cx);
+        }
+        self.pending_scroll_sync = true;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn sync_live_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(course) = self.active_course.as_ref() else {
+            return;
+        };
+        if course.runner_kind != RunnerKind::RustGpui {
+            return;
+        }
+        let lesson = self.current_lesson();
+        let chapter_idx = self.selected_chapter;
+        let lesson_idx = self.selected_lesson;
+        let lesson_id = lesson.id.clone();
+        let lesson_title = lesson.title.clone();
+        let lesson_subtitle = lesson.subtitle.clone();
+        let active_file = self.active_typing_file.clone();
+        let authored_files: BTreeMap<String, String> = lesson
+            .resolved_files()
+            .into_iter()
+            .map(|(path, source)| (path, strip_source_annotations(&source)))
+            .collect();
+        let files = self.assemble_lesson_files();
+        let (typed_chars, target_chars, _, error_count, _, _) =
+            aggregate_sessions_stats(&self.file_sessions);
+        let snapshot = LivePreviewSnapshot {
+            lesson_id,
+            chapter_idx,
+            lesson_idx,
+            lesson_title,
+            lesson_subtitle,
+            active_file,
+            files,
+            authored_files,
+            typed_chars,
+            target_chars,
+            error_count,
+            check_status: self.preview_check_status,
+        };
+        self.preview_view
+            .update(cx, |v, cx| v.sync_live_snapshot(snapshot, cx));
+    }
+
+    pub(crate) fn stop_gpui_app(&mut self) {
+        if let Some(cancel) = self.gpui_app_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.gpui_app_task = None;
+        self.gpui_app_monitor_task = None;
+        self.hot_reload_task = None;
+        self.gpui_app_launching = false;
+        self.gpui_app_generation = self.gpui_app_generation.wrapping_add(1);
+        if let Some(mut child) = self.gpui_app_child.take() {
+            child.terminate();
+        }
+    }
+
+    pub(crate) fn stop_gpui_app_with_log(&mut self, cx: &mut Context<Self>) {
+        self.stop_gpui_app();
+        self.terminal_output = format!("{}\nNative app stopped.\n", self.terminal_output).into();
+        self.pending_terminal_scroll = true;
+        cx.notify();
+    }
+
+    pub(crate) fn launch_native_gpui_app(&mut self, cx: &mut Context<Self>) {
+        let Some(course) = self.active_course.clone() else {
+            return;
+        };
+        if course.runner_kind != RunnerKind::RustGpui {
+            return;
+        }
+        self.stop_gpui_app();
+        let chapter_idx = self.selected_chapter;
+        let lesson_idx = self.selected_lesson;
+        let lesson = self.current_lesson();
+        let lesson_title = lesson.title.clone();
+        let authored_files: BTreeMap<String, String> = lesson
+            .resolved_files()
+            .into_iter()
+            .map(|(path, source)| (path, strip_source_annotations(&source)))
+            .collect();
+        let (typed_chars, target_chars, _, errors, _, _) =
+            aggregate_sessions_stats(&self.file_sessions);
+        let no_typing_required = target_chars == 0;
+        let previewing = !no_typing_required && Self::preview_empty_lesson(typed_chars);
+        let files_to_launch = if previewing {
+            authored_files
+        } else {
+            self.assemble_lesson_files()
+        };
+
+        let my_gen = self.gpui_app_generation;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.gpui_app_cancel = Some(cancel.clone());
+        self.gpui_app_launching = true;
+        self.terminal_open = true;
+        self.terminal_view = None;
+        self.terminal_status = "RUNNING".into();
+        self.terminal_output =
+            format!("> Building and launching native GPUI app for \"{lesson_title}\"…\n").into();
+        self.pending_terminal_scroll = true;
+        let run_lock = self.run_lock.clone();
+        let course_slug = course.slug.clone();
+        let runner_config = course.runner_config.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let _guard = run_lock.lock().unwrap_or_else(|err| err.into_inner());
+                    if cancel.load(Ordering::Relaxed) {
+                        return None;
+                    }
+                    Some(sandbox::launch_gpui_sandbox_app(
+                        &course_slug,
+                        &runner_config,
+                        &files_to_launch,
+                        &lesson_title,
+                        cancel,
+                    ))
+                })
+                .await;
+
+            let _ = this.update(cx, |view, cx| {
+                let Some(mut res) = result else {
+                    if view.gpui_app_generation == my_gen {
+                        view.gpui_app_launching = false;
+                        view.gpui_app_task = None;
+                        view.gpui_app_cancel = None;
+                        cx.notify();
+                    }
+                    return;
+                };
+                let still_same_lesson = view.screen == AppScreen::Workspace
+                    && view
+                        .active_course
+                        .as_ref()
+                        .is_some_and(|c| c.slug == course.slug)
+                    && view.selected_chapter == chapter_idx
+                    && view.selected_lesson == lesson_idx;
+                if view.gpui_app_generation != my_gen || res.cancelled || !still_same_lesson {
+                    if let Some(mut child) = res.child.take() {
+                        child.terminate();
+                    }
+                    if view.gpui_app_generation == my_gen {
+                        view.gpui_app_launching = false;
+                        view.gpui_app_task = None;
+                        view.gpui_app_cancel = None;
+                        cx.notify();
+                    }
+                    return;
+                }
+
+                view.gpui_app_launching = false;
+                view.gpui_app_task = None;
+                view.gpui_app_cancel = None;
+                view.pending_terminal_scroll |= view.terminal_at_bottom();
+                view.terminal_output = res.output.into();
+                if res.ok {
+                    view.terminal_status = "EXIT 0".into();
+                    view.gpui_app_child = res.child;
+                    view.start_gpui_app_monitor(my_gen, cx);
+                } else {
+                    view.terminal_status = "FAILED".into();
+                    view.compiler_error_map = res.error_map.clone();
+                    let single_file = view.file_sessions.len() == 1;
+                    for (path, session) in &mut view.file_sessions {
+                        if let Some(lines) = res.error_map.get(path) {
+                            session.set_compiler_error_lines_1based(lines);
+                        } else if single_file && !res.error_lines.is_empty() {
+                            session.set_compiler_error_lines_1based(&res.error_lines);
+                        }
+                    }
+                    view.sync_active_compiler_errors();
+                    if errors == 0 {
+                        view.preview_check_status = PreviewCheckStatus::Failed;
+                        view.sync_live_preview(cx);
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.gpui_app_task = Some(task);
+        cx.notify();
+    }
+
+    fn start_gpui_app_monitor(&mut self, expected_gen: u64, cx: &mut Context<Self>) {
+        self.gpui_app_monitor_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let keep_going = this.update(cx, |view, cx| {
+                    if view.gpui_app_generation != expected_gen {
+                        return false;
+                    }
+                    let Some(child) = view.gpui_app_child.as_mut() else {
+                        return false;
+                    };
+                    match child.try_wait() {
+                        Ok(Some(_)) | Err(_) => {
+                            view.gpui_app_child = None;
+                            view.gpui_app_monitor_task = None;
+                            cx.notify();
+                            false
+                        }
+                        Ok(None) => true,
+                    }
+                });
+                if !matches!(keep_going, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn schedule_native_hot_reload(&mut self, cx: &mut Context<Self>) {
+        if self.gpui_app_child.is_none()
+            || self
+                .active_course
+                .as_ref()
+                .is_none_or(|c| c.runner_kind != RunnerKind::RustGpui)
+            || !self.preview_view.read(cx).hot_reload_enabled()
+        {
+            self.hot_reload_task = None;
+            return;
+        }
+        let (_, _, errors, _, done) = self.stats();
+        if !done || errors > 0 {
+            self.hot_reload_task = None;
+            return;
+        }
+        let expected_gen = self.gpui_app_generation;
+        self.hot_reload_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(500))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.gpui_app_generation == expected_gen && view.gpui_app_child.is_some() {
+                    view.launch_native_gpui_app(cx);
+                }
+            });
+        }));
+    }
+
+    fn on_typing_buffer_changed(&mut self, cx: &mut Context<Self>) {
+        self.sync_active_compiler_errors();
+        self.preview_check_status = PreviewCheckStatus::Idle;
+        self.sync_live_preview(cx);
+        self.schedule_native_hot_reload(cx);
+        self.request_scroll_sync();
+        self.persist_progress();
     }
 
     fn cancel_active_run(&mut self) {
@@ -549,8 +919,12 @@ impl CodeStepApp {
                 self.installed_courses.sort_by(|a, b| a.title.cmp(&b.title));
             }
             if self.active_course.as_ref().is_some_and(|c| c.slug == slug) {
+                self.stop_gpui_app();
                 self.cancel_active_run();
                 self.active_course = None;
+                self.preview_docked = false;
+                self.preview_open = false;
+                self.preview_check_status = PreviewCheckStatus::Idle;
                 self.screen = AppScreen::Home;
             }
         }
@@ -668,6 +1042,7 @@ impl CodeStepApp {
             }
         }
 
+        self.stop_gpui_app();
         self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
         let resume_challenge = saved_course
@@ -678,6 +1053,7 @@ impl CodeStepApp {
         self.challenge
             .drafts
             .clone_from(&saved_course.challenge_drafts);
+        let is_gpui = course.runner_kind == RunnerKind::RustGpui;
         self.active_course = Some(course);
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -689,6 +1065,7 @@ impl CodeStepApp {
         self.expanded_chapter = Some(selected_chapter);
         self.selector_open = false;
         self.preview_open = false;
+        self.preview_check_status = PreviewCheckStatus::Idle;
         self.terminal_open = false;
         self.terminal_status = "IDLE".into();
         self.terminal_output = "Run the lesson to see its output.".into();
@@ -705,6 +1082,22 @@ impl CodeStepApp {
         self.readonly_editor = None;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
+        let lesson = self.current_lesson().clone();
+        self.preview_docked =
+            is_gpui && PreviewView::should_auto_open_live_preview(&lesson.id, selected_chapter);
+        self.collapse_sidebars_for_docked_preview();
+        self.preview_view.update(cx, |v, cx| {
+            v.set_lesson(
+                selected_chapter,
+                selected_lesson,
+                lesson.id,
+                lesson.title,
+                lesson.subtitle,
+                cx,
+            );
+            v.set_docked(self.preview_docked, cx);
+        });
+        self.sync_live_preview(cx);
         if let Some(entry) = resume_challenge {
             self.open_challenge_entry(entry, window, cx);
         } else {
@@ -720,9 +1113,12 @@ impl CodeStepApp {
         self.challenge.close();
         self.selector_open = false;
         self.preview_open = false;
+        self.preview_docked = false;
+        self.preview_check_status = PreviewCheckStatus::Idle;
         self.clear_note_hover();
         self.viewing_file = None;
         self.readonly_editor = None;
+        self.stop_gpui_app();
         self.cancel_active_run();
         self.terminal_status = "IDLE".into();
         self.screen = AppScreen::Home;
@@ -958,6 +1354,7 @@ impl CodeStepApp {
             window.focus(&editor_focus, cx);
         }
         self.clear_note_hover();
+        self.sync_live_preview(cx);
         cx.notify();
     }
 
@@ -1173,12 +1570,33 @@ impl CodeStepApp {
         self.viewing_file = None;
         self.readonly_editor = None;
         self.preview_open = false;
+        self.preview_check_status = PreviewCheckStatus::Idle;
+        self.stop_gpui_app();
         self.cancel_active_run();
         self.terminal_status = "IDLE".into();
         self.terminal_output = "Run the lesson to see its output.".into();
         self.pending_terminal_scroll = true;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
+        let is_gpui = course.runner_kind == RunnerKind::RustGpui;
+        let next_lesson_id = next_lesson.id.clone();
+        let next_lesson_title = next_lesson.title.clone();
+        let next_lesson_subtitle = next_lesson.subtitle.clone();
+        self.preview_docked =
+            is_gpui && PreviewView::should_auto_open_live_preview(&next_lesson_id, chapter_idx);
+        self.collapse_sidebars_for_docked_preview();
+        self.preview_view.update(cx, |v, cx| {
+            v.set_lesson(
+                chapter_idx,
+                lesson_idx,
+                next_lesson_id,
+                next_lesson_title,
+                next_lesson_subtitle,
+                cx,
+            );
+            v.set_docked(self.preview_docked, cx);
+        });
+        self.sync_live_preview(cx);
         self.persist_progress();
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -1260,6 +1678,9 @@ impl CodeStepApp {
         self.terminal_status = "RUNNING".into();
         self.selector_open = false;
         self.preview_open = false;
+        self.preview_check_status = PreviewCheckStatus::Checking;
+        self.sync_preview_dock_state(cx);
+        self.sync_live_preview(cx);
         self.compiler_error_lines.clear();
         self.compiler_error_map.clear();
         for session in self.file_sessions.values_mut() {
@@ -1412,9 +1833,8 @@ impl CodeStepApp {
                 if result.ok && (done || no_typing_required) && errors == 0 && !previewing {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = output.into();
-                    if runner_kind == RunnerKind::RustGpui
-                        && course_slug_check == DEFAULT_GPUI_COURSE_SLUG
-                    {
+                    view.preview_check_status = PreviewCheckStatus::Passed;
+                    if runner_kind == RunnerKind::RustGpui {
                         view.preview_view.update(cx, |v, cx| {
                             v.set_lesson(
                                 chapter_idx,
@@ -1425,7 +1845,11 @@ impl CodeStepApp {
                                 cx,
                             )
                         });
-                        view.preview_open = true;
+                        if !view.preview_docked {
+                            view.preview_open = true;
+                        }
+                        view.sync_preview_dock_state(cx);
+                        view.sync_live_preview(cx);
                     }
                 } else if result.ok {
                     view.terminal_status = if previewing {
@@ -1433,12 +1857,16 @@ impl CodeStepApp {
                     } else {
                         "EXIT 0".into()
                     };
+                    view.preview_check_status = PreviewCheckStatus::Passed;
+                    view.sync_live_preview(cx);
                     view.terminal_output = format!(
                         "{output}note: check passed — finish the remaining lesson lines to complete this lesson.\n"
                     )
                     .into();
                 } else {
                     view.terminal_status = "FAILED".into();
+                    view.preview_check_status = PreviewCheckStatus::Failed;
+                    view.sync_live_preview(cx);
                     view.terminal_output = output.into();
                 }
                 cx.notify();
@@ -1570,9 +1998,7 @@ impl CodeStepApp {
         }
         self.code_selection.clear();
         self.edit_with_lesson_notes(TypingSession::handle_tab);
-        self.sync_active_compiler_errors();
-        self.request_scroll_sync();
-        self.persist_progress();
+        self.on_typing_buffer_changed(cx);
         cx.notify();
         true
     }
@@ -1680,10 +2106,8 @@ impl CodeStepApp {
             if let Some(session) = self.active_session_mut() {
                 session.handle_ctrl_w();
             }
-            self.sync_active_compiler_errors();
             self.clear_note_hover();
-            self.request_scroll_sync();
-            self.persist_progress();
+            self.on_typing_buffer_changed(cx);
             cx.notify();
             return;
         }
@@ -1693,9 +2117,7 @@ impl CodeStepApp {
 
         if event.keystroke.key.as_str() == "escape" {
             if self.preview_open {
-                self.preview_open = false;
-                window.focus(&self.focus_handle, cx);
-                cx.notify();
+                self.set_preview_modal(false, window, cx);
             } else if self.selector_open {
                 self.selector_open = false;
                 window.focus(&self.focus_handle, cx);
@@ -1715,6 +2137,9 @@ impl CodeStepApp {
         }
 
         if self.route_guided_vim(&event.keystroke, window, cx) {
+            if self.active_course().runner_kind == RunnerKind::RustGpui {
+                self.sync_live_preview(cx);
+            }
             cx.stop_propagation();
             return;
         }
@@ -1778,10 +2203,8 @@ impl CodeStepApp {
                 if let Some(session) = self.active_session_mut() {
                     session.handle_backspace();
                 }
-                self.sync_active_compiler_errors();
                 self.clear_note_hover();
-                self.request_scroll_sync();
-                self.persist_progress();
+                self.on_typing_buffer_changed(cx);
                 cx.notify();
                 return;
             }
@@ -1789,10 +2212,8 @@ impl CodeStepApp {
                 if let Some(session) = self.active_session_mut() {
                     session.handle_delete();
                 }
-                self.sync_active_compiler_errors();
                 self.clear_note_hover();
-                self.request_scroll_sync();
-                self.persist_progress();
+                self.on_typing_buffer_changed(cx);
                 cx.notify();
                 return;
             }
@@ -1801,8 +2222,7 @@ impl CodeStepApp {
                     session.handle_enter();
                 }
                 self.clear_note_hover();
-                self.request_scroll_sync();
-                self.persist_progress();
+                self.on_typing_buffer_changed(cx);
                 cx.notify();
                 return;
             }
@@ -1815,15 +2235,11 @@ impl CodeStepApp {
                     session.handle_char(ch);
                 }
             });
-            self.sync_active_compiler_errors();
-            self.request_scroll_sync();
-            self.persist_progress();
+            self.on_typing_buffer_changed(cx);
             cx.notify();
         } else if event.keystroke.key.as_str() == "space" {
             self.edit_with_lesson_notes(|session| session.handle_char(' '));
-            self.sync_active_compiler_errors();
-            self.request_scroll_sync();
-            self.persist_progress();
+            self.on_typing_buffer_changed(cx);
             cx.notify();
         }
     }
@@ -1834,11 +2250,27 @@ impl CodeStepApp {
         (typed, total, errors, accuracy, done)
     }
 
+    fn render_docked_preview(&self) -> impl IntoElement {
+        div()
+            .id("docked-live-preview")
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .bg(rgb(chrome::PANEL))
+            .border_1()
+            .border_color(rgb(chrome::LINE))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(self.preview_view.clone())
+    }
+
     fn render_preview_overlay(
         &self,
         metrics: &LayoutMetrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let course_title = self.active_course().title.clone();
         let lesson = self.current_lesson();
         let backdrop_pad = if metrics.tier == ScreenTier::Compact {
             px(12.0)
@@ -1865,9 +2297,7 @@ impl CodeStepApp {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, window, cx| {
-                            this.preview_open = false;
-                            window.focus(&this.focus_handle, cx);
-                            cx.notify();
+                            this.set_preview_modal(false, window, cx);
                         }),
                     )
                     .child(
@@ -1920,8 +2350,10 @@ impl CodeStepApp {
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(rgb(chrome::TEXT))
                                                     .child(format!(
-                                                        "HELIO-OS · {} ({})",
-                                                        lesson.title, lesson.active_file
+                                                        "{} · {} ({})",
+                                                        course_title,
+                                                        lesson.title,
+                                                        lesson.active_file
                                                     )),
                                             ),
                                     )
@@ -1934,9 +2366,7 @@ impl CodeStepApp {
                                             .label("Close")
                                             .tooltip("Close preview (Esc)")
                                             .on_click(cx.listener(|this, _, window, cx| {
-                                                this.preview_open = false;
-                                                window.focus(&this.focus_handle, cx);
-                                                cx.notify();
+                                                this.set_preview_modal(false, window, cx);
                                             })),
                                     ),
                             )
@@ -2797,7 +3227,17 @@ impl CodeStepApp {
         {
             self.sidebar_open = false;
         }
+        if prev_w >= PREVIEW_AUTOCOLLAPSE_WIDTH && cur_w < PREVIEW_AUTOCOLLAPSE_WIDTH {
+            self.preview_docked = false;
+            self.sync_preview_dock_state(cx);
+        }
         self.last_viewport_width = cur_w;
+        self.collapse_sidebars_for_docked_preview();
+
+        if self.pending_trigger_run {
+            self.pending_trigger_run = false;
+            self.trigger_run(window, cx);
+        }
 
         if self.pending_scroll_sync {
             self.pending_scroll_sync = false;
@@ -3123,6 +3563,9 @@ impl CodeStepApp {
                 )
             });
 
+        let is_gpui_course = self.active_course().runner_kind == RunnerKind::RustGpui;
+        let show_docked_preview = is_gpui_course && self.preview_docked && !self.preview_open;
+
         // Inset each neighbor by half the gap; the resize hit area remains
         // centered on their shared (invisible) boundary.
         let half_gutter = px(metrics.panel_gap * 0.5);
@@ -3141,7 +3584,7 @@ impl CodeStepApp {
                 resizable_panel()
                     .size_range(px(EDITOR_MIN_WIDTH)..px(2600.0))
                     .when(self.sidebar_open, |p| p.pl(half_gutter))
-                    .when(self.lore_open, |p| p.pr(half_gutter))
+                    .when(self.lore_open || show_docked_preview, |p| p.pr(half_gutter))
                     .child(code_card),
             )
             .child(
@@ -3151,14 +3594,26 @@ impl CodeStepApp {
                     .size(px(metrics.lore_sidebar_w))
                     .size_range(px(LORE_MIN_WIDTH)..px(metrics.lore_sidebar_w))
                     .when(self.lore_open, |p| {
-                        p.pl(half_gutter).child(self.render_lore_sidebar(
-                            self.current_lesson(),
-                            metrics,
-                            tutor.as_ref(),
-                            panel_pulse,
-                            window,
-                            cx,
-                        ))
+                        p.pl(half_gutter)
+                            .when(show_docked_preview, |p| p.pr(half_gutter))
+                            .child(self.render_lore_sidebar(
+                                self.current_lesson(),
+                                metrics,
+                                tutor.as_ref(),
+                                panel_pulse,
+                                window,
+                                cx,
+                            ))
+                    }),
+            )
+            .child(
+                resizable_panel()
+                    .visible(show_docked_preview)
+                    .fixed()
+                    .size(px(metrics.preview_docked_w))
+                    .size_range(px(PREVIEW_MIN_WIDTH)..px(PREVIEW_MAX_WIDTH))
+                    .when(show_docked_preview, |p| {
+                        p.pl(half_gutter).child(self.render_docked_preview())
                     }),
             );
 
@@ -3193,6 +3648,15 @@ impl CodeStepApp {
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.handle_checkpoint_pause_key(event, window, cx) {
+                    return;
+                }
+                if shortcuts::is_preview_toggle_key(&event.keystroke)
+                    && this.active_course().runner_kind == RunnerKind::RustGpui
+                {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        this.toggle_docked_preview(window, cx);
+                    }
                     return;
                 }
                 // The terminal handles Enter itself in the bubble phase. Claim
@@ -3252,6 +3716,8 @@ impl CodeStepApp {
                                         this.sidebar_open = !this.sidebar_open;
                                         if this.sidebar_open && narrow_exclusive {
                                             this.lore_open = false;
+                                            this.preview_docked = false;
+                                            this.sync_preview_dock_state(cx);
                                         }
                                         this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
@@ -3269,6 +3735,8 @@ impl CodeStepApp {
                                         this.lore_open = !this.lore_open;
                                         if this.lore_open && narrow_exclusive {
                                             this.sidebar_open = false;
+                                            this.preview_docked = false;
+                                            this.sync_preview_dock_state(cx);
                                         }
                                         this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
@@ -3289,7 +3757,24 @@ impl CodeStepApp {
                                         window.focus(&this.focus_handle, cx);
                                         cx.notify();
                                     })),
-                            ),
+                            )
+                            .when(is_gpui_course, |row| {
+                                row.child(
+                                    Button::new("preview-dock-tab")
+                                        .rounded(px(0.0))
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Play)
+                                        .child(dock_label(
+                                            "Preview",
+                                            self.preview_docked || self.preview_open,
+                                        ))
+                                        .tooltip(shortcuts::PREVIEW_HINT)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_docked_preview(window, cx);
+                                        })),
+                                )
+                            }),
                     )
                     .child(self.render_lesson_status(total, matched, errors, is_readonly)),
             )

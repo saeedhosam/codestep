@@ -13,6 +13,7 @@ pub const DEFAULT_SUPABASE_URL: &str = "https://mlxjtygwqnbzueyswkwt.supabase.co
 pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_DBtVqaI4S86bZTeXUrnPDw_109Hk1iJ";
 
 const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.json");
+const BUNDLED_GPUI_HELIO_OS_JSON: &str = include_str!("../../courses/gpui-helio-os.json");
 
 #[derive(Deserialize)]
 struct BundledCourseFile {
@@ -28,11 +29,15 @@ pub fn bundled_courses() -> Vec<CourseBundle> {
 fn bundled_catalog() -> &'static [CourseBundle] {
     static BUNDLED: OnceLock<Vec<CourseBundle>> = OnceLock::new();
     BUNDLED.get_or_init(|| {
-        serde_json::from_str::<BundledCourseFile>(BUNDLED_RUST_BOOK_JSON)
-            .ok()
-            .filter(|file| !file.bundle.chapters.is_empty())
-            .map(|file| vec![file.bundle])
-            .unwrap_or_default()
+        [BUNDLED_RUST_BOOK_JSON, BUNDLED_GPUI_HELIO_OS_JSON]
+            .into_iter()
+            .filter_map(|raw| {
+                serde_json::from_str::<BundledCourseFile>(raw)
+                    .ok()
+                    .filter(|file| !file.bundle.chapters.is_empty())
+                    .map(|file| file.bundle)
+            })
+            .collect()
     })
 }
 
@@ -551,10 +556,20 @@ mod tests {
         assert!(!courses.is_empty(), "expected at least 1 bundled course");
         let slugs: Vec<&str> = courses.iter().map(|c| c.slug.as_str()).collect();
         assert!(slugs.contains(&"rust-the-book"));
+        assert!(slugs.contains(&crate::curriculum::DEFAULT_GPUI_COURSE_SLUG));
         for c in &courses {
             assert!(!c.chapters.is_empty());
             assert!(c.total_lessons() > 0);
         }
+    }
+
+    #[test]
+    fn bundled_gpui_course_loads_with_32_lessons() {
+        let gpui = bundled_course(crate::curriculum::DEFAULT_GPUI_COURSE_SLUG)
+            .expect("gpui-helio-os must be bundled");
+        assert_eq!(gpui.runner_kind, RunnerKind::RustGpui);
+        assert_eq!(gpui.chapters.len(), 8);
+        assert_eq!(gpui.total_lessons(), 32);
     }
 
     #[test]

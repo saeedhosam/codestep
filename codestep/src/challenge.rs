@@ -1,6 +1,6 @@
 use crate::{
     CodeStepApp,
-    curriculum::CourseBundle,
+    curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG},
     sandbox::guessing_game::{self, ChallengeKind},
     storage::ChallengeProgress,
 };
@@ -13,6 +13,7 @@ use std::{
 
 mod core_practice;
 mod early_practice;
+mod gpui_practice;
 mod late_practice;
 mod middle_practice;
 mod workspace;
@@ -88,7 +89,7 @@ impl ChallengeEntry {
     }
 }
 
-fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
+fn rust_book_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
     CHALLENGES
         .iter()
         .chain(early_practice::EARLY_PRACTICE)
@@ -97,20 +98,37 @@ fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
         .chain(late_practice::LATE_PRACTICE)
 }
 
+fn specs_for_course(slug: &str) -> Vec<&'static ChallengeSpec> {
+    if slug == guessing_game::COURSE_SLUG {
+        rust_book_specs().collect()
+    } else if slug == DEFAULT_GPUI_COURSE_SLUG {
+        gpui_practice::GPUI_PRACTICE.iter().collect()
+    } else {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
+    rust_book_specs().chain(gpui_practice::GPUI_PRACTICE)
+}
+
 pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEntry> + '_ {
+    let specs = specs_for_course(&course.slug);
     course
         .chapters
         .iter()
         .enumerate()
         .flat_map(move |(chapter, ch)| {
+            let specs = specs.clone();
             ch.lessons
                 .iter()
                 .enumerate()
                 .filter_map(move |(lesson, l)| {
-                    challenge_specs()
-                        .find(|s| {
-                            s.after_lesson == l.id && course.slug == guessing_game::COURSE_SLUG
-                        })
+                    specs
+                        .iter()
+                        .copied()
+                        .find(|s| s.after_lesson == l.id)
                         .map(|spec| (chapter, lesson, spec))
                 })
         })
@@ -305,7 +323,7 @@ mod tests {
         assert_eq!(records.len(), 192);
         assert_eq!(
             records.len(),
-            challenge_specs().count(),
+            specs_for_course(&course.slug).len(),
             "every challenge must have one unique, existing lesson anchor",
         );
         assert_eq!(records.iter().filter(|entry| entry.chapter < 4).count(), 36);
@@ -360,6 +378,35 @@ mod tests {
             assert!(correct.passed, "{}: {}", spec.id, correct.message);
             let starter = guessing_game::check_challenge(spec.kind, spec.starter, &cancel);
             assert!(!starter.passed, "{}: {}", spec.id, starter.message);
+        }
+    }
+
+    #[test]
+    fn gpui_challenges_have_24_unique_entries_anchored_to_lessons() {
+        use std::collections::BTreeSet;
+
+        let course = codestep::courses::bundled_course(DEFAULT_GPUI_COURSE_SLUG)
+            .expect("gpui-helio-os must be bundled");
+        let records: Vec<_> = entries(&course).collect();
+        assert_eq!(records.len(), 24);
+        assert_eq!(records.len(), gpui_practice::GPUI_PRACTICE.len());
+        assert_eq!(
+            records
+                .iter()
+                .map(|entry| entry.spec.id)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            24,
+            "every GPUI challenge needs a unique id"
+        );
+        for (index, entry) in records.iter().enumerate() {
+            assert_eq!(entry.number, index + 1);
+            assert_eq!(entry.label(), format!("Challenge #{}", index + 1));
+            assert_eq!(
+                course.chapters[entry.chapter].lessons[entry.lesson].id,
+                entry.spec.after_lesson,
+            );
+            assert!(entry.spec.reference_solution.is_some(), "{}", entry.spec.id);
         }
     }
 }

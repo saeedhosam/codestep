@@ -165,6 +165,7 @@ impl CodeStepApp {
         let is_gpui = self.active_course().runner_kind == RunnerKind::RustGpui;
         let can_show_app =
             is_gpui && done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
+        let gpui_app_active = is_gpui && self.gpui_app_active();
         let copy_value = self.terminal_output.clone();
 
         div()
@@ -244,9 +245,38 @@ impl CodeStepApp {
                                                     cx,
                                                 )
                                             });
-                                            this.preview_open = true;
+                                            this.set_preview_modal(true, window, cx);
                                             window.focus(&this.focus_handle, cx);
-                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .when(gpui_app_active, |row| {
+                                row.child(
+                                    Button::new("term-stop-app-btn")
+                                        .rounded(px(0.0))
+                                        .danger()
+                                        .xsmall()
+                                        .icon(IconName::Close)
+                                        .label("Stop App")
+                                        .tooltip("Stop running native GPUI app")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.stop_gpui_app_with_log(cx);
+                                            window.focus(&this.focus_handle, cx);
+                                        })),
+                                )
+                            })
+                            .when(!gpui_app_active && can_show_app, |row| {
+                                row.child(
+                                    Button::new("term-run-app-btn")
+                                        .rounded(px(0.0))
+                                        .secondary()
+                                        .xsmall()
+                                        .icon(IconName::Play)
+                                        .label("Run App")
+                                        .tooltip("Build and launch native GPUI window")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.launch_native_gpui_app(cx);
+                                            window.focus(&this.focus_handle, cx);
                                         })),
                                 )
                             })

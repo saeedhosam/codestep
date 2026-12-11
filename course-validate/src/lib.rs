@@ -1,8 +1,18 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+
+pub const DEFAULT_GPUI_CARGO_TOML: &str = r#"[package]
+name = "helio-os"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit", "wayland", "x11"] }
+"#;
 
 pub const SKIP_OPEN: &str = "/*@skip*/";
 pub const SKIP_CLOSE: &str = "/*@endskip*/";
@@ -1089,66 +1099,87 @@ pub fn validate_bundle_json(json: &str) -> Result<Vec<String>, String> {
     Ok(validate_bundle_all(&bundle))
 }
 
-pub fn check_cli_lessons(bundle: &CourseBundle) -> Result<usize, String> {
+struct TempSandboxGuard(PathBuf);
+
+impl Drop for TempSandboxGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn target_dir_from_env() -> Option<PathBuf> {
+    std::env::var_os("CODESTEP_VALIDATE_TARGET_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn resolve_gpui_validate_target_dir() -> PathBuf {
+    target_dir_from_env()
+        .unwrap_or_else(|| std::env::temp_dir().join("codestep-validate-gpui-target"))
+}
+
+fn prepare_lesson_check_files(lesson: &LessonData) -> Result<BTreeMap<String, String>, String> {
+    let resolved = lesson.resolved_files();
+    validate_lesson_file_set(&resolved)?;
+
+    let mut stripped: BTreeMap<String, String> = resolved
+        .into_iter()
+        .map(|(k, v)| (k, strip_static_prefix(&v)))
+        .collect();
+
+    // Legacy single-file lessons whose active_file is neither src/main.rs nor src/lib.rs
+    // are routed to src/main.rs or src/lib.rs so Cargo can compile them.
+    if stripped.len() == 1
+        && !stripped.contains_key("src/main.rs")
+        && !stripped.contains_key("src/lib.rs")
+    {
+        let only_src = stripped.values().next().cloned().unwrap_or_default();
+        let is_bin = lesson.active_file.ends_with("main.rs") || only_src.contains("fn main(");
+        stripped.clear();
+        stripped.insert(
+            if is_bin {
+                "src/main.rs".to_string()
+            } else {
+                "src/lib.rs".to_string()
+            },
+            only_src,
+        );
+    }
+
+    Ok(stripped)
+}
+
+fn check_lessons_with_cargo(
+    bundle: &CourseBundle,
+    expected_kind: RunnerKind,
+    cargo_toml: &str,
+    tmp_prefix: &str,
+    target_dir_override: Option<PathBuf>,
+) -> Result<usize, String> {
     validate_bundle(bundle)?;
-    if bundle.runner_kind != RunnerKind::RustCli {
+    if bundle.runner_kind != expected_kind {
         return Ok(0);
     }
     let tmp_dir = std::env::temp_dir().join(format!(
-        "codestep-validate-{}-{}",
+        "{tmp_prefix}-{}-{}",
         bundle.slug,
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&tmp_dir);
-
-    let project_name = bundle
-        .runner_config
-        .project_name
-        .as_deref()
-        .unwrap_or(&bundle.slug);
-    let cargo_toml = bundle.runner_config.cargo_toml.clone().unwrap_or_else(|| {
-        format!("[package]\nname = \"{project_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
-    });
+    let _guard = TempSandboxGuard(tmp_dir.clone());
 
     let mut checked = 0usize;
-    let target_dir = tmp_dir.join("target");
+    let target_dir = target_dir_override.unwrap_or_else(|| tmp_dir.join("target"));
     for chapter in &bundle.chapters {
         for lesson in &chapter.lessons {
-            let resolved = lesson.resolved_files();
-            validate_lesson_file_set(&resolved)?;
-
-            let mut stripped: BTreeMap<String, String> = resolved
-                .into_iter()
-                .map(|(k, v)| (k, strip_static_prefix(&v)))
-                .collect();
-
-            // Legacy single-file lessons whose active_file is neither src/main.rs nor src/lib.rs
-            // are routed to src/main.rs or src/lib.rs so Cargo can compile them.
-            if stripped.len() == 1
-                && !stripped.contains_key("src/main.rs")
-                && !stripped.contains_key("src/lib.rs")
-            {
-                let only_src = stripped.values().next().cloned().unwrap_or_default();
-                let is_bin =
-                    lesson.active_file.ends_with("main.rs") || only_src.contains("fn main(");
-                stripped.clear();
-                stripped.insert(
-                    if is_bin {
-                        "src/main.rs".to_string()
-                    } else {
-                        "src/lib.rs".to_string()
-                    },
-                    only_src,
-                );
-            }
+            let stripped = prepare_lesson_check_files(lesson)?;
 
             if let Err(err) = sync_sandbox_files(
                 &tmp_dir,
-                &cargo_toml,
+                cargo_toml,
                 &bundle.runner_config.extra_files,
                 &stripped,
             ) {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
                 return Err(format!(
                     "Course '{}' C{}L{} ({}): {err}",
                     bundle.slug, chapter.number, lesson.number, lesson.id
@@ -1183,7 +1214,6 @@ pub fn check_cli_lessons(bundle: &CourseBundle) -> Result<usize, String> {
                 .map_err(|e| format!("failed to run cargo check for {}: {e}", lesson.id))?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr);
-                let _ = std::fs::remove_dir_all(&tmp_dir);
                 return Err(format!(
                     "Course '{}' C{}L{} ({}) failed `cargo check`:\n{stderr}",
                     bundle.slug, chapter.number, lesson.number, lesson.id
@@ -1193,8 +1223,44 @@ pub fn check_cli_lessons(bundle: &CourseBundle) -> Result<usize, String> {
         }
     }
 
-    let _ = std::fs::remove_dir_all(&tmp_dir);
     Ok(checked)
+}
+
+pub fn check_cli_lessons(bundle: &CourseBundle) -> Result<usize, String> {
+    let project_name = bundle
+        .runner_config
+        .project_name
+        .as_deref()
+        .unwrap_or(&bundle.slug);
+    let cargo_toml = bundle.runner_config.cargo_toml.clone().unwrap_or_else(|| {
+        format!("[package]\nname = \"{project_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    });
+    check_lessons_with_cargo(
+        bundle,
+        RunnerKind::RustCli,
+        &cargo_toml,
+        "codestep-validate",
+        target_dir_from_env(),
+    )
+}
+
+/// Validates and compiles every lesson in a `RunnerKind::RustGpui` course using `cargo check`.
+///
+/// Reuses `CODESTEP_VALIDATE_TARGET_DIR` (or a persistent temp target directory) so GPUI
+/// dependencies are compiled once across lessons and runs.
+pub fn check_gpui_lessons(bundle: &CourseBundle) -> Result<usize, String> {
+    let cargo_toml = bundle
+        .runner_config
+        .cargo_toml
+        .clone()
+        .unwrap_or_else(|| DEFAULT_GPUI_CARGO_TOML.to_string());
+    check_lessons_with_cargo(
+        bundle,
+        RunnerKind::RustGpui,
+        &cargo_toml,
+        "codestep-validate-gpui",
+        Some(resolve_gpui_validate_target_dir()),
+    )
 }
 
 #[cfg(test)]
@@ -1825,5 +1891,90 @@ fn main() {
                 .any(|e| e.contains("src/a.rs") && e.contains("#hex")),
             "got: {errs2:?}"
         );
+    }
+
+    #[test]
+    fn check_gpui_lessons_returns_zero_for_non_gpui_course() {
+        let cli_bundle = sample_bundle();
+        assert_eq!(check_gpui_lessons(&cli_bundle).unwrap(), 0);
+
+        let mut none_bundle = sample_bundle();
+        none_bundle.runner_kind = RunnerKind::None;
+        assert_eq!(check_gpui_lessons(&none_bundle).unwrap(), 0);
+    }
+
+    #[test]
+    fn check_gpui_lessons_rejects_invalid_bundle_before_cargo() {
+        let mut gpui_bundle = sample_bundle();
+        gpui_bundle.runner_kind = RunnerKind::RustGpui;
+        gpui_bundle.chapters[0].lessons[0].title.clear();
+        let err = check_gpui_lessons(&gpui_bundle).unwrap_err();
+        assert!(err.contains("empty lesson title"), "got: {err}");
+    }
+
+    #[test]
+    fn prepare_lesson_check_files_strips_annotations_and_preserves_multi_file() {
+        let mut lesson = sample_lesson("g1e01", "01", "Multi", "");
+        lesson.active_file = "src/main.rs".to_string();
+        lesson.files.insert(
+            "src/main.rs".to_string(),
+            concat!(
+                "/// @static /*@note[Mod]: UI module*/mod ui;/*@endnote*/\n",
+                "fn main() {\n",
+                "    /*@skip*/ui::draw();/*@endskip*/\n",
+                "}"
+            )
+            .to_string(),
+        );
+        lesson.files.insert(
+            "src/ui.rs".to_string(),
+            "/// @static pub fn draw() {}\n".to_string(),
+        );
+        lesson.source = lesson.files["src/main.rs"].clone();
+        lesson.project_files = vec!["src/main.rs".to_string(), "src/ui.rs".to_string()];
+
+        let prepared = prepare_lesson_check_files(&lesson).unwrap();
+        assert_eq!(prepared.len(), 2);
+        assert_eq!(
+            prepared.get("src/main.rs").map(String::as_str),
+            Some("mod ui;\nfn main() {\n    ui::draw();\n}")
+        );
+        assert_eq!(
+            prepared.get("src/ui.rs").map(String::as_str),
+            Some("pub fn draw() {}")
+        );
+    }
+
+    #[test]
+    fn prepare_lesson_check_files_routes_legacy_single_non_entry_file() {
+        let mut lesson = sample_lesson("g1e02", "02", "Legacy", "");
+        lesson.active_file = "src/panel.rs".to_string();
+        lesson.project_files = vec!["src/panel.rs".to_string()];
+        lesson.source = "pub fn panel() {}".to_string();
+        let prepared = prepare_lesson_check_files(&lesson).unwrap();
+        assert!(prepared.contains_key("src/lib.rs"));
+        assert!(!prepared.contains_key("src/panel.rs"));
+
+        lesson.source = "fn main() {}".to_string();
+        let prepared_bin = prepare_lesson_check_files(&lesson).unwrap();
+        assert!(prepared_bin.contains_key("src/main.rs"));
+    }
+
+    #[test]
+    fn default_gpui_cargo_toml_uses_gpui_pre_0_3_14() {
+        assert!(DEFAULT_GPUI_CARGO_TOML.contains("gpui-pre"));
+        assert!(DEFAULT_GPUI_CARGO_TOML.contains("=0.3.14"));
+        assert!(DEFAULT_GPUI_CARGO_TOML.contains("gpui-pre-platform"));
+    }
+
+    #[test]
+    fn resolve_gpui_validate_target_dir_is_persistent_temp_by_default() {
+        let default_dir = std::env::temp_dir().join("codestep-validate-gpui-target");
+        if std::env::var_os("CODESTEP_VALIDATE_TARGET_DIR")
+            .filter(|v| !v.is_empty())
+            .is_none()
+        {
+            assert_eq!(resolve_gpui_validate_target_dir(), default_dir);
+        }
     }
 }
