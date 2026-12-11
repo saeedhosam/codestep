@@ -16,6 +16,7 @@ const BUNDLED_RUST_BOOK_JSON: &str = include_str!("../../courses/rust-the-book.j
 const BUNDLED_LINE_LEDGER_JSON: &str = include_str!("../../courses/line-ledger.json");
 pub const LINE_LEDGER_SLUG: &str = "line-ledger";
 const BUNDLED_GPUI_HELIO_OS_JSON: &str = include_str!("../../courses/gpui-helio-os.json");
+const BUNDLED_WGPU_GRAPHICS_JSON: &str = include_str!("../../courses/wgpu-graphics.json");
 
 #[derive(Deserialize)]
 struct BundledCourseFile {
@@ -35,6 +36,7 @@ fn bundled_catalog() -> &'static [CourseBundle] {
             BUNDLED_RUST_BOOK_JSON,
             BUNDLED_LINE_LEDGER_JSON,
             BUNDLED_GPUI_HELIO_OS_JSON,
+            BUNDLED_WGPU_GRAPHICS_JSON,
         ]
         .into_iter()
         .filter_map(
@@ -569,6 +571,7 @@ mod tests {
         assert!(slugs.contains(&"rust-the-book"));
         assert!(slugs.contains(&LINE_LEDGER_SLUG));
         assert!(slugs.contains(&crate::curriculum::DEFAULT_GPUI_COURSE_SLUG));
+        assert!(slugs.contains(&crate::curriculum::DEFAULT_WGPU_COURSE_SLUG));
         for c in &courses {
             assert!(!c.chapters.is_empty());
             assert!(c.total_lessons() > 0);
@@ -581,6 +584,7 @@ mod tests {
             BUNDLED_RUST_BOOK_JSON,
             BUNDLED_LINE_LEDGER_JSON,
             BUNDLED_GPUI_HELIO_OS_JSON,
+            BUNDLED_WGPU_GRAPHICS_JSON,
         ] {
             let parsed: BundledCourseFile =
                 serde_json::from_str(json).expect("bundled course JSON must parse");
@@ -637,6 +641,15 @@ mod tests {
         assert_eq!(gpui.runner_kind, RunnerKind::RustGpui);
         assert_eq!(gpui.chapters.len(), 8);
         assert_eq!(gpui.total_lessons(), 32);
+    }
+
+    #[test]
+    fn bundled_wgpu_course_loads_with_32_lessons() {
+        let wgpu = bundled_course(crate::curriculum::DEFAULT_WGPU_COURSE_SLUG)
+            .expect("wgpu-graphics must be bundled");
+        assert_eq!(wgpu.runner_kind, RunnerKind::RustWgpu);
+        assert_eq!(wgpu.chapters.len(), 8);
+        assert_eq!(wgpu.total_lessons(), 32);
     }
 
     #[test]

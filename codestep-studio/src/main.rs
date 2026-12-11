@@ -4231,6 +4231,11 @@ impl StudioApp {
                                             "Type-checks and launches GPUI preview windows",
                                         ),
                                         (
+                                            RunnerKind::RustWgpu,
+                                            "wgpu Preview",
+                                            "Type-checks and launches wgpu graphics preview windows",
+                                        ),
+                                        (
                                             RunnerKind::None,
                                             "Typing Only",
                                             "Ghost-typing practice only — no Cargo runner",

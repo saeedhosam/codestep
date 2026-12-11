@@ -14,6 +14,18 @@ gpui = { package = "gpui-pre", version = "=0.3.14" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit", "wayland", "x11"] }
 "#;
 
+pub const DEFAULT_WGPU_CARGO_TOML: &str = r#"[package]
+name = "wgpu-graphics"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wgpu = "=30.0.2"
+winit = "0.30"
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+pollster = "=0.4.0"
+"#;
+
 pub const SKIP_OPEN: &str = "/*@skip*/";
 pub const SKIP_CLOSE: &str = "/*@endskip*/";
 pub const NOTE_OPEN_PREFIX: &str = "/*@note";
@@ -45,8 +57,15 @@ pub struct CourseFile {
 pub enum RunnerKind {
     #[default]
     RustGpui,
+    RustWgpu,
     RustCli,
     None,
+}
+
+impl RunnerKind {
+    pub fn supports_live_preview(self) -> bool {
+        matches!(self, Self::RustGpui | Self::RustWgpu)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -1113,9 +1132,33 @@ fn target_dir_from_env() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+fn resolve_validate_target_dir(default_dir_name: &str) -> PathBuf {
+    target_dir_from_env().unwrap_or_else(|| std::env::temp_dir().join(default_dir_name))
+}
+
 fn resolve_gpui_validate_target_dir() -> PathBuf {
-    target_dir_from_env()
-        .unwrap_or_else(|| std::env::temp_dir().join("codestep-validate-gpui-target"))
+    resolve_validate_target_dir("codestep-validate-gpui-target")
+}
+
+fn resolve_wgpu_validate_target_dir() -> PathBuf {
+    resolve_validate_target_dir("codestep-validate-wgpu-target")
+}
+
+fn validate_wgsl_files(
+    bundle_slug: &str,
+    chapter_number: &str,
+    lesson: &LessonData,
+    files: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    for (path, content) in files {
+        if path.to_ascii_lowercase().ends_with(".wgsl") && content.trim().is_empty() {
+            return Err(format!(
+                "Course '{}' C{}L{} ({}): WGSL shader file '{}' cannot be empty.",
+                bundle_slug, chapter_number, lesson.number, lesson.id, path
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn prepare_lesson_check_files(lesson: &LessonData) -> Result<BTreeMap<String, String>, String> {
@@ -1173,6 +1216,7 @@ fn check_lessons_with_cargo(
     for chapter in &bundle.chapters {
         for lesson in &chapter.lessons {
             let stripped = prepare_lesson_check_files(lesson)?;
+            validate_wgsl_files(&bundle.slug, &chapter.number, lesson, &stripped)?;
 
             if let Err(err) = sync_sandbox_files(
                 &tmp_dir,
@@ -1260,6 +1304,25 @@ pub fn check_gpui_lessons(bundle: &CourseBundle) -> Result<usize, String> {
         &cargo_toml,
         "codestep-validate-gpui",
         Some(resolve_gpui_validate_target_dir()),
+    )
+}
+
+/// Validates and compiles every lesson in a `RunnerKind::RustWgpu` course using `cargo check`.
+///
+/// Reuses `CODESTEP_VALIDATE_TARGET_DIR` (or a persistent temp target directory) so wgpu
+/// dependencies are compiled once across lessons and runs.
+pub fn check_wgpu_lessons(bundle: &CourseBundle) -> Result<usize, String> {
+    let cargo_toml = bundle
+        .runner_config
+        .cargo_toml
+        .clone()
+        .unwrap_or_else(|| DEFAULT_WGPU_CARGO_TOML.to_string());
+    check_lessons_with_cargo(
+        bundle,
+        RunnerKind::RustWgpu,
+        &cargo_toml,
+        "codestep-validate-wgpu",
+        Some(resolve_wgpu_validate_target_dir()),
     )
 }
 
@@ -1976,5 +2039,147 @@ fn main() {
         {
             assert_eq!(resolve_gpui_validate_target_dir(), default_dir);
         }
+    }
+
+    #[test]
+    fn runner_kind_rust_wgpu_serialization_and_live_preview_support() {
+        let json = serde_json::to_string(&RunnerKind::RustWgpu).unwrap();
+        assert_eq!(json, "\"rust_wgpu\"");
+        let parsed: RunnerKind = serde_json::from_str("\"rust_wgpu\"").unwrap();
+        assert_eq!(parsed, RunnerKind::RustWgpu);
+
+        assert!(RunnerKind::RustGpui.supports_live_preview());
+        assert!(RunnerKind::RustWgpu.supports_live_preview());
+        assert!(!RunnerKind::RustCli.supports_live_preview());
+        assert!(!RunnerKind::None.supports_live_preview());
+    }
+
+    #[test]
+    fn default_wgpu_cargo_toml_matches_pinned_dependencies() {
+        assert!(DEFAULT_WGPU_CARGO_TOML.contains("wgpu = \"=30.0.2\""));
+        assert!(DEFAULT_WGPU_CARGO_TOML.contains("winit = \"0.30\""));
+        assert!(
+            DEFAULT_WGPU_CARGO_TOML
+                .contains("bytemuck = { version = \"=1.25.2\", features = [\"derive\"] }")
+        );
+        assert!(DEFAULT_WGPU_CARGO_TOML.contains("pollster = \"=0.4.0\""));
+    }
+
+    #[test]
+    fn check_wgpu_lessons_returns_zero_for_non_wgpu_course() {
+        let cli_bundle = sample_bundle();
+        assert_eq!(check_wgpu_lessons(&cli_bundle).unwrap(), 0);
+
+        let mut gpui_bundle = sample_bundle();
+        gpui_bundle.runner_kind = RunnerKind::RustGpui;
+        assert_eq!(check_wgpu_lessons(&gpui_bundle).unwrap(), 0);
+    }
+
+    #[test]
+    fn check_wgpu_lessons_rejects_invalid_bundle_and_empty_wgsl_files() {
+        let mut wgpu_bundle = sample_bundle();
+        wgpu_bundle.runner_kind = RunnerKind::RustWgpu;
+        wgpu_bundle.chapters[0].lessons[0].title.clear();
+        let err = check_wgpu_lessons(&wgpu_bundle).unwrap_err();
+        assert!(err.contains("empty lesson title"), "got: {err}");
+
+        let mut empty_wgsl_bundle = sample_bundle();
+        empty_wgsl_bundle.runner_kind = RunnerKind::RustWgpu;
+        empty_wgsl_bundle.runner_config.cargo_toml = Some(
+            "[package]\nname = \"wgpu-wgsl-test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"
+                .to_string(),
+        );
+        let lesson = &mut empty_wgsl_bundle.chapters[0].lessons[0];
+        lesson.active_file = "src/main.rs".to_string();
+        lesson.files.insert(
+            "src/main.rs".to_string(),
+            "const SHADER: &str = include_str!(\"shader.wgsl\");\nfn main() { let _ = SHADER; }"
+                .to_string(),
+        );
+        lesson.files.insert(
+            "src/shader.wgsl".to_string(),
+            "/// @static   \n".to_string(),
+        );
+        lesson.source = lesson.files["src/main.rs"].clone();
+        lesson.project_files = vec!["src/main.rs".to_string(), "src/shader.wgsl".to_string()];
+
+        let err = check_wgpu_lessons(&empty_wgsl_bundle).unwrap_err();
+        assert!(
+            err.contains("src/shader.wgsl") && err.contains("cannot be empty"),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn check_wgpu_lessons_handles_wgsl_files_and_compiles_with_cargo() {
+        let mut bundle = CourseBundle {
+            slug: "wgpu-wgsl-ok".to_string(),
+            title: "WGPU Shader Test".to_string(),
+            runner_kind: RunnerKind::RustWgpu,
+            runner_config: RunnerConfig {
+                cargo_toml: Some(
+                    "[package]\nname = \"wgpu-wgsl-ok\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"
+                        .to_string(),
+                ),
+                ..Default::default()
+            },
+            chapters: vec![ChapterData {
+                number: "01".to_string(),
+                title: "Shaders".to_string(),
+                lessons: vec![LessonData {
+                    id: "w1e01".to_string(),
+                    number: "01".to_string(),
+                    title: "Include WGSL".to_string(),
+                    subtitle: "Compile Rust with WGSL shader".to_string(),
+                    active_file: "src/main.rs".to_string(),
+                    project_files: vec!["src/main.rs".to_string(), "src/shader.wgsl".to_string()],
+                    lore: String::new(),
+                    source: concat!(
+                        "const SHADER: &str = include_str!(\"shader.wgsl\");\n",
+                        "fn main() { let _ = SHADER.len(); }"
+                    )
+                    .to_string(),
+                    files: BTreeMap::from([
+                        (
+                            "src/main.rs".to_string(),
+                            concat!(
+                                "const SHADER: &str = include_str!(\"shader.wgsl\");\n",
+                                "fn main() { let _ = SHADER.len(); }"
+                            )
+                            .to_string(),
+                        ),
+                        (
+                            "src/shader.wgsl".to_string(),
+                            concat!(
+                                "/// @static /*@note[Vertex]: Clip triangle*/@vertex/*@endnote*/\n",
+                                "fn vs_main() -> @builtin(position) vec4<f32> {\n",
+                                "    return vec4<f32>(0.0, 0.0, 0.0, 1.0);\n",
+                                "}"
+                            )
+                            .to_string(),
+                        ),
+                    ]),
+                    blank_slate: true,
+                }],
+            }],
+        };
+
+        let checked = check_wgpu_lessons(&bundle).unwrap();
+        assert_eq!(checked, 1);
+
+        // Also ensure prepare_lesson_check_files strips annotations in .wgsl files cleanly.
+        let prepared = prepare_lesson_check_files(&bundle.chapters[0].lessons[0]).unwrap();
+        assert_eq!(
+            prepared.get("src/shader.wgsl").map(String::as_str),
+            Some(
+                "@vertex\nfn vs_main() -> @builtin(position) vec4<f32> {\n    return vec4<f32>(0.0, 0.0, 0.0, 1.0);\n}"
+            )
+        );
+        bundle.chapters[0].lessons[0]
+            .files
+            .get_mut("src/shader.wgsl")
+            .unwrap()
+            .clear();
+        assert!(check_wgpu_lessons(&bundle).is_err());
     }
 }

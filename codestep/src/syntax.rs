@@ -271,6 +271,50 @@ pub fn lookup_syntax_color(token: &str) -> Option<u32> {
         // -------------------------------------------------------------------
         "Specimen" | "WildAtlas" => palette::ACCENT_SKY,
 
+        // -------------------------------------------------------------------
+        // WGSL Attributes, Keywords, Types & Builtins
+        // -------------------------------------------------------------------
+        "@vertex" | "@fragment" | "@compute" | "@workgroup_size" => palette::ACCENT_PINK,
+        "@builtin" | "@location" | "@group" | "@binding" | "@align" | "@size" | "@interpolate"
+        | "@invariant" => palette::ACCENT_INDIGO,
+
+        "var" | "uniform" | "storage" | "read_write" | "read" | "override" | "discard"
+        | "workgroup" | "private" | "function" | "const_assert" => palette::ACCENT_PURPLE,
+
+        "vec2"
+        | "vec3"
+        | "vec4"
+        | "mat2x2"
+        | "mat3x3"
+        | "mat4x4"
+        | "f32"
+        | "u32"
+        | "i32"
+        | "bool"
+        | "array"
+        | "texture_2d"
+        | "texture_depth_2d"
+        | "texture_multisampled_2d"
+        | "sampler"
+        | "sampler_comparison"
+        | "vec2f"
+        | "vec3f"
+        | "vec4f"
+        | "vec2u"
+        | "vec3u"
+        | "vec4u"
+        | "vec2i"
+        | "vec3i"
+        | "vec4i"
+        | "mat2x2f"
+        | "mat3x3f"
+        | "mat4x4f" => palette::ACCENT_SKY,
+
+        "normalize" | "dot" | "cross" | "reflect" | "mix" | "clamp" | "smoothstep" | "pow"
+        | "sin" | "cos" | "atan2" | "sqrt" | "length" | "distance" | "max" | "min" | "abs"
+        | "fract" | "floor" | "step" | "select" | "transpose" | "textureSample"
+        | "workgroupBarrier" => palette::ACCENT_CYAN,
+
         _ => return None,
     };
 
@@ -554,6 +598,21 @@ pub fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
             continue;
         }
 
+        // 4b. WGSL attributes (`@vertex`, `@location`, `@group`, `@binding`, `@builtin`, `@workgroup_size`)
+        if bytes[i] == b'@' && i + 1 < len && is_ident_start(bytes[i + 1]) {
+            let start = i;
+            let mut j = i + 1;
+            while j < len && is_ident_cont(bytes[j]) {
+                j += 1;
+            }
+            let at_ident = &line[start..j];
+            if let Some(accent) = lookup_syntax_color(at_ident) {
+                spans.push(colored_span(at_ident.to_string(), accent));
+                i = j;
+                continue;
+            }
+        }
+
         // 5. Hex literals `0x...` / `0X...` -> ACCENT_AMBER
         if bytes[i] == b'0'
             && i + 1 < len
@@ -681,6 +740,7 @@ pub fn tokenize_rust_line(line: &str) -> Vec<TokenSpan> {
                 || (b == b'/' && i + 1 < len && bytes[i + 1] == b'/')
                 || (b == b'#' && i + 1 < len && bytes[i + 1] == b'[')
                 || (b == b'.' && i + 1 < len && is_ident_start(bytes[i + 1]))
+                || (b == b'@' && i > start && i + 1 < len && is_ident_start(bytes[i + 1]))
             {
                 break;
             }
@@ -1564,5 +1624,158 @@ mod tests {
         adjust_anchored_notes_for_edit(&mut notes, g_start + 2, g_start + 2, g_start + 3, after_nl);
         assert_eq!(notes.len(), 2);
         assert_eq!(&after_nl[notes[1].range.clone()], "ga");
+    }
+
+    #[test]
+    fn covers_all_wgsl_attributes_keywords_types_and_builtins() {
+        let required = [
+            "@vertex",
+            "@fragment",
+            "@compute",
+            "@builtin",
+            "@location",
+            "@group",
+            "@binding",
+            "@workgroup_size",
+            "var",
+            "uniform",
+            "storage",
+            "read_write",
+            "override",
+            "discard",
+            "workgroup",
+            "private",
+            "function",
+            "const_assert",
+            "vec2",
+            "vec3",
+            "vec4",
+            "mat2x2",
+            "mat3x3",
+            "mat4x4",
+            "f32",
+            "u32",
+            "i32",
+            "bool",
+            "array",
+            "texture_2d",
+            "texture_depth_2d",
+            "sampler",
+            "vec2f",
+            "vec3f",
+            "vec4f",
+            "mat4x4f",
+            "normalize",
+            "dot",
+            "cross",
+            "reflect",
+            "mix",
+            "clamp",
+            "smoothstep",
+            "pow",
+            "sin",
+            "cos",
+            "length",
+            "distance",
+            "max",
+            "min",
+            "abs",
+            "fract",
+            "floor",
+            "textureSample",
+            "workgroupBarrier",
+        ];
+
+        for tok in required {
+            assert!(
+                lookup_syntax_color(tok).is_some(),
+                "missing WGSL syntax color entry for {tok}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_wgsl_with_static_notes_attributes_generics_and_builtins() {
+        let src = concat!(
+            "/// @static @group(0) @binding(0) var<uniform> u_scene: mat4x4<f32>;\n",
+            "/// @static\n",
+            "/*@note[Vertex | #22d3ee]: Clip-space stage*/@vertex/*@endnote*/ fn vs_main(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {\n",
+            "    return u_scene * vec4<f32>(pos, 1.0);\n",
+            "}\n",
+            "@fragment fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {\n",
+            "    return textureSample(t_diffuse, s_diffuse, uv);\n",
+            "}"
+        );
+        let parsed = parse_lesson_source(src);
+        assert_eq!(parsed.len(), 8);
+        assert_eq!(parsed[0].kind, LineKind::Context);
+        assert!(parsed[1].spans.is_empty());
+        assert_eq!(parsed[2].kind, LineKind::Added);
+
+        assert_eq!(
+            strip_source_annotations(src),
+            reconstruct(&parsed).join("\n")
+        );
+
+        let l0 = &parsed[0].spans;
+        assert!(
+            l0.iter()
+                .any(|s| s.text == "@group" && s.accent == Some(palette::ACCENT_INDIGO))
+        );
+        assert!(
+            l0.iter()
+                .any(|s| s.text == "@binding" && s.accent == Some(palette::ACCENT_INDIGO))
+        );
+        assert!(
+            l0.iter()
+                .any(|s| s.text == "var" && s.accent == Some(palette::ACCENT_PURPLE))
+        );
+        assert!(
+            l0.iter()
+                .any(|s| s.text == "uniform" && s.accent == Some(palette::ACCENT_PURPLE))
+        );
+        assert!(
+            l0.iter()
+                .any(|s| s.text == "mat4x4" && s.accent == Some(palette::ACCENT_SKY))
+        );
+        assert!(
+            l0.iter()
+                .any(|s| s.text == "f32" && s.accent == Some(palette::ACCENT_SKY))
+        );
+
+        let l2 = &parsed[2].spans;
+        let vertex_span = l2.iter().find(|s| s.text == "@vertex").unwrap();
+        assert_eq!(vertex_span.accent, Some(palette::ACCENT_PINK));
+        assert_eq!(
+            vertex_span.note.as_ref().and_then(|n| n.title.as_deref()),
+            Some("Vertex")
+        );
+        assert!(
+            l2.iter()
+                .any(|s| s.text == "@location" && s.accent == Some(palette::ACCENT_INDIGO))
+        );
+        assert!(
+            l2.iter()
+                .any(|s| s.text == "vec4" && s.accent == Some(palette::ACCENT_SKY))
+        );
+
+        let l6 = &parsed[6].spans;
+        assert!(
+            l6.iter()
+                .any(|s| s.text == "textureSample" && s.accent == Some(palette::ACCENT_CYAN))
+        );
+    }
+
+    #[test]
+    fn tokenizes_unrecognized_and_partial_at_identifiers_without_looping() {
+        let line = "@v @unknown foo@bar (@vertex)";
+        let spans = tokenize_rust_line(line);
+        let reconstructed: String = spans.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(reconstructed, line);
+        assert!(
+            spans
+                .iter()
+                .any(|s| s.text == "@vertex" && s.accent == Some(palette::ACCENT_PINK))
+        );
     }
 }

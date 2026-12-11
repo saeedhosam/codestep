@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const DEFAULT_GPUI_COURSE_SLUG: &str = "gpui-helio-os";
+pub const DEFAULT_WGPU_COURSE_SLUG: &str = "wgpu-graphics";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CourseBundle {
@@ -54,6 +55,18 @@ edition = "2024"
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.14" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit", "wayland", "x11"] }
+"#;
+
+pub const DEFAULT_WGPU_CARGO_TOML: &str = r#"[package]
+name = "wgpu-graphics"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wgpu = "=30.0.2"
+winit = "0.30"
+bytemuck = { version = "=1.25.2", features = ["derive"] }
+pollster = "=0.4.0"
 "#;
 
 pub fn parse_hex_color(raw: &str, fallback: u32) -> u32 {

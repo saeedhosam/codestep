@@ -1,6 +1,6 @@
 use crate::{
     CodeStepApp,
-    curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG},
+    curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG, DEFAULT_WGPU_COURSE_SLUG},
     sandbox::guessing_game::{self, ChallengeKind},
     storage::ChallengeProgress,
     vim_edit::Mode,
@@ -17,6 +17,7 @@ mod early_practice;
 mod gpui_practice;
 mod late_practice;
 mod middle_practice;
+mod wgpu_practice;
 mod workspace;
 
 pub(crate) struct ChallengeSpec {
@@ -108,6 +109,8 @@ fn specs_for_course(slug: &str) -> Vec<&'static ChallengeSpec> {
         rust_book_specs().collect()
     } else if slug == DEFAULT_GPUI_COURSE_SLUG {
         gpui_practice::GPUI_PRACTICE.iter().collect()
+    } else if slug == DEFAULT_WGPU_COURSE_SLUG {
+        wgpu_practice::WGPU_PRACTICE.iter().collect()
     } else {
         Vec::new()
     }
@@ -115,7 +118,9 @@ fn specs_for_course(slug: &str) -> Vec<&'static ChallengeSpec> {
 
 #[cfg(test)]
 fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
-    rust_book_specs().chain(gpui_practice::GPUI_PRACTICE)
+    rust_book_specs()
+        .chain(gpui_practice::GPUI_PRACTICE)
+        .chain(wgpu_practice::WGPU_PRACTICE)
 }
 
 pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEntry> + '_ {
@@ -427,6 +432,35 @@ mod tests {
                 .len(),
             24,
             "every GPUI challenge needs a unique id"
+        );
+        for (index, entry) in records.iter().enumerate() {
+            assert_eq!(entry.number, index + 1);
+            assert_eq!(entry.label(), format!("Challenge #{}", index + 1));
+            assert_eq!(
+                course.chapters[entry.chapter].lessons[entry.lesson].id,
+                entry.spec.after_lesson,
+            );
+            assert!(entry.spec.reference_solution.is_some(), "{}", entry.spec.id);
+        }
+    }
+
+    #[test]
+    fn wgpu_challenges_have_24_unique_entries_anchored_to_lessons() {
+        use std::collections::BTreeSet;
+
+        let course = codestep::courses::bundled_course(DEFAULT_WGPU_COURSE_SLUG)
+            .expect("wgpu-graphics must be bundled");
+        let records: Vec<_> = entries(&course).collect();
+        assert_eq!(records.len(), 24);
+        assert_eq!(records.len(), wgpu_practice::WGPU_PRACTICE.len());
+        assert_eq!(
+            records
+                .iter()
+                .map(|entry| entry.spec.id)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            24,
+            "every wgpu challenge needs a unique id"
         );
         for (index, entry) in records.iter().enumerate() {
             assert_eq!(entry.number, index + 1);

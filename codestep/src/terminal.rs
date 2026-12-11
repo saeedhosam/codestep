@@ -1,5 +1,4 @@
 use crate::CodeStepApp;
-use crate::curriculum::RunnerKind;
 use crate::workspace_chrome as chrome;
 use gpui::{
     Context, Edges, FontWeight, IntoElement, MouseButton, SharedString, Window, div, prelude::*,
@@ -186,10 +185,10 @@ impl CodeStepApp {
             .collect();
 
         let (_, _, errors, _, done) = self.stats();
-        let is_gpui = self.active_course().runner_kind == RunnerKind::RustGpui;
+        let supports_preview = self.active_course().runner_kind.supports_live_preview();
         let can_show_app =
-            is_gpui && done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
-        let gpui_app_active = is_gpui && self.gpui_app_active();
+            supports_preview && done && errors == 0 && self.terminal_status.as_ref() == "EXIT 0";
+        let gpui_app_active = supports_preview && self.gpui_app_active();
         let copy_value = self.terminal_output.clone();
 
         div()
@@ -282,7 +281,7 @@ impl CodeStepApp {
                                         .xsmall()
                                         .icon(IconName::Close)
                                         .label("Stop App")
-                                        .tooltip("Stop running native GPUI app")
+                                        .tooltip("Stop running native app")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.stop_gpui_app_with_log(cx);
                                             window.focus(&this.focus_handle, cx);
@@ -297,7 +296,7 @@ impl CodeStepApp {
                                         .xsmall()
                                         .icon(IconName::Play)
                                         .label("Run App")
-                                        .tooltip("Build and launch native GPUI window")
+                                        .tooltip("Build and launch native window")
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.launch_native_gpui_app(cx);
                                             window.focus(&this.focus_handle, cx);

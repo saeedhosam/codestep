@@ -1,5 +1,6 @@
 use course_validate::{
-    CourseBundle, CourseFile, check_cli_lessons, check_gpui_lessons, validate_bundle,
+    CourseBundle, CourseFile, check_cli_lessons, check_gpui_lessons, check_wgpu_lessons,
+    validate_bundle,
 };
 use std::path::{Path, PathBuf};
 
@@ -8,12 +9,13 @@ fn print_help() {
         "course-validate — zero-GPUI validator for CodeStep course JSON files
 
 USAGE:
-    course-validate [--check-cli] [--check-gpui] <course.json>...
-    course-validate [--check-cli] [--check-gpui] (validates all courses/*.json)
+    course-validate [--check-cli] [--check-gpui] [--check-wgpu] <course.json>...
+    course-validate [--check-cli] [--check-gpui] [--check-wgpu] (validates all courses/*.json)
 
 FLAGS:
     --check-cli     Compile every rust_cli lesson with `cargo check` in a temp sandbox
     --check-gpui    Compile every rust_gpui lesson with `cargo check` in a temp sandbox
+    --check-wgpu    Compile every rust_wgpu lesson with `cargo check` in a temp sandbox
     -h, --help      Print this help message"
     );
 }
@@ -34,6 +36,7 @@ fn default_course_files() -> Result<Vec<PathBuf>, String> {
 fn main() {
     let mut check_cli = false;
     let mut check_gpui = false;
+    let mut check_wgpu = false;
     let mut paths = Vec::new();
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
@@ -43,6 +46,7 @@ fn main() {
             }
             "--check-cli" => check_cli = true,
             "--check-gpui" => check_gpui = true,
+            "--check-wgpu" => check_wgpu = true,
             other if other.starts_with('-') => {
                 eprintln!("Unknown flag: {other}\nRun `course-validate --help` for usage.");
                 std::process::exit(2);
@@ -107,6 +111,17 @@ fn main() {
         if !compile_err && check_gpui {
             match check_gpui_lessons(&bundle) {
                 Ok(n) if n > 0 => compiled_parts.push(format!("{n} GPUI lessons compiled")),
+                Ok(_) => {}
+                Err(err) => {
+                    eprintln!("FAIL {}: {err}", path.display());
+                    failed = true;
+                    compile_err = true;
+                }
+            }
+        }
+        if !compile_err && check_wgpu {
+            match check_wgpu_lessons(&bundle) {
+                Ok(n) if n > 0 => compiled_parts.push(format!("{n} wgpu lessons compiled")),
                 Ok(_) => {}
                 Err(err) => {
                     eprintln!("FAIL {}: {err}", path.display());
