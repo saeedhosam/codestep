@@ -77,6 +77,9 @@ pub(super) static GPUI_PRACTICE: &[ChallengeSpec] = &[
             r##"assert_eq!(resolve_status_color("warn", false), 0xFBBF24);"##,
             r##"assert_eq!(resolve_status_color("alert", true), 0xFB7185);"##,
             r##"assert_eq!(resolve_status_color("unknown", false), 0x94A3B8);"##,
+            r####"assert_eq!(resolve_status_color("warn", true), 0xFDE047);"####,
+            r####"assert_eq!(resolve_status_color("alert", false), 0xF43F5E);"####,
+            r####"assert_eq!(resolve_status_color("sensor offline", true), 0xE2E8F0);"####,
         ],
     ),
     practice!(
@@ -348,8 +351,8 @@ impl PanelLayout {
 }
 "##,
         [
-            "let p = PanelLayout::new(16, 8); assert_eq!(p.total_height(), 32);",
             "let mut p = PanelLayout::new(16, 8).header_slot(24); p.extend_children([20, 30]); assert_eq!(p.total_height(), 32 + 24 + 50 + 16);",
+            "let p = PanelLayout::new(16, 8); assert_eq!(p.total_height(), 32);",
             "let mut p = PanelLayout::new(10, 6); p.extend_children([40]); assert_eq!(p.total_height(), 60);",
         ],
     ),
@@ -630,8 +633,8 @@ impl ToastQueue {
 }
 "##,
         [
-            r##"assert!(matches_context(None, &["BridgeConsole"]));"##,
             r##"assert!(matches_context(Some("Palette"), &["BridgeConsole", "Palette"]));"##,
+            r##"assert!(matches_context(None, &["BridgeConsole"]));"##,
             r##"assert!(!matches_context(Some("Palette"), &["BridgeConsole"]));"##,
             r##"assert!(!matches_context(Some("BridgeConsole"), &[]));"##,
         ],
@@ -668,10 +671,13 @@ impl ToastQueue {
 }
 "##,
         [
+            r####"// Each letter starts a word: (10 + 4 + 12) + (10 + 4 + 12).
+assert_eq!(fuzzy_score("rv", "Reactor: Vent"), Some(52));"####,
             r##"assert_eq!(fuzzy_score("", "Reactor: Vent"), Some(0));"##,
-            r##"assert!(fuzzy_score("rv", "Reactor: Vent").is_some());"##,
             r##"assert!(fuzzy_score("rea", "Reactor: Vent").unwrap() > fuzzy_score("rat", "Reactor: Vent").unwrap());"##,
             r##"assert_eq!(fuzzy_score("xyz", "Reactor: Vent"), None);"##,
+            r####"// The third consecutive match after the word boundary brings the streak to 3.
+assert_eq!(fuzzy_score("REA", "Reactor: Vent"), Some(66));"####,
         ],
     ),
     practice!(
@@ -754,9 +760,9 @@ impl ToastQueue {
 }
 "##,
         [
+            "let out = normalize_series(&[10.0, 20.0, 30.0]); assert!((out[0] - 0.0).abs() < 1e-4 && (out[1] - 0.5).abs() < 1e-4 && (out[2] - 1.0).abs() < 1e-4);",
             "assert!(normalize_series(&[]).is_empty());",
             "assert_eq!(normalize_series(&[42.0, 42.0, 42.0]), vec![0.5, 0.5, 0.5]);",
-            "let out = normalize_series(&[10.0, 20.0, 30.0]); assert!((out[0] - 0.0).abs() < 1e-4 && (out[1] - 0.5).abs() < 1e-4 && (out[2] - 1.0).abs() < 1e-4);",
             "let neg = normalize_series(&[-20.0, 0.0, 20.0]); assert!((neg[1] - 0.5).abs() < 1e-4);",
         ],
     ),
@@ -791,10 +797,10 @@ impl ToastQueue {
 }
 "##,
         [
+            "assert_eq!(hover_sample_index(70.0, 20.0, 100.0, 5), Some(2));",
             "assert_eq!(hover_sample_index(50.0, 10.0, 100.0, 0), None);",
             "assert_eq!(hover_sample_index(50.0, 10.0, 0.0, 5), None);",
             "assert_eq!(hover_sample_index(0.0, 20.0, 100.0, 5), Some(0));",
-            "assert_eq!(hover_sample_index(70.0, 20.0, 100.0, 5), Some(2));",
             "assert_eq!(hover_sample_index(180.0, 20.0, 100.0, 5), Some(4));",
         ],
     ),
@@ -908,8 +914,8 @@ impl ToastQueue {
 }
 "##,
         [
-            "let mut out = vec![1, 2]; assert!(!accept_search_result(4, 3, vec![9], &mut out)); assert_eq!(out, vec![1, 2]);",
             "let mut out = vec![1, 2]; assert!(accept_search_result(4, 4, vec![7, 8], &mut out)); assert_eq!(out, vec![7, 8]);",
+            "let mut out = vec![1, 2]; assert!(!accept_search_result(4, 3, vec![9], &mut out)); assert_eq!(out, vec![1, 2]);",
             "let mut out = vec![5]; assert!(accept_search_result(1, 1, vec![], &mut out)); assert!(out.is_empty());",
         ],
     ),

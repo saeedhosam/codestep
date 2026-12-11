@@ -39,8 +39,11 @@ pub(super) static MIDDLE_PRACTICE: &[ChallengeSpec] = &[
 }
 "###,
         [
-            r###"check_distance(|a, b| (a - b).abs());"###,
-            r###"assert!(std::panic::catch_unwind(|| check_distance(|_, _| 0)).is_err());"###,
+            r####"// Accept the correct distance function and reject one that always returns zero.
+check_distance(|a, b| (a - b).abs());
+assert!(std::panic::catch_unwind(|| check_distance(|_, _| 0)).is_err());"####,
+            r####"// Doubling a correct distance is still wrong for unequal positions.
+assert!(std::panic::catch_unwind(|| check_distance(|a, b| 2 * (a - b).abs())).is_err());"####,
             r###"assert!(std::panic::catch_unwind(|| check_distance(|a, b| b - a)).is_err());"###,
             r###"assert!(std::panic::catch_unwind(|| check_distance(|a, b| (a - b).abs() + 1)).is_err());"###,
         ],
@@ -63,9 +66,13 @@ pub(super) static MIDDLE_PRACTICE: &[ChallengeSpec] = &[
 }
 "###,
         [
-            r###"check_fit(|(w, h), (x, y)| w <= x && h <= y);"###,
-            r###"assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w < x && h < y)).is_err());"###,
-            r###"assert!(std::panic::catch_unwind(|| check_fit(|(w, _), (x, _)| w <= x)).is_err());"###,
+            r####"// An exact fit should pass, so reject an implementation requiring spare room.
+check_fit(|(w, h), (x, y)| w <= x && h <= y);
+assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w < x && h < y)).is_err());"####,
+            r####"// Ignoring height would misclassify some oversized parcels.
+assert!(std::panic::catch_unwind(|| check_fit(|(w, _), (x, _)| w <= x)).is_err());"####,
+            r####"// A narrower parcel that is too tall must not pass.
+assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w <= x || h <= y)).is_err());"####,
             r###"assert!(std::panic::catch_unwind(|| check_fit(|(w, h), (x, y)| w == x && h == y)).is_err());"###,
         ],
     ),
@@ -86,8 +93,10 @@ pub(super) static MIDDLE_PRACTICE: &[ChallengeSpec] = &[
 }
 "###,
         [
-            r###"check_clock(|n| (n + 1) % 24);"###,
-            r###"assert!(std::panic::catch_unwind(|| check_clock(|n| n + 1)).is_err());"###,
+            r####"// A function that never wraps must fail the check at midnight.
+check_clock(|n| (n + 1) % 24);
+assert!(std::panic::catch_unwind(|| check_clock(|n| n + 1)).is_err());"####,
+            r####"assert!(std::panic::catch_unwind(|| check_clock(|n| (n + 2) % 24)).is_err());"####,
             r###"assert!(std::panic::catch_unwind(|| check_clock(|_| 0)).is_err());"###,
             r###"assert!(std::panic::catch_unwind(|| check_clock(|n| n)).is_err());"###,
         ],
@@ -111,9 +120,10 @@ pub(super) static MIDDLE_PRACTICE: &[ChallengeSpec] = &[
 }
 "###,
         [
-            r###"check_reference("Loaded FO-14.", "FO-14");"###,
+            r####"check_reference("Loaded FO-14.", "FO-14");
+assert!(std::panic::catch_unwind(|| check_reference("Loaded ZX-8.", "FO-14")).is_err());"####,
             r###"check_reference("OK", "OK");"###,
-            r###"assert!(std::panic::catch_unwind(|| check_reference("Loaded ZX-8.", "FO-14")).is_err());"###,
+            r####"assert!(std::panic::catch_unwind(|| check_reference("", "V1")).is_err());"####,
             r###"let err = std::panic::catch_unwind(|| check_reference("loading AB4 failed", "ZX9")).unwrap_err();
         let msg = err
             .downcast_ref::<String>()
@@ -156,9 +166,11 @@ fn check_zero(reserve: fn(u32)) {
 }
 "###,
         [
-            r###"check_zero(|n| assert!(n > 0, "seat count must be positive"));"###,
+            r####"check_zero(|n| assert!(n > 0, "seat count must be positive"));
+assert!(std::panic::catch_unwind(|| check_zero(|_| {})).is_err());"####,
             r###"check_zero(|n| if n == 0 { panic!("count must be positive"); });"###,
-            r###"assert!(std::panic::catch_unwind(|| check_zero(|_| {})).is_err());"###,
+            r####"// A differently worded panic still qualifies if it includes the promised word.
+check_zero(|n| if n == 0 { panic!("must be positive: {n}"); });"####,
             r###"assert!(std::panic::catch_unwind(|| check_zero(|_| panic!("database unavailable"))).is_err());"###,
         ],
     ),
@@ -341,23 +353,19 @@ fn check_zero(reserve: fn(u32)) {
 }
 "###,
         [
-            r###"let p = std::env::temp_dir().join(format!("codestep_c12e02_mixed_{}.txt", std::process::id()));
-        std::fs::write(&p, "first\r\n \t\r\nlast\n").unwrap();
-        let res = count_nonblank(&p);
-        let _ = std::fs::remove_file(&p);
+            r###"let p = std::path::Path::new("codestep_c12e02_mixed.txt");
+        std::fs::write(p, "first\r\n \t\r\nlast\n").unwrap();
+        let res = count_nonblank(p);
         assert_eq!(res.unwrap(), 2);"###,
-            r###"let p = std::env::temp_dir().join(format!("codestep_c12e02_blank_{}.txt", std::process::id()));
-        std::fs::write(&p, "\n\t \n").unwrap();
-        let res = count_nonblank(&p);
-        let _ = std::fs::remove_file(&p);
+            r###"let p = std::path::Path::new("codestep_c12e02_blank.txt");
+        std::fs::write(p, "\n\t \n").unwrap();
+        let res = count_nonblank(p);
         assert_eq!(res.unwrap(), 0);"###,
-            r###"let p = std::env::temp_dir().join(format!("codestep_c12e02_missing_{}.txt", std::process::id()));
-        let _ = std::fs::remove_file(&p);
-        assert_eq!(count_nonblank(&p).unwrap_err().kind(), std::io::ErrorKind::NotFound);"###,
-            r###"let p = std::env::temp_dir().join(format!("codestep_c12e02_invalid_{}.txt", std::process::id()));
-        std::fs::write(&p, [255]).unwrap();
-        let res = count_nonblank(&p);
-        let _ = std::fs::remove_file(&p);
+            r###"let p = std::path::Path::new("codestep_c12e02_missing.txt");
+        assert_eq!(count_nonblank(p).unwrap_err().kind(), std::io::ErrorKind::NotFound);"###,
+            r###"let p = std::path::Path::new("codestep_c12e02_invalid.txt");
+        std::fs::write(p, [255]).unwrap();
+        let res = count_nonblank(p);
         assert_eq!(res.unwrap_err().kind(), std::io::ErrorKind::InvalidData);"###,
         ],
     ),
@@ -662,10 +670,10 @@ fn build_config(path: &str, limit: &str) -> Result<CheckConfig, &'static str> {
 }
 "###,
         [
+            r###"assert_eq!(split_total(&[6, -2, 5, -4]), (Some(6), -1));"###,
             r###"assert_eq!(split_total(&[]), (None, 0));"###,
             r###"assert_eq!(split_total(&[50]), (Some(50), 0));"###,
             r###"assert_eq!(split_total(&[5, 5, 5]), (Some(5), 10));"###,
-            r###"assert_eq!(split_total(&[6, -2, 5, -4]), (Some(6), -1));"###,
         ],
     ),
     practice!(

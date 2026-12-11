@@ -44,7 +44,7 @@ use gpui_component::input::{Editor, EditorState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::tag::Tag;
 use gpui_component::text::{MarkdownExtensions, TextView};
-use gpui_component::{IconName, Root, Sizable as _, h_resizable, resizable_panel};
+use gpui_component::{IconName, Root, Sizable as _, WindowExt as _, h_resizable, resizable_panel};
 use gpui_platform::application;
 use layout::{
     EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
@@ -147,6 +147,8 @@ pub(crate) struct CodeStepApp {
     pub(crate) terminal_open: bool,
     bottom_pane_resize: Option<bottom_pane::PaneResize>,
     pub(crate) terminal_running: bool,
+    challenge_running_mode: Option<sandbox::guessing_game::CheckMode>,
+    challenge_feedback_mode: Option<sandbox::guessing_game::CheckMode>,
     run_generation: u64,
     tutor_run: tutor::Run,
     tutor_feedback: tutor::CheckpointFeedback,
@@ -449,6 +451,8 @@ impl CodeStepApp {
             terminal_open: false,
             bottom_pane_resize: None,
             terminal_running: false,
+            challenge_running_mode: None,
+            challenge_feedback_mode: None,
             run_generation: 0,
             tutor_run: tutor::Run::Idle,
             tutor_feedback: tutor::CheckpointFeedback::default(),
@@ -850,6 +854,7 @@ impl CodeStepApp {
         self.run_generation = self.run_generation.wrapping_add(1);
         self.tutor_run = tutor::Run::Idle;
         self.terminal_running = false;
+        self.challenge_running_mode = None;
     }
 
     fn schedule_catalog_refresh(&mut self, cx: &mut Context<Self>) {
@@ -3275,6 +3280,21 @@ impl Render for CodeStepApp {
         div()
             .relative()
             .size_full()
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.settings_open
+                    || this.selector_open
+                    || !this.challenge_is_open()
+                    || window.has_active_dialog(cx)
+                {
+                    return;
+                }
+                if let Some(mode) = shortcuts::challenge_action(&event.keystroke) {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        this.start_challenge_check(mode, cx);
+                    }
+                }
+            }))
             .child(zoom_listener)
             .child(screen)
     }

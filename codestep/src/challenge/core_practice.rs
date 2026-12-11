@@ -213,9 +213,9 @@ fn move_by(x: i32, y: i32) -> Event {
 }
 "##,
         [
+            "assert_eq!(spare(3), Some(3));",
             "assert_eq!(spare(0), None);",
             "assert_eq!(spare(1), Some(1));",
-            "assert_eq!(spare(3), Some(3));",
             "assert_eq!(spare(255), Some(255));",
         ],
     ),
@@ -245,8 +245,8 @@ fn points(event: Event) -> u32 {
 }
 "##,
         [
-            "assert_eq!(points(Event::Idle), 0);",
             "assert_eq!(points(Event::Pickup(14)), 14);",
+            "assert_eq!(points(Event::Idle), 0);",
             "assert_eq!(points(Event::Delivery(0)), 0);",
             "assert_eq!(points(Event::Delivery(40_000)), 80_000);",
         ],
@@ -270,10 +270,10 @@ fn points(event: Event) -> u32 {
 }
 "##,
         [
+            "assert_eq!(top_up(Some(40)), Some(42));",
             "assert_eq!(top_up(None), None);",
             "assert_eq!(top_up(Some(0)), Some(2));",
             "assert_eq!(top_up(Some(-3)), Some(-1));",
-            "assert_eq!(top_up(Some(40)), Some(42));",
         ],
     ),
     practice!(
@@ -321,8 +321,8 @@ fn points(event: Event) -> u32 {
 }
 "##,
         [
-            "assert_eq!(total(7, None), 7);",
             "assert_eq!(total(1, Some(8)), 9);",
+            "assert_eq!(total(7, None), 7);",
             "assert_eq!(total(5, Some(-2)), 3);",
             "assert_eq!(total(-4, Some(0)), -4);",
         ],
@@ -347,9 +347,9 @@ fn points(event: Event) -> u32 {
 }
 "##,
         [
+            "assert_eq!(charge(Some(5), 3), 5);",
             "assert_eq!(charge(None, 21), 21);",
             "assert_eq!(charge(Some(0), 19), 0);",
-            "assert_eq!(charge(Some(5), 3), 5);",
             "assert_eq!(charge(None, 0), 0);",
         ],
     ),
@@ -401,9 +401,9 @@ fn points(event: Event) -> u32 {
 }
 "##,
         [
+            "assert_eq!(catalog::total(5), 17);",
             "assert_eq!(catalog::total(0), 2);",
             "assert_eq!(catalog::total(1), 5);",
-            "assert_eq!(catalog::total(5), 17);",
             "assert_eq!(catalog::total(8), 26);",
         ],
     ),
@@ -433,9 +433,9 @@ fn points(event: Event) -> u32 {
 }
 "##,
         [
+            "assert_eq!(shop::cart::active(8), 6);",
             "assert_eq!(shop::cart::active(0), 0);",
             "assert_eq!(shop::cart::active(3), 3);",
-            "assert_eq!(shop::cart::active(8), 6);",
             "assert_eq!(shop::cart::active(11), 9);",
         ],
     ),
@@ -826,23 +826,19 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
     }
 }"##,
         [
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_missing.txt");
-        let _ = std::fs::remove_file(&p);
-        assert_eq!(read_optional(&p).unwrap(), "");"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_present.txt");
-        std::fs::write(&p, "available\n").unwrap();
-        let res = read_optional(&p).unwrap();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_present.txt");
+        std::fs::write(p, "available\n").unwrap();
+        let res = read_optional(p).unwrap();
         assert_eq!(res, "available\n");"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_empty.txt");
-        std::fs::write(&p, "").unwrap();
-        let res = read_optional(&p).unwrap();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_missing.txt");
+        assert_eq!(read_optional(p).unwrap(), "");"##,
+            r##"let p = std::path::Path::new("codestep_c9e02_empty.txt");
+        std::fs::write(p, "").unwrap();
+        let res = read_optional(p).unwrap();
         assert_eq!(res, "");"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_invalid.txt");
-        std::fs::write(&p, [255]).unwrap();
-        let err = read_optional(&p).unwrap_err();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_invalid.txt");
+        std::fs::write(p, [255]).unwrap();
+        let err = read_optional(p).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);"##,
         ],
     ),
@@ -862,26 +858,22 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
     Ok(text.len())
 }"##,
         [
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_prop_utf8.txt");
-        std::fs::write(&p, "é!").unwrap();
-        let res = required_bytes(&p).unwrap();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_prop_utf8.txt");
+        std::fs::write(p, "é!").unwrap();
+        let res = required_bytes(p).unwrap();
         assert_eq!(res, 3);"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_prop_empty.txt");
-        std::fs::write(&p, "").unwrap();
-        let res = required_bytes(&p).unwrap();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_prop_empty.txt");
+        std::fs::write(p, "").unwrap();
+        let res = required_bytes(p).unwrap();
         assert_eq!(res, 0);"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_prop_missing.txt");
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_prop_missing.txt");
         assert_eq!(
-            required_bytes(&p).unwrap_err().kind(),
+            required_bytes(p).unwrap_err().kind(),
             std::io::ErrorKind::NotFound
         );"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_prop_invalid.txt");
-        std::fs::write(&p, [255]).unwrap();
-        let err = required_bytes(&p).unwrap_err();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_prop_invalid.txt");
+        std::fs::write(p, [255]).unwrap();
+        let err = required_bytes(p).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);"##,
         ],
     ),
@@ -902,9 +894,9 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
     Some(first + last)
 }"##,
         [
+            "assert_eq!(edge_sum(&[8, 1, 5]), Some(13));",
             "assert_eq!(edge_sum(&[]), None);",
             "assert_eq!(edge_sum(&[7]), Some(14));",
-            "assert_eq!(edge_sum(&[8, 1, 5]), Some(13));",
             "assert_eq!(edge_sum(&[0, 10, 4]), Some(4));",
         ],
     ),
@@ -925,24 +917,20 @@ fn item_total(cells: &Vec<Cell>) -> u32 {
     Ok(value)
 }"##,
         [
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_box_valid.txt");
-        std::fs::write(&p, " 20\n").unwrap();
-        let res = quantity(&p).unwrap();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_box_valid.txt");
+        std::fs::write(p, " 20\n").unwrap();
+        let res = quantity(p).unwrap();
         assert_eq!(res, 20);"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_box_invalid.txt");
-        std::fs::write(&p, "hi").unwrap();
-        let err = quantity(&p).unwrap_err();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_box_invalid.txt");
+        std::fs::write(p, "hi").unwrap();
+        let err = quantity(p).unwrap_err();
         assert!(err.is::<std::num::ParseIntError>());"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_box_blank.txt");
-        std::fs::write(&p, "   \n").unwrap();
-        let err = quantity(&p).unwrap_err();
-        let _ = std::fs::remove_file(&p);
+            r##"let p = std::path::Path::new("codestep_c9e02_box_blank.txt");
+        std::fs::write(p, "   \n").unwrap();
+        let err = quantity(p).unwrap_err();
         assert!(err.is::<std::num::ParseIntError>());"##,
-            r##"let p = std::env::temp_dir().join("codestep_c9e02_box_missing.txt");
-        let _ = std::fs::remove_file(&p);
-        assert!(quantity(&p).unwrap_err().is::<std::io::Error>());"##,
+            r##"let p = std::path::Path::new("codestep_c9e02_box_missing.txt");
+        assert!(quantity(p).unwrap_err().is::<std::io::Error>());"##,
         ],
     ),
     practice!(
@@ -1026,8 +1014,8 @@ fn selected_port(dev: bool) -> u16 {
 }
 "##,
         [
-            "assert_eq!(smallest(&[]), None);",
             "assert_eq!(smallest(&[9, 2, 8]), Some(2));",
+            "assert_eq!(smallest(&[]), None);",
             "assert_eq!(smallest(&[-2, -9, -3]), Some(-9));",
             "assert_eq!(smallest(&[11]), Some(11));",
         ],
@@ -1054,9 +1042,9 @@ fn selected_port(dev: bool) -> u16 {
 }
 "##,
         [
-            "let nums = [2, -3, -3];\nassert!(std::ptr::eq(minimum(&nums).unwrap(), &nums[1]));",
             r##"let words = ["b".to_owned(), "a".to_owned()];
 assert_eq!(minimum(&words).unwrap(), "a");"##,
+            "let nums = [2, -3, -3];\nassert!(std::ptr::eq(minimum(&nums).unwrap(), &nums[1]));",
             "assert_eq!(minimum(&[42]), Some(&42));",
             "assert_eq!(minimum::<u8>(&[]), None);",
         ],

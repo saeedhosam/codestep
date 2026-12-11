@@ -1,4 +1,4 @@
-use crate::{CodeStepApp, challenge, storage};
+use crate::{CodeStepApp, challenge, sandbox::guessing_game::CheckMode, storage};
 use gpui::{App, AppContext, WindowOptions};
 use gpui_component::Root;
 use std::time::{Duration, Instant};
@@ -68,7 +68,7 @@ pub fn run(resume: bool) {
                     .expect("open bundled course");
                 if !resume {
                     let deadline = Instant::now() + Duration::from_secs(45);
-                    let mut checking_challenge = false;
+                    let mut challenge_mode = None;
                     loop {
                         let complete = window
                             .update(cx, |_, window, cx| {
@@ -76,10 +76,23 @@ pub fn run(resume: bool) {
                                     if this.terminal_running {
                                         return false;
                                     }
-                                    if checking_challenge {
+                                    if challenge_mode == Some(CheckMode::Test) {
+                                        assert!(
+                                            !this.challenge.drafts[CHALLENGE].passed,
+                                            "visible practice must not submit a challenge"
+                                        );
+                                        assert_eq!(
+                                            this.challenge_feedback_mode,
+                                            Some(CheckMode::Test),
+                                        );
+                                        this.start_challenge_check(CheckMode::Submit, cx);
+                                        challenge_mode = Some(CheckMode::Submit);
+                                        return false;
+                                    }
+                                    if challenge_mode == Some(CheckMode::Submit) {
                                         assert!(
                                             this.challenge.drafts[CHALLENGE].passed,
-                                            "challenge did not pass"
+                                            "challenge submission did not pass"
                                         );
                                         return true;
                                     }
@@ -97,8 +110,8 @@ pub fn run(resume: bool) {
                                         .unwrap();
                                     this.open_challenge_entry(entry, window, cx);
                                     this.write_smoke_challenge_draft(DRAFT, window, cx);
-                                    this.check_challenge(cx);
-                                    checking_challenge = true;
+                                    this.start_challenge_check(CheckMode::Test, cx);
+                                    challenge_mode = Some(CheckMode::Test);
                                     false
                                 })
                             })

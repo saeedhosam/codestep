@@ -117,9 +117,11 @@ fn to_seconds(minutes: u32) -> u32 {
 }
 "##,
         [
-            "let unit: u32 = SECONDS_PER_MINUTE; assert_eq!(unit, 60);",
+            r####"let unit: u32 = SECONDS_PER_MINUTE;
+assert_eq!(unit, 60);
+assert_eq!(to_seconds(2), 120);"####,
             "assert_eq!(to_seconds(0), 0);",
-            "assert_eq!(to_seconds(2), 120);",
+            r####"assert_eq!(to_seconds(1), 60);"####,
             "assert_eq!(to_seconds(13), 780);",
         ],
     ),
@@ -159,9 +161,9 @@ fn to_seconds(minutes: u32) -> u32 {
         "",
         "fn combined_count(a: u8, b: u8) -> u16 { u16::from(a) + u16::from(b) }",
         [
+            "assert_eq!(combined_count(2, 5), 7);",
             "assert_eq!(combined_count(255, 255), 510);",
             "assert_eq!(combined_count(200, 72), 272);",
-            "assert_eq!(combined_count(2, 5), 7);",
             "assert_eq!(combined_count(0, 0), 0);",
         ],
     ),
@@ -401,8 +403,8 @@ fn to_seconds(minutes: u32) -> u32 {
 }
 "##,
         [
-            "assert_eq!(first_power_at_least(1), 1);",
             "assert_eq!(first_power_at_least(17), 32);",
+            "assert_eq!(first_power_at_least(1), 1);",
             "assert_eq!(first_power_at_least(32), 32);",
             "assert_eq!(first_power_at_least(0), 1);",
         ],

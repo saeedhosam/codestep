@@ -1,7 +1,7 @@
 use crate::{
     CodeStepApp,
     curriculum::{CourseBundle, DEFAULT_GPUI_COURSE_SLUG},
-    sandbox::guessing_game::{self, ChallengeKind},
+    sandbox::guessing_game::{self, ChallengeKind, CheckMode},
     storage::ChallengeProgress,
     vim_edit::Mode,
 };
@@ -233,6 +233,7 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.challenge.close();
         self.challenge.active = Some(entry);
+        self.challenge_feedback_mode = None;
         self.selector_open = false;
         self.preview_open = false;
         let draft = self.challenge.drafts.get(entry.spec.id).map_or_else(
@@ -264,6 +265,7 @@ impl CodeStepApp {
                             saved.draft = new_text;
                             saved.passed = false;
                             this.challenge.result = None;
+                            this.challenge_feedback_mode = None;
                             this.persist_progress();
                             cx.notify();
                         }
@@ -277,7 +279,7 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    pub(crate) fn check_challenge(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn start_challenge_check(&mut self, mode: CheckMode, cx: &mut Context<Self>) {
         if self.terminal_running {
             return;
         }
@@ -291,11 +293,18 @@ impl CodeStepApp {
         let cancel = Arc::new(AtomicBool::new(false));
         self.run_cancel = Some(cancel.clone());
         self.terminal_running = true;
+        self.challenge_running_mode = Some(mode);
+        self.challenge_feedback_mode = None;
         self.challenge.result = None;
         self.run_task = Some(cx.spawn(async move |this, cx| {
             let (source, result) = cx
                 .background_spawn(async move {
-                    let result = guessing_game::check_challenge(entry.spec.kind, &source, &cancel);
+                    let result = guessing_game::check_challenge_for_mode(
+                        entry.spec.kind,
+                        &source,
+                        &cancel,
+                        mode,
+                    );
                     (source, result)
                 })
                 .await;
@@ -309,6 +318,7 @@ impl CodeStepApp {
                     return;
                 }
                 view.terminal_running = false;
+                view.challenge_running_mode = None;
                 view.run_cancel = None;
                 view.run_task = None;
                 // An edit while Cargo was running invalidates both diagnostics and a pass.
@@ -321,7 +331,7 @@ impl CodeStepApp {
                     cx.notify();
                     return;
                 }
-                if result.passed {
+                if mode == CheckMode::Submit && result.passed {
                     view.challenge
                         .drafts
                         .entry(entry.spec.id.to_owned())
@@ -329,6 +339,7 @@ impl CodeStepApp {
                         .passed = true;
                     view.persist_progress();
                 }
+                view.challenge_feedback_mode = Some(mode);
                 view.challenge.result = Some(result);
                 cx.notify();
             });
@@ -396,16 +407,56 @@ mod tests {
     }
 
     #[test]
-    fn exercises_accept_reference_solutions_but_not_unedited_starters() {
+    fn all_challenges_have_visible_examples() {
+        let specs: Vec<_> = challenge_specs().collect();
+        assert_eq!(specs.len(), 216);
+        for spec in specs {
+            let public = guessing_game::public_cases(spec.kind);
+            assert!(!public.is_empty(), "{}", spec.id);
+            assert_eq!(
+                guessing_game::has_hidden_cases(spec.kind),
+                spec.kind != ChallengeKind::DeskSign,
+                "{}",
+                spec.id,
+            );
+            if matches!(spec.kind, ChallengeKind::Function { .. }) {
+                assert_eq!(public.len(), 1, "{}", spec.id);
+            }
+        }
+    }
+
+    #[test]
+    fn course_examples_and_submissions_accept_reference_solutions() {
         for spec in challenge_specs().filter(|spec| spec.reference_solution.is_some()) {
             let cancel = AtomicBool::new(false);
-            let correct = guessing_game::check_challenge(
+            let source = spec.reference_solution.expect("a reference solution");
+            let practice = guessing_game::check_challenge_for_mode(
                 spec.kind,
-                spec.reference_solution.expect("a reference solution"),
+                source,
                 &cancel,
+                CheckMode::Test,
             );
-            assert!(correct.passed, "{}: {}", spec.id, correct.message);
-            let starter = guessing_game::check_challenge(spec.kind, spec.starter, &cancel);
+            assert!(practice.passed, "{}: {}", spec.id, practice.message);
+            assert_eq!(practice.hidden, None, "{}", spec.id);
+            let submission = guessing_game::check_challenge_for_mode(
+                spec.kind,
+                source,
+                &cancel,
+                CheckMode::Submit,
+            );
+            assert!(submission.passed, "{}: {}", spec.id, submission.message);
+            assert_eq!(
+                submission.hidden,
+                Some(guessing_game::HiddenStatus::Passed),
+                "{}",
+                spec.id
+            );
+            let starter = guessing_game::check_challenge_for_mode(
+                spec.kind,
+                spec.starter,
+                &cancel,
+                CheckMode::Test,
+            );
             assert!(!starter.passed, "{}: {}", spec.id, starter.message);
         }
     }
