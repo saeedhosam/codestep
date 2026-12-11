@@ -257,9 +257,10 @@ impl CodeStepApp {
         self.terminal_running = true;
         self.challenge.result = None;
         self.run_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
+            let (source, result) = cx
                 .background_spawn(async move {
-                    guessing_game::check_challenge(entry.spec.kind, &source, &cancel)
+                    let result = guessing_game::check_challenge(entry.spec.kind, &source, &cancel);
+                    (source, result)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
@@ -274,6 +275,16 @@ impl CodeStepApp {
                 view.terminal_running = false;
                 view.run_cancel = None;
                 view.run_task = None;
+                // An edit while Cargo was running invalidates both diagnostics and a pass.
+                let checked_current_draft = view
+                    .challenge
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.read(cx).value().as_ref() == source.as_str());
+                if !checked_current_draft {
+                    cx.notify();
+                    return;
+                }
                 if result.passed {
                     view.challenge
                         .drafts
