@@ -579,7 +579,7 @@ impl PreviewView {
                                     .when(self.hot_reload_enabled, |b| b.primary())
                                     .when(!self.hot_reload_enabled, |b| b.secondary())
                                     .label(live_label)
-                                    .tooltip("Toggle live buffer hot-reload sync")
+                                    .tooltip("Toggle teaching preview and guided native restart")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.hot_reload_enabled = !this.hot_reload_enabled;
                                         if this.hot_reload_enabled {

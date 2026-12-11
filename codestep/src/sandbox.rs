@@ -3,11 +3,11 @@ use crate::storage::sandbox_root_dir;
 use course_validate::{sync_sandbox_files, validate_lesson_file_set};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub mod guessing_game;
@@ -270,14 +270,57 @@ enum RunTermination {
 /// switches, Stop actions, and app exit never leave orphan processes behind.
 pub struct ManagedAppChild {
     child: std::process::Child,
+    stderr: Arc<Mutex<Vec<u8>>>,
+    stderr_reader: Option<std::thread::JoinHandle<()>>,
 }
 
 impl ManagedAppChild {
+    fn spawn(mut command: Command) -> std::io::Result<Self> {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        configure_process_group(&mut command);
+        let mut child = command.spawn()?;
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        let stderr_reader = child.stderr.take().map(|mut pipe| {
+            let captured = stderr.clone();
+            std::thread::spawn(move || {
+                // Keep draining even if the learner app prints continuously.
+                let mut buf = [0; 8192];
+                while let Ok(n) = pipe.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    let mut captured = captured.lock().unwrap_or_else(|err| err.into_inner());
+                    let keep = n.min((64 * 1024_usize).saturating_sub(captured.len()));
+                    captured.extend_from_slice(&buf[..keep]);
+                }
+            })
+        });
+        Ok(Self {
+            child,
+            stderr,
+            stderr_reader,
+        })
+    }
+
+    pub fn stderr_drained(&self) -> bool {
+        self.stderr_reader
+            .as_ref()
+            .is_none_or(std::thread::JoinHandle::is_finished)
+    }
+
+    pub fn stderr(&self) -> String {
+        let captured = self.stderr.lock().unwrap_or_else(|err| err.into_inner());
+        String::from_utf8_lossy(&captured).into_owned()
+    }
+
     pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
         self.child.try_wait()
     }
 
-    pub fn terminate(&mut self) {
+    fn terminate(&mut self) {
         kill_child_process_tree(&mut self.child);
         let _ = self.child.wait();
     }
@@ -317,6 +360,8 @@ fn kill_process_tree(pid: u32) {
     {
         let _ = Command::new("kill")
             .args(["-9", "--", &format!("-{pid}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status();
     }
     #[cfg(windows)]
@@ -325,6 +370,8 @@ fn kill_process_tree(pid: u32) {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let _ = Command::new("taskkill")
             .args(["/F", "/T", "/PID", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
             .status();
     }
@@ -351,6 +398,43 @@ fn capture_output(mut pipe: impl Read) -> String {
     output
 }
 
+fn capture_cargo_executables(pipe: impl Read) -> String {
+    let mut artifacts = String::new();
+    for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+        // Cargo sends dependency metadata to stdout too. Keep only binary
+        // artifact messages, so the final executable isn't lost in the log cap.
+        if line.contains("\"reason\":\"compiler-artifact\"")
+            && let Ok(artifact) = serde_json::from_str::<serde_json::Value>(&line)
+            && artifact["executable"].is_string()
+            && artifact["target"]["kind"]
+                .as_array()
+                .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
+        {
+            artifacts.push_str(&line);
+            artifacts.push('\n');
+        }
+    }
+    artifacts
+}
+
+fn cargo_executable(messages: &str, bin_name: &str) -> Option<PathBuf> {
+    messages
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find_map(|artifact| {
+            if artifact["reason"] != "compiler-artifact"
+                || artifact["target"]["name"] != bin_name
+                || !artifact["target"]["kind"]
+                    .as_array()
+                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
+            {
+                return None;
+            }
+            artifact["executable"].as_str().map(PathBuf::from)
+        })
+}
+
 fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
@@ -364,6 +448,9 @@ fn run_command_with_timeout(
         Stdio::null()
     });
     configure_process_group(&mut cmd);
+    let capture_artifacts = cmd
+        .get_args()
+        .any(|arg| arg == "--message-format=json-render-diagnostics");
     let program = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == ErrorKind::NotFound && program == "cargo" {
@@ -386,8 +473,15 @@ fn run_command_with_timeout(
 
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
-    let stdout_thread =
-        std::thread::spawn(move || stdout_pipe.map(capture_output).unwrap_or_default());
+    let stdout_thread = std::thread::spawn(move || {
+        stdout_pipe.map_or_else(String::new, |pipe| {
+            if capture_artifacts {
+                capture_cargo_executables(pipe)
+            } else {
+                capture_output(pipe)
+            }
+        })
+    });
     let stderr_thread =
         std::thread::spawn(move || stderr_pipe.map(capture_output).unwrap_or_default());
 
@@ -560,6 +654,9 @@ fn build_cargo_command(
         .arg(&target_dir);
     if offline {
         cmd.arg("--offline");
+    }
+    if subcmd == "build" {
+        cmd.arg("--message-format=json-render-diagnostics");
     }
     if is_bin {
         cmd.arg(target_flag).arg(bin_name);
@@ -774,7 +871,7 @@ fn run_course_inner(
     }
 }
 
-/// Builds and launches a native GPUI sandbox binary (`cargo run --bin <bin_name>`) as a
+/// Builds the GPUI lesson and launches the exact Cargo binary artifact as a
 /// managed child process.
 ///
 /// Compiles first with `--offline` fallback when `Cargo.lock` exists, then spawns the
@@ -826,9 +923,9 @@ pub fn launch_gpui_sandbox_app(
     let (build_result, used_offline, run_timeout) =
         run_cargo_with_offline_fallback(&prepared, "build", true, "--bin", &cancel, None, None);
 
-    let mut log = match build_result {
+    let (mut log, executable) = match build_result {
         Ok((termination, stdout, stderr)) => {
-            let mut out = format!("> {build_label}\n{stdout}{stderr}");
+            let mut out = format!("> {build_label}\n{stderr}");
             match termination {
                 RunTermination::Cancelled => {
                     out.push_str("note: native app launch cancelled.\n");
@@ -871,7 +968,9 @@ pub fn launch_gpui_sandbox_app(
                         error_map: parse_rustc_error_map(&stderr),
                     };
                 }
-                RunTermination::Exited { ok: true, .. } => out,
+                RunTermination::Exited { ok: true, .. } => {
+                    (out, cargo_executable(&stdout, &prepared.bin_name))
+                }
             }
         }
         Err(err) => {
@@ -898,25 +997,25 @@ pub fn launch_gpui_sandbox_app(
         };
     }
 
-    let run_label = format!("cargo run --bin {}", prepared.bin_name);
-    let mut cmd = build_cargo_command(
-        &prepared.dir,
-        "run",
-        true,
-        true,
-        "--bin",
-        &prepared.bin_name,
-    );
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    configure_process_group(&mut cmd);
-
-    let child = match cmd.spawn() {
+    let Some(executable) = executable.filter(|path| path.is_absolute() && path.is_file()) else {
+        log.push_str("error: cargo didn't report an executable for this lesson.\n");
+        return GpuiAppLaunchResult {
+            ok: false,
+            cancelled: false,
+            output: log,
+            child: None,
+            error_lines: Vec::new(),
+            error_map: BTreeMap::new(),
+        };
+    };
+    let mut command = Command::new(&executable);
+    command.current_dir(&prepared.dir);
+    let managed = match ManagedAppChild::spawn(command) {
         Ok(child) => child,
         Err(err) => {
             log.push_str(&format!(
-                "> {run_label}\nerror: Could not start cargo: {err}\n"
+                "error: could not start native app {}: {err}\n",
+                prepared.bin_name
             ));
             return GpuiAppLaunchResult {
                 ok: false,
@@ -929,9 +1028,8 @@ pub fn launch_gpui_sandbox_app(
         }
     };
 
-    let mut managed = ManagedAppChild { child };
     if cancel.load(Ordering::Relaxed) {
-        managed.terminate();
+        drop(managed);
         log.push_str("note: native app launch cancelled.\n");
         return GpuiAppLaunchResult {
             ok: false,
@@ -944,7 +1042,7 @@ pub fn launch_gpui_sandbox_app(
     }
 
     log.push_str(&format!(
-        "> {run_label}\n✓ Launched native app ({}) — {lesson_title}\n",
+        "> Started native process ({}) — {lesson_title}\n",
         prepared.bin_name
     ));
     GpuiAppLaunchResult {
@@ -1240,6 +1338,64 @@ error[E0425]: cannot find value `x` in this scope
     }
 
     #[test]
+    fn cargo_executable_selects_the_requested_bin_artifact() {
+        let messages = r#"
+{"reason":"build-script-executed"}
+{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"other"},"executable":"different"}
+{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"lesson"},"executable":"actual-binary"}
+{"reason":"compiler-artifact","target":{"kind":["example"],"name":"lesson"},"executable":"not-a-bin"}
+{"reason":"build-finished","success":true}
+"#;
+        let captured = capture_cargo_executables(messages.as_bytes());
+        assert_eq!(
+            cargo_executable(&captured, "lesson"),
+            Some(PathBuf::from("actual-binary"))
+        );
+        assert_eq!(cargo_executable(&captured, "missing"), None);
+    }
+
+    #[test]
+    fn launch_gpui_runner_executes_artifact_and_captures_nonzero_exit() {
+        let slug = format!("codestep-native-launch-test-{}", std::process::id());
+        let dir = sandbox_dir(&slug).unwrap();
+        let cfg = RunnerConfig {
+            cargo_toml: Some(format!(
+                "[package]\nname = \"{slug}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+            )),
+            ..Default::default()
+        };
+        let files = BTreeMap::from([(
+            "src/main.rs".to_owned(),
+            r#"fn main() { eprintln!("native launch fixture"); std::process::exit(42); }"#
+                .to_owned(),
+        )]);
+        let result = launch_gpui_sandbox_app(
+            &slug,
+            &cfg,
+            &files,
+            "native smoke fixture",
+            Arc::new(AtomicBool::new(false)),
+        );
+        assert!(result.ok, "{}", result.output);
+        let mut child = result.child.expect("built binary was not spawned");
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(status.code(), Some(42));
+        while !child.stderr().contains("native launch fixture") {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(child);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn launch_gpui_sandbox_app_rejects_invalid_paths() {
         let cancel = Arc::new(AtomicBool::new(false));
         let mut bad = BTreeMap::new();
@@ -1273,10 +1429,8 @@ error[E0425]: cannot find value `x` in this scope
     fn managed_app_child_terminates_process_on_drop() {
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "sleep 30"]);
-        configure_process_group(&mut cmd);
-        let child = cmd.spawn().unwrap();
-        let pid = child.id();
-        let managed = ManagedAppChild { child };
+        let managed = ManagedAppChild::spawn(cmd).unwrap();
+        let pid = managed.child.id();
         drop(managed);
         // Verify the process is no longer alive (kill -0 returns non-zero).
         let alive = Command::new("kill")

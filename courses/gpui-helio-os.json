@@ -4,7 +4,7 @@
   "bundle": {
     "slug": "gpui-helio-os",
     "title": "GPUI: From Zero to Pro (HELIO-OS)",
-    "tagline": "Build desktop GPU interfaces in Rust with Zed and Delta patterns, live hot-reload preview, and real Cargo feedback.",
+    "tagline": "Build desktop GPU interfaces in Rust with Zed and Delta patterns, a live teaching preview, and real Cargo feedback.",
     "description": "Master Zed's GPUI framework across 8 chapters, 32 guided lessons, and 24 challenges. Progress from your first window and flexbox tree through entities, RenderOnce components, overlays, actions, GPU canvas visualizations, virtualized lists, and async tasks to the HELIO-OS Mission Console.",
     "language": "Rust",
     "difficulty": "Intermediate",

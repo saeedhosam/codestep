@@ -592,13 +592,12 @@ impl CodeStepApp {
         self.hot_reload_task = None;
         self.gpui_app_launching = false;
         self.gpui_app_generation = self.gpui_app_generation.wrapping_add(1);
-        if let Some(mut child) = self.gpui_app_child.take() {
-            child.terminate();
-        }
+        self.gpui_app_child = None;
     }
 
     pub(crate) fn stop_gpui_app_with_log(&mut self, cx: &mut Context<Self>) {
         self.stop_gpui_app();
+        self.terminal_status = "STOPPED".into();
         self.terminal_output = format!("{}\nNative app stopped.\n", self.terminal_output).into();
         self.pending_terminal_scroll = true;
         cx.notify();
@@ -611,6 +610,7 @@ impl CodeStepApp {
         if course.runner_kind != RunnerKind::RustGpui {
             return;
         }
+        self.cancel_active_run();
         self.stop_gpui_app();
         let chapter_idx = self.selected_chapter;
         let lesson_idx = self.selected_lesson;
@@ -679,9 +679,7 @@ impl CodeStepApp {
                     && view.selected_chapter == chapter_idx
                     && view.selected_lesson == lesson_idx;
                 if view.gpui_app_generation != my_gen || res.cancelled || !still_same_lesson {
-                    if let Some(mut child) = res.child.take() {
-                        child.terminate();
-                    }
+                    drop(res.child.take());
                     if view.gpui_app_generation == my_gen {
                         view.gpui_app_launching = false;
                         view.gpui_app_task = None;
@@ -697,7 +695,7 @@ impl CodeStepApp {
                 view.pending_terminal_scroll |= view.terminal_at_bottom();
                 view.terminal_output = res.output.into();
                 if res.ok {
-                    view.terminal_status = "EXIT 0".into();
+                    view.terminal_status = "APP RUNNING".into();
                     view.gpui_app_child = res.child;
                     view.start_gpui_app_monitor(my_gen, cx);
                 } else {
@@ -726,6 +724,7 @@ impl CodeStepApp {
 
     fn start_gpui_app_monitor(&mut self, expected_gen: u64, cx: &mut Context<Self>) {
         self.gpui_app_monitor_task = Some(cx.spawn(async move |this, cx| {
+            let mut waited_for_diagnostics = false;
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(250))
@@ -738,13 +737,38 @@ impl CodeStepApp {
                         return false;
                     };
                     match child.try_wait() {
-                        Ok(Some(_)) | Err(_) => {
+                        Ok(None) => true,
+                        Ok(Some(_)) if !waited_for_diagnostics && !child.stderr_drained() => {
+                            // Allow one poll interval for the stderr reader to drain; descendants
+                            // can inherit the pipe, so never wait for it indefinitely.
+                            waited_for_diagnostics = true;
+                            true
+                        }
+                        result => {
+                            let diagnostics = child.stderr();
+                            let (status, detail) = match result {
+                                Ok(Some(status)) if status.success() => {
+                                    ("EXIT 0", "Native app exited.".to_owned())
+                                }
+                                Ok(Some(status)) => {
+                                    ("FAILED", format!("Native app exited with {status}."))
+                                }
+                                Err(error) => {
+                                    ("FAILED", format!("Could not monitor native app: {error}"))
+                                }
+                                Ok(None) => unreachable!(),
+                            };
                             view.gpui_app_child = None;
                             view.gpui_app_monitor_task = None;
+                            if !view.terminal_running {
+                                view.terminal_status = status.into();
+                            }
+                            view.terminal_output =
+                                format!("{}\n{diagnostics}{detail}\n", view.terminal_output).into();
+                            view.pending_terminal_scroll = true;
                             cx.notify();
                             false
                         }
-                        Ok(None) => true,
                     }
                 });
                 if !matches!(keep_going, Ok(true)) {
@@ -754,19 +778,20 @@ impl CodeStepApp {
         }));
     }
 
-    fn schedule_native_hot_reload(&mut self, cx: &mut Context<Self>) {
-        if self.gpui_app_child.is_none()
-            || self
+    fn native_restart_ready(&self, cx: &gpui::App) -> bool {
+        let (_, _, errors, _, done) = self.stats();
+        self.gpui_app_child.is_some()
+            && self
                 .active_course
                 .as_ref()
-                .is_none_or(|c| c.runner_kind != RunnerKind::RustGpui)
-            || !self.preview_view.read(cx).hot_reload_enabled()
-        {
-            self.hot_reload_task = None;
-            return;
-        }
-        let (_, _, errors, _, done) = self.stats();
-        if !done || errors > 0 {
+                .is_some_and(|c| c.runner_kind == RunnerKind::RustGpui)
+            && self.preview_view.read(cx).hot_reload_enabled()
+            && done
+            && errors == 0
+    }
+
+    fn schedule_native_hot_reload(&mut self, cx: &mut Context<Self>) {
+        if !self.native_restart_ready(cx) {
             self.hot_reload_task = None;
             return;
         }
@@ -776,7 +801,7 @@ impl CodeStepApp {
                 .timer(Duration::from_millis(500))
                 .await;
             let _ = this.update(cx, |view, cx| {
-                if view.gpui_app_generation == expected_gen && view.gpui_app_child.is_some() {
+                if view.gpui_app_generation == expected_gen && view.native_restart_ready(cx) {
                     view.launch_native_gpui_app(cx);
                 }
             });
