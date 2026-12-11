@@ -2751,13 +2751,10 @@ impl CodeStepApp {
         if is_active_line && session.cursor_col >= target_chars.len().max(actual_chars.len()) {
             span_elements.push(
                 div()
-                    .px_1()
                     .bg(rgba(palette.caret_fill))
                     .border_b_2()
                     .border_color(rgb(palette.accent))
-                    .text_color(rgb(palette.accent))
-                    .text_xs()
-                    .child("↵")
+                    .child(" ")
                     .into_any_element(),
             );
         }

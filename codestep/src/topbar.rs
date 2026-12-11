@@ -9,7 +9,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::scroll::ScrollableElement as _;
+use gpui_component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_component::tag::Tag;
 use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 
@@ -698,21 +698,52 @@ impl CodeStepApp {
                             ),
                     )
                     .child(
+                        // Keep the scrollbar fixed above the scrolling rows, not inside
+                        // the tracked content where its offset and clip can move it away.
                         div()
-                            .id("lesson-selector-scroll")
-                            .w_full()
-                            .max_h(scroll_max_h)
-                            .p_3()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
-                            .vertical_scrollbar(&scroll)
-                            .when(chapter_blocks.is_empty(), |content| {
-                                content.child("No lessons or challenges match.")
-                            })
-                            .children(chapter_blocks),
+                            .relative()
+                            .child(
+                                div()
+                                    .id("lesson-selector-scroll")
+                                    .w_full()
+                                    .max_h(scroll_max_h)
+                                    .p_3()
+                                    .pr_4()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&scroll)
+                                    .when(chapter_blocks.is_empty(), |content| {
+                                        content.child("No lessons or challenges match.")
+                                    })
+                                    .children(chapter_blocks),
+                            )
+                            .child(
+                                div().absolute().inset_0().child(
+                                    Scrollbar::vertical(&scroll)
+                                        .id("lesson-selector-scrollbar")
+                                        .viewport_from_layout()
+                                        .mode(ScrollbarMode::Always)
+                                        .styles(|styles| {
+                                            styles
+                                                .track(|track| {
+                                                    track
+                                                        .width(px(12.))
+                                                        .bg(rgb(app_colors.panel).into())
+                                                })
+                                                .thumb(|thumb| {
+                                                    thumb.width(px(8.)).bg(rgb(app_colors.muted))
+                                                })
+                                                .thumb_hover(|thumb| {
+                                                    thumb.bg(rgb(app_colors.accent))
+                                                })
+                                                .thumb_active(|thumb| {
+                                                    thumb.bg(rgb(app_colors.accent))
+                                                })
+                                        }),
+                                ),
+                            ),
                     ),
             )
             .with_priority(8),
