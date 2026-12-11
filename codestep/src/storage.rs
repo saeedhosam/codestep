@@ -223,6 +223,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             || parsed.bottom_pane_height.is_some()
             || parsed.checkpoint_popups.is_some()
             || parsed.typing_style.is_some()
+            || parsed.format_challenges_before_check.is_some()
             || parsed.app_theme.is_some())
     {
         restore_renamed_gpui_progress(&mut parsed, is_retired_gpui_slug);
