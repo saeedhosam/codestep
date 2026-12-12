@@ -1,4 +1,4 @@
-use crate::{CodeStepApp, challenge, storage};
+use crate::{CodeStepApp, challenge, sandbox::guessing_game::CheckMode, storage};
 use gpui::{App, AppContext, WindowOptions};
 use gpui_component::Root;
 use std::time::{Duration, Instant};
@@ -68,20 +68,101 @@ pub fn run(resume: bool) {
                     .expect("open bundled course");
                 if !resume {
                     let deadline = Instant::now() + Duration::from_secs(45);
-                    let mut checking_challenge = false;
+                    let mut challenge_mode = None;
+                    let mut challenge_opened = false;
+                    let mut undo_case = 0;
+                    let mut awaiting_undo = false;
+                    let changes = [
+                        ("escape", &["shift-s"][..], "replacement".to_owned()),
+                        ("ctrl-[", &["shift-s"][..], "replacement".to_owned()),
+                        ("ctrl-c", &["shift-s"][..], "replacement".to_owned()),
+                        (
+                            "escape",
+                            &["0", "c", "i", "w"][..],
+                            DRAFT.replacen("fn", "replacement", 1),
+                        ),
+                    ];
                     loop {
-                        let complete = window
+                        // Vim routing reads the root to check for open dialogs.
+                        let complete = gpui::AnyWindowHandle::from(window)
                             .update(cx, |_, window, cx| {
+                                // The headless platform does not automatically
+                                // paint on refresh. Materialize the editor's
+                                // action handlers before dispatching Vim Undo.
+                                if challenge_opened && challenge_mode.is_none() {
+                                    window.draw(cx).clear(cx);
+                                }
                                 view.update(cx, |this, cx| {
                                     if this.terminal_running {
                                         return false;
                                     }
-                                    if checking_challenge {
+                                    if challenge_mode == Some(CheckMode::Test) {
+                                        assert!(
+                                            !this.challenge.drafts[CHALLENGE].passed,
+                                            "visible practice must not submit a challenge"
+                                        );
+                                        assert_eq!(
+                                            this.challenge_feedback_mode,
+                                            Some(CheckMode::Test),
+                                        );
+                                        this.start_challenge_check(CheckMode::Submit, window, cx);
+                                        challenge_mode = Some(CheckMode::Submit);
+                                        return false;
+                                    }
+                                    if challenge_mode == Some(CheckMode::Submit) {
                                         assert!(
                                             this.challenge.drafts[CHALLENGE].passed,
-                                            "challenge did not pass"
+                                            "challenge submission did not pass"
                                         );
                                         return true;
+                                    }
+                                    if challenge_opened {
+                                        if awaiting_undo {
+                                            assert_eq!(
+                                                this.read_smoke_challenge_draft(cx),
+                                                DRAFT,
+                                                "one undo must restore the original line after {}",
+                                                changes[undo_case].0,
+                                            );
+                                            awaiting_undo = false;
+                                            undo_case += 1;
+                                        }
+                                        if let Some((exit, keys, edited)) = changes.get(undo_case) {
+                                            for key in *keys {
+                                                let change = gpui::Keystroke::parse(key).unwrap();
+                                                assert!(
+                                                    this.route_challenge_vim(&change, window, cx)
+                                                );
+                                            }
+                                            assert_eq!(
+                                                this.challenge.vim_mode,
+                                                crate::vim_edit::Mode::Insert,
+                                            );
+                                            this.write_smoke_challenge_draft(
+                                                "replacement",
+                                                false,
+                                                window,
+                                                cx,
+                                            );
+                                            assert_eq!(
+                                                this.read_smoke_challenge_draft(cx),
+                                                *edited
+                                            );
+                                            for key in [*exit, "u"] {
+                                                let stroke = gpui::Keystroke::parse(key).unwrap();
+                                                assert!(
+                                                    this.route_challenge_vim(&stroke, window, cx),
+                                                    "{key}"
+                                                );
+                                            }
+                                            // The native Undo action dispatches on the next event tick.
+                                            awaiting_undo = true;
+                                            return false;
+                                        }
+                                        smoke_vim_words(this, window, cx);
+                                        this.start_challenge_check(CheckMode::Test, window, cx);
+                                        challenge_mode = Some(CheckMode::Test);
+                                        return false;
                                     }
                                     assert_eq!(
                                         this.terminal_status.as_ref(),
@@ -96,9 +177,10 @@ pub fn run(resume: bool) {
                                         )
                                         .unwrap();
                                     this.open_challenge_entry(entry, window, cx);
-                                    this.write_smoke_challenge_draft(DRAFT, window, cx);
-                                    this.check_challenge(cx);
-                                    checking_challenge = true;
+                                    this.all_progress.typing_style =
+                                        Some(storage::TypingStyle::Vim);
+                                    this.write_smoke_challenge_draft(DRAFT, true, window, cx);
+                                    challenge_opened = true;
                                     false
                                 })
                             })
@@ -120,4 +202,60 @@ pub fn run(resume: bool) {
             })
             .detach();
         });
+}
+
+fn smoke_vim_words(
+    app: &mut CodeStepApp,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<CodeStepApp>,
+) {
+    use crate::vim_edit::Mode;
+
+    let press = |app: &mut CodeStepApp,
+                 window: &mut gpui::Window,
+                 cx: &mut gpui::Context<CodeStepApp>,
+                 keys: &'static str| {
+        for key in keys.split_whitespace() {
+            let stroke = gpui::Keystroke::parse(key).expect("valid Vim binding");
+            assert!(app.route_challenge_vim(&stroke, window, cx), "{key}");
+        }
+    };
+    for (keys, expected) in [
+        ("d i w", "::item next"),
+        ("d a w", "::item next"),
+        ("d i shift-w", " next"),
+        ("d a shift-w", "next"),
+        ("y i w shift-p", "élanélan::item next"),
+        ("y a w shift-p", "élanélan::item next"),
+        ("y i shift-w shift-p", "élan::itemélan::item next"),
+        ("y a shift-w shift-p", "élan::item élan::item next"),
+        ("c i w", "::item next"),
+        ("c a w", "::item next"),
+        ("c i shift-w", " next"),
+        ("c a shift-w", "next"),
+    ] {
+        app.write_smoke_challenge_draft("élan::item next", true, window, cx);
+        press(app, window, cx, "0 l");
+        press(app, window, cx, keys);
+        assert_eq!(app.read_smoke_challenge_draft(cx), expected, "{keys}");
+        if keys.starts_with("c ") {
+            assert_eq!(app.challenge.vim_mode, Mode::Insert, "{keys}");
+            press(app, window, cx, "ctrl-] ctrl-[");
+        }
+        assert_eq!(app.challenge.vim_mode, Mode::Normal, "{keys}");
+    }
+    app.write_smoke_challenge_draft("    él an", true, window, cx);
+    press(app, window, cx, "ctrl-[ ctrl-] i ctrl-]");
+    assert_eq!(app.challenge.vim_mode, Mode::Insert);
+    press(app, window, cx, "ctrl-[");
+    assert_eq!(app.challenge.vim_mode, Mode::Normal);
+    assert_eq!(app.read_smoke_challenge_draft(cx), "    él an");
+
+    app.all_progress.typing_style = Some(storage::TypingStyle::Normal);
+    for key in ["ctrl-[", "ctrl-]"] {
+        let stroke = gpui::Keystroke::parse(key).unwrap();
+        assert!(!app.route_challenge_vim(&stroke, window, cx));
+    }
+    app.all_progress.typing_style = Some(storage::TypingStyle::Vim);
+    app.write_smoke_challenge_draft(DRAFT, true, window, cx);
 }

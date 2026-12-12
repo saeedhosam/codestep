@@ -1,6 +1,6 @@
 # CodeStep Content Standard
 
-This document defines the authoring standard for all canonical courses in `courses/*.json` (currently **The Rust Book** in `courses/rust-the-book.json`; the HELIO-OS guidance below remains available for GPUI courses).
+This document defines the authoring standard for all bundled courses in `courses/*.json`.
 
 ## 1. Lesson Source Format
 
@@ -36,13 +36,13 @@ Every lesson must read like a real, self-contained Rust file—no "magic" struct
 1. `/// @static` `use ...;` imports
 2. `/// @static` spacer
 3. `actions!(...)` or data `struct` / `enum` definitions (`Subsystem`, `AlertTheme`, etc.)
-4. View `struct` (`HelioOs`, etc.)
+4. View `struct` (`Dashboard`, etc.)
 5. `impl` blocks (`EventEmitter`, helper methods, `impl Render for ...` / `impl RenderOnce for ...`, `fn main()`)
 
 ## 3. Lesson Notes
 
 - Use `lore` for short Markdown that explains what to do and why. Keep the essentials near the code; link to the full reference for longer explanations. Chapter 2 of The Rust Book uses built-in tutor checkpoints to show the relevant note as the learner finishes each step.
-- For HELIO-OS, write crisp, plain-English sci-fi dialogue (`VEX:`, `SERA:`, short `[stage beats]`). Avoid archaic phrasing.
+- For GPUI, explain the API, the reason to use it, and what the learner can observe. Include focus, state, and testing practices where relevant.
 
 ## 4. Syntax Highlighting & Custom Token Comments (`codestep/src/syntax.rs`)
 
@@ -134,10 +134,10 @@ The learner app runs Rust CLI binaries in an interactive terminal. For non-inter
     "blank_slate": false,
     "files": {
       "src/theme.rs": "pub const ACCENT: &str = \"cyan\";\n",
-      "src/main.rs": "/// @static mod theme;\n/// @static\nfn main() {\n    println!(\"HELIO-OS: {}\", theme::ACCENT);\n}\n"
+      "src/main.rs": "/// @static mod theme;\n/// @static\nfn main() {\n    println!(\"Dashboard: {}\", theme::ACCENT);\n}\n"
     },
-    "lore": "VEX: Core module is up. Pull the accent color from `theme.rs`.",
-    "source": "/// @static mod theme;\n/// @static\nfn main() {\n    println!(\"HELIO-OS: {}\", theme::ACCENT);\n}\n"
+    "lore": "Read the accent color from `theme.rs` to keep view layout separate from theme values.",
+    "source": "/// @static mod theme;\n/// @static\nfn main() {\n    println!(\"Dashboard: {}\", theme::ACCENT);\n}\n"
   },
   {
     "id": "s1e02",
@@ -149,10 +149,10 @@ The learner app runs Rust CLI binaries in an interactive terminal. For non-inter
     "blank_slate": false,
     "files": {
       "src/theme.rs": "pub const ACCENT: &str = \"cyan\";\n",
-      "src/main.rs": "/// @static mod theme;\n/// @static\nfn main() {\n    let status = /*@skip*/\"NOMINAL\"/*@endskip*/;\n    println!(\"HELIO-OS [{}]: {}\", status, theme::ACCENT);\n}\n"
+      "src/main.rs": "/// @static mod theme;\n/// @static\nfn main() {\n    let status = /*@skip*/\"NOMINAL\"/*@endskip*/;\n    println!(\"Dashboard [{}]: {}\", status, theme::ACCENT);\n}\n"
     },
-    "lore": "SERA: Keep `theme.rs` as-is and upgrade the boot banner to include reactor status.",
-    "source": "/// @static mod theme;\n/// @static\nfn main() {\n    let status = /*@skip*/\"NOMINAL\"/*@endskip*/;\n    println!(\"HELIO-OS [{}]: {}\", status, theme::ACCENT);\n}\n"
+    "lore": "Keep `theme.rs` unchanged and add a status label to the dashboard.",
+    "source": "/// @static mod theme;\n/// @static\nfn main() {\n    let status = /*@skip*/\"NOMINAL\"/*@endskip*/;\n    println!(\"Dashboard [{}]: {}\", status, theme::ACCENT);\n}\n"
   },
   {
     "id": "s1e03",
@@ -165,7 +165,7 @@ The learner app runs Rust CLI binaries in an interactive terminal. For non-inter
     "files": {
       "src/main.rs": "fn main() {\n    println!(\"Running isolated diagnostics...\");\n}\n"
     },
-    "lore": "VEX: Spin up a clean diagnostic binary with no inherited modules.",
+    "lore": "Start a small standalone diagnostic program without the previous lesson files.",
     "source": "fn main() {\n    println!(\"Running isolated diagnostics...\");\n}\n"
   }
 ]

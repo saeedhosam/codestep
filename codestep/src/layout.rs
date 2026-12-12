@@ -36,7 +36,6 @@ pub struct LayoutMetrics {
     pub project_sidebar_w: f32,
     pub lore_sidebar_w: f32,
     pub preview_docked_w: f32,
-    pub terminal_h: f32,
     pub selector_w: f32,
     pub selector_max_h: f32,
     pub tooltip_w: f32,
@@ -84,7 +83,6 @@ impl LayoutMetrics {
         let preview_max_fit =
             (vp_w - root_pad * 2.0 - EDITOR_MIN_WIDTH - panel_gap * 2.0).max(PREVIEW_MIN_WIDTH);
         let preview_docked_w = preview_ideal.min(preview_max_fit);
-        let terminal_h = (vp_h * 0.27).clamp(140.0, 300.0);
 
         let max_selector_w = (vp_w - 48.0).max(220.0);
         let selector_w = max_selector_w.min(400.0);
@@ -112,7 +110,6 @@ impl LayoutMetrics {
             project_sidebar_w,
             lore_sidebar_w,
             preview_docked_w,
-            terminal_h,
             selector_w,
             selector_max_h,
             tooltip_w,
@@ -198,11 +195,6 @@ mod tests {
                 m.selector_max_h <= h - 110.0,
                 "selector height {} overflows {h}",
                 m.selector_max_h
-            );
-            assert!(
-                m.terminal_h < h * 0.5,
-                "terminal height {} dominates {h}",
-                m.terminal_h
             );
             assert!(
                 m.tooltip_w <= w - 48.0,

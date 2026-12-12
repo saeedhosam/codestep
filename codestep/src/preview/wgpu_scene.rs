@@ -285,7 +285,7 @@ impl PreviewView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(colors.info))
                             .child(format!(
-                                "WGPU PIPELINE INSPECTOR · renders={}",
+                                "SOURCE PIPELINE ESTIMATE · preview frames={}",
                                 self.render_count
                             )),
                     )
@@ -313,7 +313,7 @@ impl PreviewView {
                         Tag::secondary()
                             .outline()
                             .small()
-                            .child(format!("draws: {}", draw.draw_calls.max(1))),
+                            .child(format!("draws: {}", draw.draw_calls)),
                     )
                     .child(
                         Tag::secondary()
@@ -480,7 +480,11 @@ impl PreviewView {
                     .xsmall()
                     .label(format!("MSAA: {msaa}x"))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.wgpu_msaa_mode = if this.wgpu_msaa_mode == 4 { 1 } else { 4 };
+                        this.wgpu_msaa_mode = if this.effective_msaa_samples() == 4 {
+                            1
+                        } else {
+                            4
+                        };
                         cx.notify();
                     })),
             );
@@ -527,7 +531,10 @@ impl PreviewView {
     }
 
     fn effective_msaa_samples(&self) -> u32 {
-        self.wgpu_props.sample_count.unwrap_or(self.wgpu_msaa_mode)
+        match self.wgpu_msaa_mode {
+            0 => self.wgpu_props.sample_count.unwrap_or(4),
+            samples => samples,
+        }
     }
 
     fn effective_vignette(&self) -> bool {
@@ -862,7 +869,7 @@ fn wgpu_stage_heading(lesson_key: &str) -> &'static str {
         "w8e01" => "SCENE GRAPH & TRANSFORM HIERARCHY",
         "w8e02" => "RAY PICKING & BEACON SELECTION",
         "w8e03" => "FRAME TIMING & DETERMINISTIC CHECKS",
-        _ => "HELIO-OS INTERACTIVE ORBITAL SCENE",
+        _ => "INTERACTIVE ORBITAL SCENE",
     }
 }
 

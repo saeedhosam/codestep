@@ -150,7 +150,7 @@ pub struct PreviewView {
     pub(super) show_offline_items: bool,
     pub(super) selected_alert_idx: Option<usize>,
     pub(super) click_count: usize,
-    pub(super) store_o2_kpa: u32,
+    pub(super) store_latency_ms: u32,
     pub(super) store_alert: bool,
     pub(super) emitter_seq: usize,
     pub(super) emitter_events: Vec<String>,
@@ -245,7 +245,7 @@ impl PreviewView {
         log.push_back(PreviewEventEntry {
             seq: 1,
             category: "Init",
-            message: "HELIO-OS live preview engine ready".to_string(),
+            message: "GPUI teaching preview ready".to_string(),
         });
         Self {
             app_theme: crate::storage::AppTheme::default(),
@@ -253,7 +253,7 @@ impl PreviewView {
             lesson_idx: 0,
             lesson_id: "g1e01".to_string(),
             lesson_title: "Boot Window & First View".to_string(),
-            lesson_subtitle: "open_window, Render, & HELIO-OS Shell".to_string(),
+            lesson_subtitle: "open_window, Render, and the root view".to_string(),
             snapshot: LivePreviewSnapshot::default(),
             live_props: LiveProps::default(),
             hot_reload_enabled: true,
@@ -271,7 +271,7 @@ impl PreviewView {
             show_offline_items: true,
             selected_alert_idx: None,
             click_count: 0,
-            store_o2_kpa: 101,
+            store_latency_ms: 101,
             store_alert: false,
             emitter_seq: 0,
             emitter_events: Vec::new(),
@@ -317,9 +317,9 @@ impl PreviewView {
             sticky_scroll: ScrollHandle::new(),
             sticky_follow: true,
             sticky_logs: vec![
-                "[04:01] Bridge bus online".to_string(),
-                "[04:02] O2 scrubbers nominal (101.3 kPa)".to_string(),
-                "[04:03] Dorsal dish locked 1420.4 MHz".to_string(),
+                "[04:01] Dashboard started".to_string(),
+                "[04:02] API latency stable (101 ms)".to_string(),
+                "[04:03] Storage connectivity verified".to_string(),
             ],
             last_scroll_y: 0.0,
             async_progress: 0,
@@ -329,10 +329,7 @@ impl PreviewView {
             search_query: String::new(),
             search_gen: 0,
             search_status: "Click a query chip to test debounced cancellation".to_string(),
-            search_results: vec![
-                "O2-SCRUBBER-01 (Deck A)".to_string(),
-                "AIRLOCK-B-SEAL (Deck B)".to_string(),
-            ],
+            search_results: vec!["API gateway".to_string(), "Background queue".to_string()],
             search_task: None,
             custom_elem_bounds: Rc::new(Cell::new(None)),
             custom_elem_width_pct: 0.65,
@@ -360,7 +357,7 @@ impl PreviewView {
             wgpu_pick_distance: None,
             wgpu_pick_ray_info: None,
             wgpu_vignette_override: None,
-            wgpu_msaa_mode: 4,
+            wgpu_msaa_mode: 0,
             wgpu_scissor_split: true,
         }
     }
@@ -563,7 +560,7 @@ impl PreviewView {
         self.show_offline_items = true;
         self.selected_alert_idx = None;
         self.click_count = 0;
-        self.store_o2_kpa = 101;
+        self.store_latency_ms = 101;
         self.store_alert = false;
         self.emitter_seq = 0;
         self.emitter_events.clear();
@@ -631,7 +628,7 @@ impl PreviewView {
         self.wgpu_pick_distance = None;
         self.wgpu_pick_ray_info = None;
         self.wgpu_vignette_override = None;
-        self.wgpu_msaa_mode = 4;
+        self.wgpu_msaa_mode = 0;
         self.wgpu_scissor_split = true;
     }
 
@@ -643,7 +640,8 @@ impl PreviewView {
         let colors = self.colors();
         let is_wgpu = self.is_wgpu_lesson();
         let live_label = if self.hot_reload_enabled {
-            format!("LIVE · #{}", self.hot_reload_count())
+            let kind = if is_wgpu { "CONCEPT" } else { "LIVE" };
+            format!("{kind} · #{}", self.hot_reload_count())
         } else {
             format!("PAUSED · #{}", self.hot_reload_count())
         };
@@ -661,7 +659,9 @@ impl PreviewView {
                         .when(self.hot_reload_enabled, |b| b.primary())
                         .when(!self.hot_reload_enabled, |b| b.secondary())
                         .label(live_label)
-                        .tooltip("Toggle live shader & buffer sync")
+                        .tooltip(
+                            "Sync the concept preview to source; this does not execute shaders",
+                        )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.hot_reload_enabled = !this.hot_reload_enabled;
                             if this.hot_reload_enabled {
@@ -918,6 +918,14 @@ impl PreviewView {
                             ),
                     ),
             )
+            .when(is_wgpu, |toolbar| {
+                toolbar.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(colors.muted))
+                        .child("Concept preview only. Run App opens the real wgpu window."),
+                )
+            })
             .child(self.render_status_strip(cx))
     }
 

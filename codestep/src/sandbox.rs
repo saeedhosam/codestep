@@ -1578,6 +1578,98 @@ error[E0425]: cannot find value `x` in this scope
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires X11, ImageMagick, and a Vulkan adapter; CI runs it under Xvfb"]
+    fn bundled_wgpu_triangle_renders_pixels() {
+        let bundle = crate::courses::bundled_course(crate::curriculum::DEFAULT_WGPU_COURSE_SLUG)
+            .expect("bundled wgpu course");
+        let lesson = bundle
+            .chapters
+            .iter()
+            .flat_map(|chapter| &chapter.lessons)
+            .find(|lesson| lesson.id == "w2e02")
+            .expect("triangle lesson");
+        let slug = format!("codestep-wgpu-triangle-test-{}", std::process::id());
+        let files = lesson
+            .resolved_files()
+            .into_iter()
+            .map(|(path, source)| (path, crate::syntax::strip_source_annotations(&source)))
+            .collect();
+        let res = launch_native_sandbox_app(
+            &slug,
+            bundle.runner_kind,
+            &bundle.runner_config,
+            &files,
+            &lesson.title,
+            Arc::new(AtomicBool::new(false)),
+        );
+        assert!(res.ok, "{}", res.output);
+        let mut child = res.child.expect("triangle process did not launch");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "triangle exited: {}",
+                child.stderr()
+            );
+            // A mapped window alone is not proof of drawing. Compare its
+            // center (cyan fragment shader) with the clear color at a corner.
+            let pixels = Command::new("convert")
+                .args([
+                    "x:Shader Bay",
+                    "-gravity",
+                    "Center",
+                    "-crop",
+                    "1x1+0+0",
+                    "+repage",
+                    "-alpha",
+                    "off",
+                    "-depth",
+                    "8",
+                    "rgb:-",
+                ])
+                .output()
+                .expect("ImageMagick's convert must be installed");
+            let corner = Command::new("convert")
+                .args([
+                    "x:Shader Bay",
+                    "-gravity",
+                    "NorthWest",
+                    "-crop",
+                    "1x1+0+0",
+                    "+repage",
+                    "-alpha",
+                    "off",
+                    "-depth",
+                    "8",
+                    "rgb:-",
+                ])
+                .output()
+                .expect("ImageMagick's convert must be installed");
+            if let ([r, g, b], [br, bg, bb]) = (pixels.stdout.as_slice(), corner.stdout.as_slice())
+                && pixels.status.success()
+                && corner.status.success()
+                && *g > 170
+                && *b > 170
+                && *g > r.saturating_add(55)
+                && *br < 110
+                && *bg < 110
+                && *bb < 125
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "triangle never drew expected pixels: {}",
+                child.stderr()
+            );
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        drop(child);
+        let _ = std::fs::remove_dir_all(sandbox_dir(&slug).unwrap());
+    }
+
     #[test]
     fn launch_native_sandbox_app_supports_wgpu_and_rejects_cli() {
         let cancel = Arc::new(AtomicBool::new(false));

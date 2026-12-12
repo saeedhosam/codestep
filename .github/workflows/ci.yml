@@ -86,7 +86,7 @@ jobs:
             libxcb-xfixes0-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
-            libvulkan-dev
+            libvulkan-dev mesa-vulkan-drivers xvfb xauth imagemagick
 
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -94,8 +94,18 @@ jobs:
       - name: Unit Tests (workspace)
         run: cargo test --workspace
 
-      - name: Validate & compile CLI and GPUI courses
-        run: cargo run -p course-validate -- --check-cli --check-gpui
+      - name: Validate & compile CLI, GPUI, and wgpu courses
+        run: cargo run -p course-validate -- --check-cli --check-gpui --check-wgpu
+
+      - name: Render the bundled wgpu triangle with software Vulkan
+        timeout-minutes: 20
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -r "$VK_DRIVER_FILES"
+          xvfb-run -a cargo test --locked -p codestep --lib \
+            bundled_wgpu_triangle_renders_pixels -- --ignored --nocapture
 
   cross-platform-check:
     name: Cross-Platform Check (${{ matrix.os }})

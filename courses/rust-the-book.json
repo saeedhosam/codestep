@@ -9,7 +9,7 @@
     "language": "Rust",
     "difficulty": "Beginner",
     "accent_color": 3462041,
-    "version": 13,
+    "version": 14,
     "runner_kind": "rust_cli",
     "runner_config": {
       "project_name": "rust-book-lab",
@@ -226,22 +226,54 @@
           {
             "id": "rb_c3e02_operations",
             "number": "06",
-            "title": "Numeric Operations",
-            "subtitle": "Run arithmetic operators and integer division",
+            "title": "Numeric Operations: Add, Subtract, Multiply",
+            "subtitle": "Predict and check three arithmetic results",
             "active_file": "src/main.rs",
             "project_files": [
               "src/main.rs"
             ],
-            "lore": "The operators are `+` (add), `-` (subtract), `*` (multiply), `/` (divide), and `%` (remainder). Each expression produces one value for its `let` binding.\n\nFind the two divisions before you run. The one with decimals keeps a fractional result. Integer division truncates toward zero, so `-5 / 3` becomes `-1`, not `-2`. What should `43 % 5` leave over?\n\n[Full operator reference](https://doc.rust-lang.org/book/appendix-02-operators.html)\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#numeric-operations)",
-            "source": "/// @static fn main() {\n    let sum = 5 + 10;\n    let difference = 95.5 - 4.3;\n    let product = 4 * 30;\n    /*@note[Floating-point division | #38bdf8]: Dividing two `f64` values preserves the fractional part of the quotient.*/let quotient = 56.7 / 32.2;/*@endnote*/\n    /*@note[Truncated integer division | #f59e0b]: Integer division rounds toward zero, so `-5 / 3` evaluates to `-1`, not `-2`.*/let truncated = -5 / 3;/*@endnote*/ // Results in -1\n    /*@note[Remainder operator | #c084fc]: The `%` operator returns what is left over after integer division (`43 = 8 * 5 + 3`).*/let remainder = 43 % 5;/*@endnote*/\n    /*@note[Compare the results of arithmetic | #34d399]: Print every arithmetic binding side by side to verify floating-point vs. integer division and remainder.*/println!(\"{sum} {difference} {product} {quotient} {truncated} {remainder}\");/*@endnote*/\n/// @static }\n",
+            "lore": "The operators `+`, `-`, and `*` add, subtract, and multiply. Each expression produces one value for its `let` binding.\n\nPredict the three results. Notice that the subtraction uses decimal operands; the other two use integers.\n\n[Full operator reference](https://doc.rust-lang.org/book/appendix-02-operators.html)\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#numeric-operations)",
+            "source": "/// @static fn main() {\n    /*@note[Add two integers | #38bdf8]: The `+` expression adds its operands. Save the result in `sum`.*/let sum = 5 + 10;/*@endnote*/\n    /*@note[Subtract decimal values | #f59e0b]: The operands have decimal points, so the difference is a floating-point value.*/let difference = 95.5 - 4.3;/*@endnote*/\n    /*@note[Multiply two integers | #c084fc]: The `*` operator multiplies these two integers.*/let product = 4 * 30;/*@endnote*/\n    println!(\"Sum: {sum}\");\n    println!(\"Difference: {difference}\");\n    println!(\"Product: {product}\");\n/// @static }\n",
             "files": {
-              "src/main.rs": "/// @static fn main() {\n    let sum = 5 + 10;\n    let difference = 95.5 - 4.3;\n    let product = 4 * 30;\n    /*@note[Floating-point division | #38bdf8]: Dividing two `f64` values preserves the fractional part of the quotient.*/let quotient = 56.7 / 32.2;/*@endnote*/\n    /*@note[Truncated integer division | #f59e0b]: Integer division rounds toward zero, so `-5 / 3` evaluates to `-1`, not `-2`.*/let truncated = -5 / 3;/*@endnote*/ // Results in -1\n    /*@note[Remainder operator | #c084fc]: The `%` operator returns what is left over after integer division (`43 = 8 * 5 + 3`).*/let remainder = 43 % 5;/*@endnote*/\n    /*@note[Compare the results of arithmetic | #34d399]: Print every arithmetic binding side by side to verify floating-point vs. integer division and remainder.*/println!(\"{sum} {difference} {product} {quotient} {truncated} {remainder}\");/*@endnote*/\n/// @static }\n"
+              "src/main.rs": "/// @static fn main() {\n    /*@note[Add two integers | #38bdf8]: The `+` expression adds its operands. Save the result in `sum`.*/let sum = 5 + 10;/*@endnote*/\n    /*@note[Subtract decimal values | #f59e0b]: The operands have decimal points, so the difference is a floating-point value.*/let difference = 95.5 - 4.3;/*@endnote*/\n    /*@note[Multiply two integers | #c084fc]: The `*` operator multiplies these two integers.*/let product = 4 * 30;/*@endnote*/\n    println!(\"Sum: {sum}\");\n    println!(\"Difference: {difference}\");\n    println!(\"Product: {product}\");\n/// @static }\n"
+            },
+            "blank_slate": true
+          },
+          {
+            "id": "rb_c3e02_operations_division",
+            "number": "07",
+            "title": "Divide Integers and Decimals",
+            "subtitle": "Compare fractional and truncated quotients",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "The `/` operator divides. Dividing floating-point values keeps a fractional result; dividing integers discards the fractional part and truncates toward zero.\n\nBefore running, predict whether `-5 / 3` is `-1` or `-2`. Which one is closer to zero?\n\n[Full operator reference](https://doc.rust-lang.org/book/appendix-02-operators.html)\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#numeric-operations)",
+            "source": "/// @static fn main() {\n    /*@note[Floating-point division | #38bdf8]: Dividing two `f64` values keeps the fractional part instead of truncating to an integer.*/let quotient = 56.7 / 32.2;/*@endnote*/\n    /*@note[Integer division | #f59e0b]: Integer division truncates toward zero, not toward negative infinity.*/let truncated = -5 / 3;/*@endnote*/ // Results in -1\n    println!(\"Decimal: {quotient}\");\n    println!(\"Integer: {truncated}\");\n/// @static }\n",
+            "files": {
+              "src/main.rs": "/// @static fn main() {\n    /*@note[Floating-point division | #38bdf8]: Dividing two `f64` values keeps the fractional part instead of truncating to an integer.*/let quotient = 56.7 / 32.2;/*@endnote*/\n    /*@note[Integer division | #f59e0b]: Integer division truncates toward zero, not toward negative infinity.*/let truncated = -5 / 3;/*@endnote*/ // Results in -1\n    println!(\"Decimal: {quotient}\");\n    println!(\"Integer: {truncated}\");\n/// @static }\n"
+            },
+            "blank_slate": true
+          },
+          {
+            "id": "rb_c3e02_operations_remainder",
+            "number": "08",
+            "title": "Find the Remainder",
+            "subtitle": "Compute what integer division leaves over",
+            "active_file": "src/main.rs",
+            "project_files": [
+              "src/main.rs"
+            ],
+            "lore": "The `%` operator returns the remainder. The integer quotient tells you how many full groups fit; the remainder tells you how many are left.\n\nFor `43 % 5`, first fit eight groups of five. Predict what is left before you run.\n\n[Full operator reference](https://doc.rust-lang.org/book/appendix-02-operators.html)\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#numeric-operations)",
+            "source": "/// @static fn main() {\n    /*@note[Remainder operator | #c084fc]: The `%` operator returns what remains after integer division: `43 = 8 * 5 + 3`.*/let remainder = 43 % 5;/*@endnote*/\n    /*@note[Check the leftover | #34d399]: Running this example prints only the remainder, not the quotient.*/println!(\"Remainder: {remainder}\");/*@endnote*/\n/// @static }\n",
+            "files": {
+              "src/main.rs": "/// @static fn main() {\n    /*@note[Remainder operator | #c084fc]: The `%` operator returns what remains after integer division: `43 = 8 * 5 + 3`.*/let remainder = 43 % 5;/*@endnote*/\n    /*@note[Check the leftover | #34d399]: Running this example prints only the remainder, not the quotient.*/println!(\"Remainder: {remainder}\");/*@endnote*/\n/// @static }\n"
             },
             "blank_slate": true
           },
           {
             "id": "rb_c3e02_booleans_chars",
-            "number": "07",
+            "number": "09",
             "title": "Booleans and Characters",
             "subtitle": "Store true/false booleans and Unicode scalar chars",
             "active_file": "src/main.rs",
@@ -257,39 +289,39 @@
           },
           {
             "id": "rb_c3e02_tuples",
-            "number": "08",
+            "number": "10",
             "title": "Tuples",
             "subtitle": "Group mixed types and unpack or index tuples",
             "active_file": "src/main.rs",
             "project_files": [
               "src/main.rs"
             ],
-            "lore": "Compound types group values. Rust's two primitive compound types are tuples and arrays. A tuple uses parentheses, has a fixed number of fields, and can mix their types. Here the fields are `i32`, `f64`, and `u8`. The type annotation is optional when Rust can infer it.\n\n`let (x, y, z) = tup` **destructures** the tuple into three bindings. Or read fields individually using `tup.0`, `tup.1`, and `tup.2`. Positions start at zero.\n\nThe empty tuple is called **unit**. Both its value and type are written `()`. It's what expressions such as a block without a value-producing final expression yield.\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#the-tuple-type)",
-            "source": "/// @static fn main() {\n    /*@note[Mixed-type tuple | #c084fc]: Tuples have a fixed length and can combine different element types inside parentheses.*/let tup: (i32, f64, u8) = (500, 6.4, 1);/*@endnote*/\n\n    let (x, y, z) = tup;\n    /*@note[Unpack a tuple into three bindings | #38bdf8]: A `let` pattern pulls fields out by position into `x`, `y`, and `z`.*/println!(\"{x} {y} {z}\");/*@endnote*/\n\n    let five_hundred = tup.0;\n    let six_point_four = tup.1;\n    let one = tup.2;\n    /*@note[Read a tuple by index | #34d399]: Use a period and a zero-based index (`tup.0`, `tup.1`, `tup.2`) to read individual fields directly.*/println!(\"{five_hundred} {six_point_four} {one}\");/*@endnote*/\n/// @static }\n",
+            "lore": "Compound types group values. Rust's two primitive compound types are tuples and arrays. A tuple uses parentheses, has a fixed number of fields, and can mix their types. Here the fields are `i32`, `f64`, and `u8`. The type annotation is optional when Rust can infer it.\n\n**Tuple destructuring** uses a pattern like `let (x, y, z) = tup` to bind the fields by position. Or read fields individually using `tup.0`, `tup.1`, and `tup.2`. Positions start at zero.\n\nThe empty tuple is called **unit**. Both its value and type are written `()`. It's what expressions such as a block without a value-producing final expression yield.\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#the-tuple-type)",
+            "source": "/// @static fn main() {\n    /*@note[Mixed-type tuple | #c084fc]: Tuples have a fixed length and can combine different element types inside parentheses.*/let tup: (i32, f64, u8) = (500, 6.4, 1);/*@endnote*/\n\n    let (x, y, z) = tup;\n    /*@note[Tuple destructuring | #38bdf8]: This is **tuple destructuring**: `let (x, y, z) = tup` binds the first field to `x`, the second to `y`, and the third to `z`.*/println!(\"{x} {y} {z}\");/*@endnote*/\n\n    let five_hundred = tup.0;\n    let six_point_four = tup.1;\n    let one = tup.2;\n    /*@note[Read a tuple by index | #34d399]: Use a period and a zero-based index (`tup.0`, `tup.1`, `tup.2`) to read individual fields directly.*/println!(\"{five_hundred} {six_point_four} {one}\");/*@endnote*/\n/// @static }\n",
             "files": {
-              "src/main.rs": "/// @static fn main() {\n    /*@note[Mixed-type tuple | #c084fc]: Tuples have a fixed length and can combine different element types inside parentheses.*/let tup: (i32, f64, u8) = (500, 6.4, 1);/*@endnote*/\n\n    let (x, y, z) = tup;\n    /*@note[Unpack a tuple into three bindings | #38bdf8]: A `let` pattern pulls fields out by position into `x`, `y`, and `z`.*/println!(\"{x} {y} {z}\");/*@endnote*/\n\n    let five_hundred = tup.0;\n    let six_point_four = tup.1;\n    let one = tup.2;\n    /*@note[Read a tuple by index | #34d399]: Use a period and a zero-based index (`tup.0`, `tup.1`, `tup.2`) to read individual fields directly.*/println!(\"{five_hundred} {six_point_four} {one}\");/*@endnote*/\n/// @static }\n"
+              "src/main.rs": "/// @static fn main() {\n    /*@note[Mixed-type tuple | #c084fc]: Tuples have a fixed length and can combine different element types inside parentheses.*/let tup: (i32, f64, u8) = (500, 6.4, 1);/*@endnote*/\n\n    let (x, y, z) = tup;\n    /*@note[Tuple destructuring | #38bdf8]: This is **tuple destructuring**: `let (x, y, z) = tup` binds the first field to `x`, the second to `y`, and the third to `z`.*/println!(\"{x} {y} {z}\");/*@endnote*/\n\n    let five_hundred = tup.0;\n    let six_point_four = tup.1;\n    let one = tup.2;\n    /*@note[Read a tuple by index | #34d399]: Use a period and a zero-based index (`tup.0`, `tup.1`, `tup.2`) to read individual fields directly.*/println!(\"{five_hundred} {six_point_four} {one}\");/*@endnote*/\n/// @static }\n"
             },
             "blank_slate": true
           },
           {
             "id": "rb_c3e02_arrays",
-            "number": "09",
+            "number": "11",
             "title": "Arrays",
             "subtitle": "Index fixed-length arrays of one element type",
             "active_file": "src/main.rs",
             "project_files": [
               "src/main.rs"
             ],
-            "lore": "Arrays hold a fixed number of values of **one** type. Use `[1, 2, 3, 4, 5]` for explicit values, `[i32; 5]` for the array type, and `[3; 5]` to initialize all five elements to 3.\n\nAn array is a contiguous block of known size; it can live on the stack. Use it for a fixed set such as the 12 months. If the number of items needs to change, a `Vec<T>` stores its elements on the heap and can grow or shrink. Chapters 4 and 8 revisit memory and collections.\n\n### Check the index\n\nThis array's valid indices are 0 through 4, so the first two reads use 0 and 1. What would happen if a user supplied 10? Rust checks a runtime index against the length. Indexing the array with 10 would panic before the final print, rather than access memory outside the array. This lesson runs only the valid reads. Later you'll learn how to handle errors without panicking.\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#the-array-type)",
-            "source": "/// @static fn main() {\n    /*@note[Fixed-length array | #38bdf8]: Square brackets create an array whose length (`5`) and element type (`i32`) are fixed at compile time.*/let a = [1, 2, 3, 4, 5];/*@endnote*/\n\n    /*@note[Zero-based indexing | #f59e0b]: Array indices start at `0` (`usize`), and Rust checks bounds at runtime to prevent out-of-bounds reads.*/let first = a[0];/*@endnote*/\n    let second = a[1];\n    /*@note[Read the first two array elements | #34d399]: Confirm that `a[0]` and `a[1]` yield the first two entries (`1` and `2`).*/println!(\"The first two values are {first} and {second}\");/*@endnote*/\n/// @static }\n",
+            "lore": "Arrays hold a fixed number of values of **one** type. Use `[1, 2, 3, 4, 5]` for explicit values, `[i32; 5]` for the array type, and `[3; 5]` to initialize all five elements to 3.\n\nAn array is a contiguous block of known size; it can live on the stack. Use it for a fixed set such as the 12 months. If the number of items needs to change, a `Vec<T>` stores its elements on the heap and can grow or shrink. Chapters 4 and 8 revisit memory and collections.\n\n### Check the index\n\nUse square brackets to read array elements (`a[0]`), unlike tuple fields, which use dot notation (`tup.0`). This array's valid indices are 0 through 4, so the first two reads use 0 and 1. What would happen if a user supplied 10? Rust checks a runtime index against the length. Indexing the array with 10 would panic before the final print, rather than access memory outside the array. This lesson runs only the valid reads. Later you'll learn how to handle errors without panicking.\n\n[Adapted from The Rust Programming Language: Data Types](https://doc.rust-lang.org/book/ch03-02-data-types.html#the-array-type)",
+            "source": "/// @static fn main() {\n    /*@note[Fixed-length array | #38bdf8]: Square brackets create an array whose length (`5`) and element type (`i32`) are fixed at compile time.*/let a = [1, 2, 3, 4, 5];/*@endnote*/\n\n    /*@note[Zero-based indexing | #f59e0b]: Arrays use square brackets (`a[0]`), unlike tuples, which use dot notation (`tup.0`). Array indices start at `0`, and Rust checks that the index is in bounds.*/let first = a[0];/*@endnote*/\n    let second = a[1];\n    /*@note[Read the first two array elements | #34d399]: Use square brackets for arrays: `a[0]` and `a[1]` give the first two values, `1` and `2`. Tuples use a dot instead, as in `tup.0`.*/println!(\"The first two values are {first} and {second}\");/*@endnote*/\n/// @static }\n",
             "files": {
-              "src/main.rs": "/// @static fn main() {\n    /*@note[Fixed-length array | #38bdf8]: Square brackets create an array whose length (`5`) and element type (`i32`) are fixed at compile time.*/let a = [1, 2, 3, 4, 5];/*@endnote*/\n\n    /*@note[Zero-based indexing | #f59e0b]: Array indices start at `0` (`usize`), and Rust checks bounds at runtime to prevent out-of-bounds reads.*/let first = a[0];/*@endnote*/\n    let second = a[1];\n    /*@note[Read the first two array elements | #34d399]: Confirm that `a[0]` and `a[1]` yield the first two entries (`1` and `2`).*/println!(\"The first two values are {first} and {second}\");/*@endnote*/\n/// @static }\n"
+              "src/main.rs": "/// @static fn main() {\n    /*@note[Fixed-length array | #38bdf8]: Square brackets create an array whose length (`5`) and element type (`i32`) are fixed at compile time.*/let a = [1, 2, 3, 4, 5];/*@endnote*/\n\n    /*@note[Zero-based indexing | #f59e0b]: Arrays use square brackets (`a[0]`), unlike tuples, which use dot notation (`tup.0`). Array indices start at `0`, and Rust checks that the index is in bounds.*/let first = a[0];/*@endnote*/\n    let second = a[1];\n    /*@note[Read the first two array elements | #34d399]: Use square brackets for arrays: `a[0]` and `a[1]` give the first two values, `1` and `2`. Tuples use a dot instead, as in `tup.0`.*/println!(\"The first two values are {first} and {second}\");/*@endnote*/\n/// @static }\n"
             },
             "blank_slate": true
           },
           {
             "id": "rb_c3e03",
-            "number": "10",
+            "number": "12",
             "title": "Call Functions with Arguments",
             "subtitle": "Define functions with typed parameters and call them",
             "active_file": "src/main.rs",
@@ -305,7 +337,7 @@
           },
           {
             "id": "rb_c3e03_block_value",
-            "number": "11",
+            "number": "13",
             "title": "Give a Block a Value",
             "subtitle": "Evaluate blocks using a trailing expression",
             "active_file": "src/main.rs",
@@ -321,7 +353,7 @@
           },
           {
             "id": "rb_c3e03_returns",
-            "number": "12",
+            "number": "14",
             "title": "Return Values from Functions",
             "subtitle": "Return values from functions with arrow signatures",
             "active_file": "src/main.rs",
@@ -337,7 +369,7 @@
           },
           {
             "id": "rb_c3e04",
-            "number": "13",
+            "number": "15",
             "title": "Read and Write Comments",
             "subtitle": "Document intent with single-line and multi-line comments",
             "active_file": "src/main.rs",
@@ -353,7 +385,7 @@
           },
           {
             "id": "rb_c3e05",
-            "number": "14",
+            "number": "16",
             "title": "Choose an If or Else Branch",
             "subtitle": "Branch execution using Boolean if-else conditions",
             "active_file": "src/main.rs",
@@ -369,7 +401,7 @@
           },
           {
             "id": "rb_c3e05_ladder",
-            "number": "15",
+            "number": "17",
             "title": "Stop at the First True Branch",
             "subtitle": "Chain else-if conditions in priority order",
             "active_file": "src/main.rs",
@@ -385,7 +417,7 @@
           },
           {
             "id": "rb_c3e05_if_value",
-            "number": "16",
+            "number": "18",
             "title": "Use If to Choose a Value",
             "subtitle": "Assign the result of an if expression",
             "active_file": "src/main.rs",
@@ -401,7 +433,7 @@
           },
           {
             "id": "rb_c3e05_loop_value",
-            "number": "17",
+            "number": "19",
             "title": "Break a Loop with a Value",
             "subtitle": "Return a result from an infinite loop",
             "active_file": "src/main.rs",
@@ -417,7 +449,7 @@
           },
           {
             "id": "rb_c3e05_while",
-            "number": "18",
+            "number": "20",
             "title": "Count Down with While",
             "subtitle": "Repeat a block while a condition holds",
             "active_file": "src/main.rs",
@@ -433,7 +465,7 @@
           },
           {
             "id": "rb_c3e05_array",
-            "number": "19",
+            "number": "21",
             "title": "Visit an Array with For",
             "subtitle": "Iterate over array elements safely with for",
             "active_file": "src/main.rs",
@@ -449,7 +481,7 @@
           },
           {
             "id": "rb_c3e05_range",
-            "number": "20",
+            "number": "22",
             "title": "Reverse a Range with For",
             "subtitle": "Count down cleanly over a reversed range",
             "active_file": "src/main.rs",

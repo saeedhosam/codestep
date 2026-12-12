@@ -1,34 +1,16 @@
-//! Authored transfer exercises for the bundled GPUI (HELIO-OS) course.
+//! Authored transfer exercises for the bundled GPUI Fundamentals course.
 
 use super::{ChallengeKind, ChallengeSpec};
-
-macro_rules! practice {
-    ($id:literal, $after:literal, $title:literal, $prompt:literal, $hint:literal,
-     $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?] $(,)?) => {
-        ChallengeSpec {
-            id: $id,
-            after_lesson: $after,
-            kind: ChallengeKind::Function {
-                support: $support,
-                cases: &[$($case),+],
-            },
-            title: $title,
-            starter: $starter,
-            prompt: $prompt,
-            hints: &[$hint],
-            #[cfg(test)]
-            reference_solution: Some($solution),
-        }
-    };
-}
 
 pub(super) static GPUI_PRACTICE: &[ChallengeSpec] = &[
     practice!(
         "gpui_g1e02_challenge_flex_panel_width",
         "g1e02",
         "Compute remaining flex_1 panel width",
-        "Implement fn flex_panel_width(total_width: u32, sidebar_width: u32, padding: u32, gap: u32) -> u32. A horizontal workspace row has equal left and right outer padding, a fixed-width sidebar, a gap, and a flex_1 main panel. Return the remaining width for the main panel, clamping to 0 if the window is too narrow.",
-        "Subtract twice the padding plus sidebar_width and gap from total_width using saturating arithmetic so narrow widths never underflow.",
+        "A horizontal row has equal outer padding, a fixed sidebar, a gap, and a growing main panel (`flex_1`).",
+        rules["Return the remaining width for the main panel, clamping to 0 if the window is too narrow."],
+        example("flex_panel_width(720, 200, 16, 12)", "476"),
+        "Sketch the row from left edge to right edge. Which widths are fixed, and what happens when they do not fit?",
         r##"fn flex_panel_width(total_width: u32, sidebar_width: u32, padding: u32, gap: u32) -> u32 {
     todo!("Replace this with your code");
 }
@@ -52,8 +34,10 @@ pub(super) static GPUI_PRACTICE: &[ChallengeSpec] = &[
         "gpui_g1e03_challenge_resolve_token",
         "g1e03",
         "Resolve semantic theme color tokens",
-        r##"Implement fn resolve_status_color(status: &str, high_contrast: bool) -> u32. Return 24-bit RGB hex tokens for "nominal" (0x22D3EE normal, 0x67E8F9 high_contrast), "warn" (0xFBBF24 normal, 0xFDE047 high_contrast), "alert" (0xF43F5E normal, 0xFB7185 high_contrast), and fallback to muted slate (0x94A3B8 normal, 0xE2E8F0 high_contrast) for any other status."##,
-        "Match on the (status, high_contrast) tuple or match status first and branch on high_contrast inside each arm.",
+        "Return the 24-bit RGB token for the given status. Each pair lists the normal color first and the high-contrast color second.",
+        rules["`nominal` → `0x22D3EE` or `0x67E8F9`", "`warn` → `0xFBBF24` or `0xFDE047`", "`alert` → `0xF43F5E` or `0xFB7185`", "Any other status → `0x94A3B8` or `0xE2E8F0`"],
+        example("resolve_status_color(\"nominal\", false)", "0x22D3EE"),
+        "Decide which pair applies first, then which shade to take from that pair.",
         r##"fn resolve_status_color(status: &str, high_contrast: bool) -> u32 {
     todo!("Replace this with your code");
 }
@@ -77,14 +61,22 @@ pub(super) static GPUI_PRACTICE: &[ChallengeSpec] = &[
             r##"assert_eq!(resolve_status_color("warn", false), 0xFBBF24);"##,
             r##"assert_eq!(resolve_status_color("alert", true), 0xFB7185);"##,
             r##"assert_eq!(resolve_status_color("unknown", false), 0x94A3B8);"##,
+            r####"assert_eq!(resolve_status_color("warn", true), 0xFDE047);"####,
+            r####"assert_eq!(resolve_status_color("alert", false), 0xF43F5E);"####,
+            r####"assert_eq!(resolve_status_color("sensor offline", true), 0xE2E8F0);"####,
         ],
     ),
     practice!(
         "gpui_g1e04_challenge_filter_alerts",
         "g1e04",
-        "Filter subsystem rows with optional alerts",
-        "Implement fn visible_alerts<'a>(items: &[(&'a str, Option<&'a str>)], alerts_only: bool) -> Vec<&'a str>. Each item is (name, alert). When alerts_only is true, return only the names whose alert is Some(...); when false, return all names in original order.",
-        "Iterate over items, check !alerts_only || alert.is_some(), and collect the matching names.",
+        "Filter service rows with optional alerts",
+        "Each item is (name, alert).",
+        rules["When alerts_only is true, return only the names whose alert is Some(...); when false, return all names in original order."],
+        example(
+            "API and Storage have no alert. Queue reports TIMEOUT. Show alerts only.",
+            "[\"Queue\"]"
+        ),
+        "An alert can have an empty message. Check whether the optional value exists, not whether its text is empty.",
         r##"fn visible_alerts<'a>(
     items: &[(&'a str, Option<&'a str>)],
     alerts_only: bool,
@@ -104,21 +96,24 @@ pub(super) static GPUI_PRACTICE: &[ChallengeSpec] = &[
         .collect()
 }",
         [
-            r##"let items = [("O2", None), ("Airlock", Some("SEAL")), ("Dish", None)];
-assert_eq!(visible_alerts(&items, true), vec!["Airlock"]);"##,
-            r##"let items = [("O2", None), ("Airlock", Some("SEAL")), ("Dish", None)];
-assert_eq!(visible_alerts(&items, false), vec!["O2", "Airlock", "Dish"]);"##,
-            r##"let items = [("O2", None), ("Dish", None)];
+            r##"let items = [("API", None), ("Queue", Some("TIMEOUT")), ("Storage", None)];
+assert_eq!(visible_alerts(&items, true), vec!["Queue"]);"##,
+            r##"let items = [("API", None), ("Queue", Some("TIMEOUT")), ("Storage", None)];
+assert_eq!(visible_alerts(&items, false), vec!["API", "Queue", "Storage"]);"##,
+            r##"let items = [("API", None), ("Storage", None)];
 assert!(visible_alerts(&items, true).is_empty());"##,
             "assert!(visible_alerts(&[], false).is_empty());",
+            r##"assert_eq!(visible_alerts(&[("First", Some("")), ("Second", Some("DOWN"))], true), vec!["First", "Second"]);"##,
         ],
     ),
     practice!(
         "gpui_g2e01_challenge_click_selector",
         "g2e01",
         "Track selected row and cx.notify count",
-        "Implement fn apply_clicks(initial: usize, len: usize, clicks: &[usize]) -> (usize, usize). Given a list of length len and starting selection initial (clamped to len - 1 if len > 0), process each clicked index in clicks. If idx < len, set selected = idx and increment notify_count by 1; ignore out-of-bounds clicks. If len == 0, return (0, 0).",
-        "Handle len == 0 first with an early return, clamp initial to len - 1, then loop over clicks checking idx < len.",
+        "Given a list of length len and starting selection initial (clamped to len - 1 if len > 0), process each clicked index in clicks.",
+        rules["A click in bounds selects its row and counts one notification, even if the row was already selected. Ignore other clicks.", "If len == 0, return (0, 0)."],
+        example("apply_clicks(0, 3, &[2, 1])", "(1, 2)"),
+        "The selection and notification count are separate. What happens if the same row is clicked twice?",
         r##"fn apply_clicks(initial: usize, len: usize, clicks: &[usize]) -> (usize, usize) {
     todo!("Replace this with your code");
 }
@@ -143,14 +138,17 @@ assert!(visible_alerts(&items, true).is_empty());"##,
             "assert_eq!(apply_clicks(1, 3, &[5, 0, 9]), (0, 1));",
             "assert_eq!(apply_clicks(9, 2, &[]), (1, 0));",
             "assert_eq!(apply_clicks(2, 0, &[0, 1]), (0, 0));",
+            "assert_eq!(apply_clicks(1, 3, &[1, 9, 1]), (1, 2));",
         ],
     ),
     practice!(
         "gpui_g2e02_challenge_store_observe",
         "g2e02",
         "Simulate store updates and observe notifications",
-        "Implement fn apply_store_updates(initial: &[bool], toggles: &[usize]) -> (usize, usize). Each element in initial represents whether a subsystem is nominal. For each index in toggles that is within bounds, flip that subsystem's boolean and count one cx.notify() call. Return (online_count, notify_count).",
-        "Clone initial into a mutable Vec<bool>, flip valid indices in a loop while counting notifies, then count how many entries end up true.",
+        "Each element in `initial` represents whether a service is online. Model store updates in plain Rust without invoking GPUI.",
+        rules["For each index in toggles that is within bounds, flip that service's boolean and count one cx.notify() call.", "Return (online_count, notify_count)."],
+        example("apply_store_updates(&[true, false, true], &[1])", "(3, 1)"),
+        "Try flipping the same service twice. Does the final online count tell you how many notifications happened?",
         r##"fn apply_store_updates(initial: &[bool], toggles: &[usize]) -> (usize, usize) {
     todo!("Replace this with your code");
 }
@@ -179,8 +177,13 @@ assert!(visible_alerts(&items, true).is_empty());"##,
         "gpui_g2e03_challenge_event_queue",
         "g2e03",
         "Maintain a bounded event bus log",
-        r##"Implement fn collect_event_log(events: &[&str], max_len: usize) -> Vec<String>. Format each event as "[BUS] {ev}" and keep at most the newest max_len entries in chronological order (oldest-to-newest). Return an empty Vec if max_len is 0."##,
-        "If max_len == 0, return Vec::new() immediately. Otherwise push formatted entries and remove from index 0 (or slice the tail) whenever length exceeds max_len.",
+        "Format each event as \"[BUS] {ev}\" and keep at most the newest max_len entries in chronological order (oldest-to-newest).",
+        rules["Return an empty Vec if max_len is 0."],
+        example(
+            "collect_event_log(&[\"A\", \"B\", \"C\", \"D\"], 2)",
+            "[\"[BUS] C\", \"[BUS] D\"]"
+        ),
+        "Mark the entries that survive a small limit. Do you need to format the discarded ones?",
         r##"fn collect_event_log(events: &[&str], max_len: usize) -> Vec<String> {
     todo!("Replace this with your code");
 }
@@ -213,8 +216,13 @@ assert!(visible_alerts(&items, true).is_empty());"##,
         "g3e01_challenge_badge_builder",
         "g3e01",
         "Configure a RenderOnce badge builder",
-        "Implement BadgeSpec with new(label: &str) -> Self, tone(mut self, tone: &str) -> Self, compact(mut self) -> Self, and render_tag(self) -> String. Default tone is \"NOMINAL\" and compact is false. Normal render_tag returns \"[TONE] label\"; compact returns \"[TONE:C] label\".",
-        "Follow the RenderOnce builder pattern: take mut self by value in tone and compact, mutate the field, and return Self; consume self in render_tag.",
+        "Complete the `BadgeSpec` builder in the starter. The badge owns the label from `new` and takes an `&'static str` in `tone`. The builder methods return the badge; `render_tag` consumes it.",
+        rules["Default tone is \"NOMINAL\" and compact is false.", "Normal render_tag returns \"[TONE] label\"; compact returns \"[TONE:C] label\"."],
+        example(
+            "BadgeSpec::new(\"API\").render_tag()",
+            "\"[NOMINAL] API\""
+        ),
+        "Each builder call hands the badge back to the next call. Only the last call needs to create a string.",
         r##"pub struct BadgeSpec {
     label: String,
     tone: &'static str,
@@ -275,8 +283,8 @@ impl BadgeSpec {
 }
 "##,
         [
-            r##"assert_eq!(BadgeSpec::new("O2-LOOP").render_tag(), "[NOMINAL] O2-LOOP");"##,
-            r##"assert_eq!(BadgeSpec::new("AIRLOCK-B").tone("CAUTION").compact().render_tag(), "[CAUTION:C] AIRLOCK-B");"##,
+            r##"assert_eq!(BadgeSpec::new("API").render_tag(), "[NOMINAL] API");"##,
+            r##"assert_eq!(BadgeSpec::new("BACKGROUND-QUEUE").tone("CAUTION").compact().render_tag(), "[CAUTION:C] BACKGROUND-QUEUE");"##,
             r##"assert_eq!(BadgeSpec::new("CORE").tone("CRITICAL").render_tag(), "[CRITICAL] CORE");"##,
         ],
     ),
@@ -284,8 +292,13 @@ impl BadgeSpec {
         "g3e02_challenge_panel_slots",
         "g3e02",
         "Compute card slot child budget",
-        "Implement PanelLayout with new(padding: u32, gap: u32), header_slot(mut self, height: u32) -> Self, extend_children(&mut self, heights: impl IntoIterator<Item = u32>), and total_height(&self) -> u32. Total height equals 2 * padding + max(header, 0) + sum(children) + gap between adjacent sections (header counts as 1 section if present).",
-        "Count total sections (header if present plus children.len()); gaps only appear between adjacent sections, i.e. sections.saturating_sub(1).",
+        "Complete the `PanelLayout` builder to calculate a panel’s total height.",
+        rules["Include padding at the top and bottom.", "Add the optional header height and all child heights. Setting the header again replaces it; extending children appends to the existing list. Assume the total fits in `u32`.", "Add one gap between adjacent sections, counting the header as a section."],
+        example(
+            "PanelLayout::new(16, 8) with no sections",
+            "Total height of 32"
+        ),
+        "Draw panels with zero, one, and three sections. Count the gaps, not the sections.",
         r##"pub struct PanelLayout {
     padding: u32,
     gap: u32,
@@ -348,17 +361,20 @@ impl PanelLayout {
 }
 "##,
         [
-            "let p = PanelLayout::new(16, 8); assert_eq!(p.total_height(), 32);",
             "let mut p = PanelLayout::new(16, 8).header_slot(24); p.extend_children([20, 30]); assert_eq!(p.total_height(), 32 + 24 + 50 + 16);",
+            "let p = PanelLayout::new(16, 8); assert_eq!(p.total_height(), 32);",
             "let mut p = PanelLayout::new(10, 6); p.extend_children([40]); assert_eq!(p.total_height(), 60);",
+            "let mut p = PanelLayout::new(4, 2).header_slot(100).header_slot(3); p.extend_children([7]); p.extend_children([11]); assert_eq!(p.total_height(), 33);",
         ],
     ),
     practice!(
         "g3e04_challenge_split_breakpoints",
         "g3e04",
         "Resolve responsive split pane widths",
-        "Implement fn split_panes(viewport_w: f32, show_inspector: bool) -> (f32, f32, f32) returning (sidebar_w, main_w, inspector_w). Below 760.0 return (0.0, viewport_w.max(0.0), 0.0). For 760.0..1080.0 return (220.0, viewport_w - 220.0, 0.0). At 1080.0+ sidebar is 240.0, inspector is 280.0 if show_inspector else 0.0, and main gets the rest.",
-        "Order your breakpoint checks from largest to smallest or use explicit range bounds, and clamp negative widths with .max(0.0).",
+        "Return `(sidebar_w, main_w, inspector_w)`.",
+        rules["Below 760.0 return (0.0, viewport_w.max(0.0), 0.0).", "For 760.0..1080.0 return (220.0, viewport_w - 220.0, 0.0).", "At 1080.0+ sidebar is 240.0, inspector is 280.0 if show_inspector else 0.0, and main gets the rest."],
+        example("split_panes(640.0, true)", "(0.0, 640.0, 0.0)"),
+        "Check the width exactly on each breakpoint. The main pane gets what the other panes leave.",
         r##"pub fn split_panes(viewport_w: f32, show_inspector: bool) -> (f32, f32, f32) {
     todo!("Replace this with your code");
 }
@@ -381,14 +397,21 @@ impl PanelLayout {
             "assert_eq!(split_panes(900.0, true), (220.0, 680.0, 0.0));",
             "assert_eq!(split_panes(1280.0, true), (240.0, 760.0, 280.0));",
             "assert_eq!(split_panes(1280.0, false), (240.0, 1040.0, 0.0));",
+            "assert_eq!(split_panes(760.0, false), (220.0, 540.0, 0.0));",
+            "assert_eq!(split_panes(1080.0, true), (240.0, 560.0, 280.0));",
         ],
     ),
     practice!(
         "g4e01_challenge_dropdown_controller",
         "g4e01",
         "Manage dropdown open and selection state",
-        "Implement DropdownState with new(options: Vec<&'static str>) -> Self, toggle(&mut self), select(&mut self, index: usize) -> bool, click_outside(&mut self), is_open(&self) -> bool, and current_label(&self) -> &'static str. select updates selected only when index < options.len(), closes the menu, and returns whether the index was valid.",
-        "Always close the menu in click_outside without altering selected; guard select with index < self.options.len().",
+        "Complete `DropdownState` so a user can open the menu, choose an option and dismiss it.",
+        rules["Start closed with the first option selected. An empty menu has an empty label.", "Toggle changes the open state. Clicking outside closes the menu.", "Selection always closes the menu. Only a valid index changes the label and returns `true`."],
+        example(
+            "Open [Overview, Metrics, Settings] and select index 2.",
+            "Returns true, displays Settings and closes."
+        ),
+        "Open state and selected option are separate. What changes if a click cannot select anything?",
         r##"pub struct DropdownState {
     options: Vec<&'static str>,
     selected: usize,
@@ -465,17 +488,22 @@ impl DropdownState {
 }
 "##,
         [
-            r##"let mut d = DropdownState::new(vec!["Bridge", "Cryo", "Core"]); assert!(!d.is_open()); d.toggle(); assert!(d.is_open()); assert!(d.select(2)); assert!(!d.is_open()); assert_eq!(d.current_label(), "Core");"##,
-            r##"let mut d = DropdownState::new(vec!["Bridge", "Cryo"]); d.toggle(); d.click_outside(); assert!(!d.is_open()); assert_eq!(d.current_label(), "Bridge");"##,
-            r##"let mut d = DropdownState::new(vec!["Bridge"]); d.toggle(); assert!(!d.select(5)); assert!(!d.is_open()); assert_eq!(d.current_label(), "Bridge");"##,
+            r##"let mut d = DropdownState::new(vec!["Overview", "Metrics", "Settings"]); assert!(!d.is_open()); d.toggle(); assert!(d.is_open()); assert!(d.select(2)); assert!(!d.is_open()); assert_eq!(d.current_label(), "Settings");"##,
+            r##"let mut d = DropdownState::new(vec!["Overview", "Metrics"]); d.toggle(); d.click_outside(); assert!(!d.is_open()); assert_eq!(d.current_label(), "Overview");"##,
+            r##"let mut d = DropdownState::new(vec!["Overview"]); d.toggle(); assert!(!d.select(5)); assert!(!d.is_open()); assert_eq!(d.current_label(), "Overview");"##,
         ],
     ),
     practice!(
         "g4e03_challenge_modal_focus_stack",
         "g4e03",
         "Save and restore focus across modals",
-        "Implement FocusStack with new() -> Self, focus(&mut self, id: &'static str), open_modal(&mut self, modal_id: &'static str), close_modal(&mut self), and active(&self) -> Option<&'static str>. open_modal saves the current active focus (if any) onto a stack before focusing modal_id; close_modal pops and restores it.",
-        "Use a Vec<&'static str> as the saved stack: push on open_modal when active is Some(prev), and set active = stack.pop() on close_modal.",
+        "Track the active control in `FocusStack` while users open and close nested dialogs.",
+        rules["Start with no active control. Calling `focus` sets the active ID.", "Opening a modal saves the current focus, if any, then focuses the modal.", "Closing restores the most recent saved ID, or `None` if the stack is empty."],
+        example(
+            "Focus settings-button, open settings-dialog, and close it.",
+            "Focus returns to settings-button."
+        ),
+        "Open two dialogs on paper, then close them in reverse order. Which control gets focus after each close?",
         r##"pub struct FocusStack {
     active: Option<&'static str>,
     saved: Vec<&'static str>,
@@ -538,7 +566,7 @@ impl FocusStack {
 }
 "##,
         [
-            r##"let mut fs = FocusStack::new(); fs.focus("purge-btn"); fs.open_modal("purge-modal"); assert_eq!(fs.active(), Some("purge-modal")); fs.close_modal(); assert_eq!(fs.active(), Some("purge-btn"));"##,
+            r##"let mut fs = FocusStack::new(); fs.focus("settings-button"); fs.open_modal("settings-dialog"); assert_eq!(fs.active(), Some("settings-dialog")); fs.close_modal(); assert_eq!(fs.active(), Some("settings-button"));"##,
             r##"let mut fs = FocusStack::new(); fs.open_modal("first"); fs.open_modal("second"); assert_eq!(fs.active(), Some("second")); fs.close_modal(); assert_eq!(fs.active(), Some("first")); fs.close_modal(); assert_eq!(fs.active(), None);"##,
             r##"let mut fs = FocusStack::new(); fs.close_modal(); assert_eq!(fs.active(), None);"##,
         ],
@@ -547,8 +575,10 @@ impl FocusStack {
         "g4e04_challenge_bounded_toast_queue",
         "g4e04",
         "Enforce a bounded toast notification queue",
-        "Implement ToastQueue with new(max_len: usize) -> Self, push(&mut self, id: u32, severity: &'static str), dismiss(&mut self, id: u32), and active_ids(&self) -> Vec<u32>. When full (and max_len > 0), push evicts the oldest entry (index 0) before appending. If max_len == 0, push is a no-op.",
-        "Check max_len == 0 first, then remove(0) while len() >= max_len before pushing (id, severity).",
+        "Complete `ToastQueue` to keep a bounded list of notifications in arrival order.",
+        rules["Store each ID and severity. Dismiss notifications by ID.", "When full, remove the oldest notification before adding another.", "At zero capacity, ignore new notifications."],
+        example("Capacity 3, push IDs 1, 2, 3, 4", "[2, 3, 4]"),
+        "Think of a full queue from oldest to newest. Which end receives the next toast, and which makes space?",
         r##"pub struct ToastQueue {
     max_len: usize,
     items: Vec<(u32, &'static str)>,
@@ -615,8 +645,12 @@ impl ToastQueue {
         "g5e02_challenge_key_context_match",
         "g5e02",
         "Match a keybinding context stack",
-        "Implement fn matches_context(binding_ctx: Option<&str>, active_stack: &[&str]) -> bool. Return true if binding_ctx is None (global binding) or if its context name appears anywhere in active_stack (case-sensitive).",
-        "Handle None first, then check whether any entry in active_stack equals the required context string.",
+        "Return true if binding_ctx is None (global binding) or if its context name appears anywhere in active_stack (case-sensitive).",
+        example(
+            "matches_context(Some(\"Palette\"), &[\"Dashboard\", \"Palette\"])",
+            "true"
+        ),
+        "A global binding still works when the stack is empty.",
         r##"fn matches_context(binding_ctx: Option<&str>, active_stack: &[&str]) -> bool {
     todo!("Replace this with your code");
 }
@@ -630,18 +664,21 @@ impl ToastQueue {
 }
 "##,
         [
-            r##"assert!(matches_context(None, &["BridgeConsole"]));"##,
-            r##"assert!(matches_context(Some("Palette"), &["BridgeConsole", "Palette"]));"##,
-            r##"assert!(!matches_context(Some("Palette"), &["BridgeConsole"]));"##,
-            r##"assert!(!matches_context(Some("BridgeConsole"), &[]));"##,
+            r##"assert!(matches_context(Some("Palette"), &["Dashboard", "Palette"]));"##,
+            r##"assert!(matches_context(None, &["Dashboard"]));"##,
+            r##"assert!(!matches_context(Some("Palette"), &["Dashboard"]));"##,
+            r##"assert!(!matches_context(Some("Dashboard"), &[]));"##,
+            r##"assert!(matches_context(None, &[])); assert!(!matches_context(Some("palette"), &["Palette"]));"##,
         ],
     ),
     practice!(
         "g5e03_challenge_fuzzy_command_score",
         "g5e03",
         "Score a fuzzy palette query",
-        "Implement fn fuzzy_score(query: &str, candidate: &str) -> Option<i32> using case-insensitive subsequence matching. Return Some(0) for an empty query, None if any query character is missing in order, and for matches sum 10 + 4 * streak + 12 on word boundaries (start of string or after ' ' or ':'), resetting streak to 0 on skipped characters.",
-        "Lowercase both strings into Vec<char>, walk candidate characters once with a query index and streak counter, and return None unless all query characters matched.",
+        "Find the query characters in order after lowercasing both strings. Scan left to right, taking the first available match for each query character; don't look for a higher-scoring match.",
+        rules["Return `Some(0)` for an empty query, or `None` if the whole query doesn't match. Each matching character scores `10 + 4 * streak`. The streak starts at 1 and resets on a skipped character. Add 12 at the start of the string or immediately after a space or colon."],
+        example("fuzzy_score(\"rv\", \"Reports: View\")", "Some(52)"),
+        "Trace a query that matches with a gap. Keep your place in the query separate from the current streak.",
         r##"fn fuzzy_score(query: &str, candidate: &str) -> Option<i32> {
     todo!("Replace this with your code");
 }
@@ -668,18 +705,24 @@ impl ToastQueue {
 }
 "##,
         [
-            r##"assert_eq!(fuzzy_score("", "Reactor: Vent"), Some(0));"##,
-            r##"assert!(fuzzy_score("rv", "Reactor: Vent").is_some());"##,
-            r##"assert!(fuzzy_score("rea", "Reactor: Vent").unwrap() > fuzzy_score("rat", "Reactor: Vent").unwrap());"##,
-            r##"assert_eq!(fuzzy_score("xyz", "Reactor: Vent"), None);"##,
+            r####"// Each letter starts a word: (10 + 4 + 12) + (10 + 4 + 12).
+assert_eq!(fuzzy_score("rv", "Reports: View"), Some(52));"####,
+            r##"assert_eq!(fuzzy_score("", "Reports: View"), Some(0));"##,
+            r##"assert!(fuzzy_score("rep", "Reports: View").unwrap() > fuzzy_score("rpt", "Reports: View").unwrap());"##,
+            r##"assert_eq!(fuzzy_score("xyz", "Reports: View"), None);"##,
+            r####"// The third consecutive match after the word boundary brings the streak to 3.
+assert_eq!(fuzzy_score("REP", "Reports: View"), Some(66));"####,
+            r##"assert_eq!(fuzzy_score("ab", "xab: ab"), Some(32));"##,
         ],
     ),
     practice!(
         "g5e04_challenge_tab_cycle",
         "g5e04",
         "Wrap workspace tab cycling",
-        "Implement fn cycle_tab(current: usize, count: usize, delta: isize) -> usize. Wrap current around count tabs by delta steps (positive moves forward, negative moves backward). Return 0 when count is 0.",
-        "Use rem_euclid on isize after normalizing current % count so negative deltas wrap cleanly.",
+        "Start at `current` modulo `count` and move by `delta` steps, wrapping at either end. Positive steps go forward and negative steps go backward.",
+        rules["Return 0 when count is 0."],
+        example("cycle_tab(0, 3, -1)", "2"),
+        "A negative remainder is not a tab index. Try one step back from tab zero.",
         r##"fn cycle_tab(current: usize, count: usize, delta: isize) -> usize {
     todo!("Replace this with your code");
 }
@@ -689,8 +732,7 @@ impl ToastQueue {
     if count == 0 {
         return 0;
     }
-    let cur = (current % count) as isize;
-    (cur + delta).rem_euclid(count as isize) as usize
+    (current as i128 + delta as i128).rem_euclid(count as i128) as usize
 }
 "##,
         [
@@ -704,8 +746,9 @@ impl ToastQueue {
         "g6e01_challenge_clamp_radar_point",
         "g6e01",
         "Clamp radar blip coordinates",
-        "Implement fn radar_pixel(center: f32, offset: f32, radius: f32) -> f32. Clamp normalized offset to [-1.0, 1.0], clamp radius to at least 0.0, and return center + clamped_offset * clamped_radius.",
-        "Use .clamp(-1.0, 1.0) on offset and .max(0.0) on radius before multiplying.",
+        "Clamp normalized offset to [-1.0, 1.0], clamp radius to at least 0.0, and return center + clamped_offset * clamped_radius.",
+        example("radar_pixel(100.0, 0.5, 40.0)", "120.0"),
+        "Think of offsets -1 and 1 as left and right edges. Where should a non-positive radius put the blip?",
         r##"fn radar_pixel(center: f32, offset: f32, radius: f32) -> f32 {
     todo!("Replace this with your code");
 }
@@ -726,8 +769,10 @@ impl ToastQueue {
         "g6e02_challenge_normalize_sparkline",
         "g6e02",
         "Normalize a telemetry series",
-        "Implement fn normalize_series(samples: &[f32]) -> Vec<f32>. Map each sample linearly into [0.0, 1.0] using the slice minimum and maximum. If samples is empty return an empty Vec; if all values are equal (span < 1e-5) return 0.5 for each element.",
-        "Compute min and max in one pass, handle the empty and flat-span cases early, then map (v - min) / span.",
+        "Map each sample linearly into `0.0..=1.0` using the minimum and maximum. Assume finite samples and a representable range.",
+        rules["Return an empty vector for no samples. If maximum minus minimum is less than `1e-5`, return `0.5` for every sample. Keep the number and order of samples."],
+        example("normalize_series(&[2.0, 2.0])", "[0.5, 0.5]"),
+        "The minimum is the new zero and the maximum is the new one. A nearly flat series needs a separate rule.",
         r##"fn normalize_series(samples: &[f32]) -> Vec<f32> {
     todo!("Replace this with your code");
 }
@@ -754,18 +799,22 @@ impl ToastQueue {
 }
 "##,
         [
+            "let out = normalize_series(&[10.0, 20.0, 30.0]); assert!((out[0] - 0.0).abs() < 1e-4 && (out[1] - 0.5).abs() < 1e-4 && (out[2] - 1.0).abs() < 1e-4);",
             "assert!(normalize_series(&[]).is_empty());",
             "assert_eq!(normalize_series(&[42.0, 42.0, 42.0]), vec![0.5, 0.5, 0.5]);",
-            "let out = normalize_series(&[10.0, 20.0, 30.0]); assert!((out[0] - 0.0).abs() < 1e-4 && (out[1] - 0.5).abs() < 1e-4 && (out[2] - 1.0).abs() < 1e-4);",
             "let neg = normalize_series(&[-20.0, 0.0, 20.0]); assert!((neg[1] - 0.5).abs() < 1e-4);",
+            "assert_eq!(normalize_series(&[0.000001, 0.0]), vec![0.5, 0.5]);",
+            "assert_eq!(normalize_series(&[5.0, 1.0, 3.0]), vec![1.0, 0.0, 0.5]);",
         ],
     ),
     practice!(
         "g6e03_challenge_hover_gauge_value",
         "g6e03",
         "Map cursor X to sample index",
-        "Implement fn hover_sample_index(cursor_x: f32, origin_x: f32, width: f32, len: usize) -> Option<usize>. Return None if len == 0 or width <= 0.0. Otherwise compute ((cursor_x - origin_x) / width).clamp(0.0, 1.0), multiply by (len - 1) as f32, and return Some(rounded_index).",
-        "Guard len == 0 or width <= 0.0 first, clamp the relative X ratio to 0.0..=1.0, then round onto 0..len.",
+        "Return None if len == 0 or width <= 0.0.",
+        rules["Place the samples evenly from the left edge to the right edge, and return the index of the nearest sample. Clamp out-of-track positions to the nearest edge and round ties up."],
+        example("hover_sample_index(70.0, 20.0, 100.0, 5)", "Some(2)"),
+        "Convert the cursor into a fraction across the track. Five samples have four gaps between them.",
         r##"fn hover_sample_index(
     cursor_x: f32,
     origin_x: f32,
@@ -791,19 +840,23 @@ impl ToastQueue {
 }
 "##,
         [
+            "assert_eq!(hover_sample_index(70.0, 20.0, 100.0, 5), Some(2));",
             "assert_eq!(hover_sample_index(50.0, 10.0, 100.0, 0), None);",
             "assert_eq!(hover_sample_index(50.0, 10.0, 0.0, 5), None);",
             "assert_eq!(hover_sample_index(0.0, 20.0, 100.0, 5), Some(0));",
-            "assert_eq!(hover_sample_index(70.0, 20.0, 100.0, 5), Some(2));",
             "assert_eq!(hover_sample_index(180.0, 20.0, 100.0, 5), Some(4));",
+            "assert_eq!(hover_sample_index(25.0, 0.0, 100.0, 3), Some(1));",
+            "assert_eq!(hover_sample_index(75.0, 0.0, 100.0, 1), Some(0));",
         ],
     ),
     practice!(
         "gpui_g7e01_visible_window",
         "g7e01",
         "Compute virtualized visible row range",
-        "Implement fn visible_range(total_rows: usize, scroll_y: f32, row_height: f32, viewport_height: f32, overscan: usize) -> std::ops::Range<usize>. Given a non-negative scroll offset (clamped at 0.0), row height, viewport height, and overscan count, return the inclusive-start, exclusive-end row range clamped to 0..total_rows. Return 0..0 when total_rows is 0 or row_height <= 0.0 or viewport_height <= 0.0.",
-        "Divide clamped scroll_y by row_height (floor) for the first visible row, and ceil((scroll_y + viewport_height) / row_height) for the exclusive end before applying overscan and saturating_sub / min(total_rows).",
+        "Return the range of rows to render. Treat negative scroll distance as zero, include partially visible rows, and add up to `overscan` rows on both ends. The end is exclusive; clamp both ends to the row count.",
+        rules["Return 0..0 when total_rows is 0 or row_height <= 0.0 or viewport_height <= 0.0."],
+        example("visible_range(10_000, 0.0, 24.0, 240.0, 2)", "0..12"),
+        "Draw a viewport that cuts through two rows. Count the partially visible rows before adding extra rows at each end.",
         r##"fn visible_range(
     total_rows: usize,
     scroll_y: f32,
@@ -838,14 +891,17 @@ impl ToastQueue {
             "assert_eq!(visible_range(10_000, 120.0, 24.0, 100.0, 1), 4..11);",
             "assert_eq!(visible_range(15, 300.0, 24.0, 120.0, 3), 9..15);",
             "assert_eq!(visible_range(0, 50.0, 24.0, 240.0, 2), 0..0);",
+            "assert_eq!(visible_range(100, -40.0, 20.0, 25.0, 1), 0..3);",
         ],
     ),
     practice!(
         "gpui_g7e02_sticky_follow",
         "g7e02",
         "Update sticky bottom-follow state",
-        "Implement fn next_follow_state(offset_y: f32, max_offset_y: f32, threshold: f32, scrolled_up: bool) -> bool. In GPUI ScrollHandle, offset_y is <= 0.0 as you scroll down and max_offset_y is positive when scrollable. If max_offset_y <= 0.0, return true. If scrolled_up is true, return false. Otherwise return true when the viewport is within threshold pixels of the bottom (-offset_y + threshold >= max_offset_y).",
-        "Check max_offset_y <= 0.0 first, then an explicit upward scroll, and finally compare -offset_y + threshold against max_offset_y.",
+        "In GPUI ScrollHandle, offset_y is <= 0.0 as you scroll down and max_offset_y is positive when scrollable.",
+        rules["If max_offset_y <= 0.0, return true.", "If scrolled_up is true, return false.", "Otherwise return true when the viewport is within threshold pixels of the bottom (-offset_y + threshold >= max_offset_y)."],
+        example("next_follow_state(-485.0, 500.0, 16.0, false)", "true"),
+        "If the list cannot scroll, it is already at the bottom. Otherwise an explicit upward scroll matters even close to the bottom.",
         r##"fn next_follow_state(
     offset_y: f32,
     max_offset_y: f32,
@@ -882,8 +938,13 @@ impl ToastQueue {
         "gpui_g7e04_debounce_guard",
         "g7e04",
         "Guard async search results by generation",
-        "Implement fn accept_search_result(active_gen: u64, result_gen: u64, matches: Vec<usize>, committed: &mut Vec<usize>) -> bool. Commit matches into committed and return true only when result_gen equals active_gen. Ignore stale results without modifying committed and return false.",
-        "Compare active_gen and result_gen before touching committed.",
+        "Commit matches into committed and return true only when result_gen equals active_gen.",
+        rules["Ignore stale results without modifying committed and return false."],
+        example(
+            "Active generation 4, result 3, committed [1, 2], new [9]",
+            "false, leaving [1, 2] unchanged"
+        ),
+        "A result can arrive after its search was replaced. Which number identifies the search that requested it?",
         r##"fn accept_search_result(
     active_gen: u64,
     result_gen: u64,
@@ -908,8 +969,8 @@ impl ToastQueue {
 }
 "##,
         [
-            "let mut out = vec![1, 2]; assert!(!accept_search_result(4, 3, vec![9], &mut out)); assert_eq!(out, vec![1, 2]);",
             "let mut out = vec![1, 2]; assert!(accept_search_result(4, 4, vec![7, 8], &mut out)); assert_eq!(out, vec![7, 8]);",
+            "let mut out = vec![1, 2]; assert!(!accept_search_result(4, 3, vec![9], &mut out)); assert_eq!(out, vec![1, 2]);",
             "let mut out = vec![5]; assert!(accept_search_result(1, 1, vec![], &mut out)); assert!(out.is_empty());",
         ],
     ),
@@ -917,8 +978,9 @@ impl ToastQueue {
         "gpui_g8e01_meter_fill_width",
         "g8e01",
         "Clamp and scale custom element meter width",
-        "Implement fn meter_fill_width(bounds_width: f32, ratio: f32, padding: f32) -> f32. Compute the inner track width as (bounds_width - 2.0 * padding.max(0.0)).max(0.0), clamp ratio to 0.0..=1.0 (returning 0.0 if ratio or bounds_width is non-finite), and return inner_width * clamped_ratio.",
-        "Guard is_finite() on both bounds_width and ratio first so NaN never leaks into layout math.",
+        "Return the filled width. Subtract padding at both ends; treat negative or non-finite padding as zero and clamp the remaining track width to zero or more. Clamp the fill ratio to `0.0..=1.0`. Return zero if the bounds width or ratio is not finite.",
+        example("meter_fill_width(220.0, 0.5, 10.0)", "100.0"),
+        "The track has padding at both ends. Which inputs cannot describe a usable width or fill fraction?",
         r##"fn meter_fill_width(bounds_width: f32, ratio: f32, padding: f32) -> f32 {
     todo!("Replace this with your code");
 }
@@ -938,14 +1000,20 @@ impl ToastQueue {
             "assert_eq!(meter_fill_width(100.0, 1.8, 0.0), 100.0);",
             "assert_eq!(meter_fill_width(10.0, 0.5, 8.0), 0.0);",
             "assert_eq!(meter_fill_width(120.0, f32::NAN, 4.0), 0.0);",
+            "assert_eq!(meter_fill_width(120.0, 0.25, f32::INFINITY), 30.0);",
         ],
     ),
     practice!(
         "gpui_g8e02_window_sync_dispatch",
         "g8e02",
         "Collect stale windows after store update",
-        "Implement fn windows_to_notify(window_versions: &[(u64, u64)], store_version: u64) -> Vec<u64>. Each tuple is (window_id, observed_version). Return the IDs of all windows whose observed_version is strictly less than store_version, preserving input order.",
-        "Filter the slice for observed < store_version and map each match to its window_id.",
+        "Each tuple is (window_id, observed_version).",
+        rules["Return the IDs of all windows whose observed_version is strictly less than store_version, preserving input order."],
+        example(
+            "windows_to_notify(&[(1, 5), (2, 4), (3, 2)], 5)",
+            "vec![2, 3]"
+        ),
+        "A window at the same version is current. A window at a later version isn't stale either.",
         r##"fn windows_to_notify(window_versions: &[(u64, u64)], store_version: u64) -> Vec<u64> {
     todo!("Replace this with your code");
 }
@@ -969,8 +1037,13 @@ impl ToastQueue {
         "gpui_g8e04_console_metrics",
         "g8e04",
         "Filter and summarize console telemetry logs",
-        r##"Implement fn filter_and_summarize(entries: &[(&str, &str)], query: &str) -> (usize, usize). Each entry is (level, message). Trim query and match case-insensitively against message (matching all entries when trimmed query is empty). Return (matched_count, alert_count), where alert_count counts matched entries whose level is "ALERT" or "WARN"."##,
-        "Lowercase the trimmed query once before iterating; check both level == \"ALERT\" and level == \"WARN\" only for entries that match the query.",
+        "Each entry is (level, message).",
+        rules["Trim the query, then look for it anywhere in the message, ignoring ASCII letter case. An empty trimmed query matches every entry.", "Return (matched_count, alert_count), where alert_count counts matched entries whose level is \"ALERT\" or \"WARN\"."],
+        example(
+            "Search \" latency \" in WARN \"Latency spike\" and ALERT \"Latency threshold exceeded\".",
+            "(2, 2)"
+        ),
+        "The alert count is a subset of the matching rows, not a second count over the entire log.",
         r##"fn filter_and_summarize(entries: &[(&str, &str)], query: &str) -> (usize, usize) {
     todo!("Replace this with your code");
 }
@@ -992,9 +1065,10 @@ impl ToastQueue {
 }
 "##,
         [
-            r##"let logs = [("INFO", "Orbit nominal"), ("WARN", "Thermal spike"), ("ALERT", "Thermal breach")]; assert_eq!(filter_and_summarize(&logs, " thermal "), (2, 2));"##,
-            r##"let logs = [("INFO", "Coolant steady"), ("WARN", "Orbit drift")]; assert_eq!(filter_and_summarize(&logs, ""), (2, 1));"##,
-            r##"let logs = [("ALERT", "Core hot")]; assert_eq!(filter_and_summarize(&logs, "dock"), (0, 0));"##,
+            r##"let logs = [("INFO", "API online"), ("WARN", "Latency spike"), ("ALERT", "Latency threshold exceeded")]; assert_eq!(filter_and_summarize(&logs, " latency "), (2, 2));"##,
+            r##"let logs = [("INFO", "Background queue steady"), ("WARN", "Storage retry")]; assert_eq!(filter_and_summarize(&logs, ""), (2, 1));"##,
+            r##"let logs = [("ALERT", "Build failed")]; assert_eq!(filter_and_summarize(&logs, "queue"), (0, 0));"##,
+            r##"let logs = [("INFO", "Queue online"), ("WARN", "Build failed")]; assert_eq!(filter_and_summarize(&logs, " QUEUE "), (1, 0));"##,
         ],
     ),
 ];

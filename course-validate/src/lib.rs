@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 pub const DEFAULT_GPUI_CARGO_TOML: &str = r#"[package]
-name = "helio-os"
+name = "gpui-dashboard"
 version = "0.1.0"
 edition = "2024"
 
@@ -1151,12 +1151,26 @@ fn validate_wgsl_files(
     files: &BTreeMap<String, String>,
 ) -> Result<(), String> {
     for (path, content) in files {
-        if path.to_ascii_lowercase().ends_with(".wgsl") && content.trim().is_empty() {
-            return Err(format!(
-                "Course '{}' C{}L{} ({}): WGSL shader file '{}' cannot be empty.",
-                bundle_slug, chapter_number, lesson.number, lesson.id, path
-            ));
+        if !path.to_ascii_lowercase().ends_with(".wgsl") {
+            continue;
         }
+        let error = |message: String| {
+            format!(
+                "Course '{}' C{}L{} ({}), WGSL shader '{}': {message}",
+                bundle_slug, chapter_number, lesson.number, lesson.id, path
+            )
+        };
+        if content.trim().is_empty() {
+            return Err(error("cannot be empty".to_owned()));
+        }
+        let module = naga::front::wgsl::parse_str(content)
+            .map_err(|err| error(err.emit_to_string(content)))?;
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .map_err(|err| error(err.emit_to_string(content)))?;
     }
     Ok(())
 }
@@ -1459,7 +1473,7 @@ mod tests {
 
     #[test]
     fn validates_slugs() {
-        assert!(is_valid_slug("helio-os"));
+        assert!(is_valid_slug("gpui-dashboard"));
         assert!(is_valid_slug("rust_cli_101"));
         assert!(is_valid_slug("Course01"));
 

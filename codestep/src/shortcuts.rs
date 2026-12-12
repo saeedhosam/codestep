@@ -1,9 +1,11 @@
 //! Application-wide help for the guided lesson keyboard controls.
-use crate::workspace_chrome as chrome;
+use crate::{sandbox::guessing_game::CheckMode, workspace_chrome as chrome};
 use gpui::{App, Div, FontWeight, Keystroke, Window, div, prelude::*, px};
 use gpui_component::{ActiveTheme, ThemeColor, WindowExt};
 
 pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
+pub const CHALLENGE_TEST_HINT: &str = "Run visible tests (Ctrl+Enter)";
+pub const CHALLENGE_SUBMIT_HINT: &str = "Submit challenge (Ctrl+Shift+Enter)";
 pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
 pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
 pub const PREVIEW_HINT: &str = "Toggle live preview (Ctrl+Shift+P)";
@@ -16,6 +18,19 @@ const LESSON: &[(&str, &str)] = &[
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
 ];
+const CHALLENGE: &[(&str, &str)] = &[
+    ("Ctrl+Enter", "Run visible tests"),
+    ("Ctrl+Shift+Enter", "Submit challenge"),
+    ("F1 / K (Vim Normal)", "Rust docs at the cursor"),
+    (CHALLENGE_FORMAT_SHORTCUT, "Format the Rust draft"),
+];
+#[cfg(target_os = "macos")]
+const CHALLENGE_FORMAT_SHORTCUT: &str = "Cmd+Shift+I";
+#[cfg(target_os = "windows")]
+const CHALLENGE_FORMAT_SHORTCUT: &str = "Alt+Shift+F";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const CHALLENGE_FORMAT_SHORTCUT: &str = "Ctrl+Shift+I";
+
 const WINDOW: &[(&str, &str)] = &[
     ("Ctrl+scroll", "Zoom the whole app"),
     ("Ctrl+= / Ctrl+-", "Zoom in / out"),
@@ -54,6 +69,41 @@ pub(crate) fn lesson_navigation(keystroke: &Keystroke) -> Option<LessonNavigatio
 pub fn is_run_key(keystroke: &Keystroke) -> bool {
     let mods = &keystroke.modifiers;
     (mods.control || mods.platform) && !mods.alt && !mods.shift && keystroke.key == "enter"
+}
+
+/// Challenges deliberately use the displayed Control chords on every platform.
+/// Keep this separate from lesson run, which also accepts Command on macOS.
+pub(crate) fn challenge_action(keystroke: &Keystroke) -> Option<CheckMode> {
+    let mods = &keystroke.modifiers;
+    if !mods.control || mods.platform || mods.alt || mods.function || keystroke.key != "enter" {
+        return None;
+    }
+    Some(if mods.shift {
+        CheckMode::Submit
+    } else {
+        CheckMode::Test
+    })
+}
+
+pub(crate) fn is_challenge_docs_key(keystroke: &Keystroke) -> bool {
+    !keystroke.modifiers.modified() && keystroke.key == "f1"
+}
+
+pub(crate) fn is_challenge_format_key(keystroke: &Keystroke) -> bool {
+    let (target, control, alt, platform) = if cfg!(target_os = "macos") {
+        ("i", false, false, true)
+    } else if cfg!(target_os = "windows") {
+        ("f", false, true, false)
+    } else {
+        ("i", true, false, false)
+    };
+    let mods = &keystroke.modifiers;
+    mods.shift
+        && mods.control == control
+        && mods.alt == alt
+        && mods.platform == platform
+        && !mods.function
+        && keystroke.key.eq_ignore_ascii_case(target)
 }
 
 pub(crate) fn is_preview_toggle_key(keystroke: &Keystroke) -> bool {
@@ -117,6 +167,11 @@ pub fn show_guide(window: &mut Window, cx: &mut App) {
                     .gap_5()
                     .child(shortcut_section("LESSON", LESSON, colors))
                     .child(shortcut_section("TYPING", EDITING, colors)),
+            )
+            .child(
+                div()
+                    .mt_4()
+                    .child(shortcut_section("CHALLENGE", CHALLENGE, colors)),
             )
     });
 }
@@ -207,6 +262,29 @@ mod tests {
     }
 
     #[test]
+    fn challenge_chords_distinguish_test_from_submit_and_leave_plain_enter_alone() {
+        for (input, action) in [
+            ("ctrl-enter", Some(CheckMode::Test)),
+            ("ctrl-shift-enter", Some(CheckMode::Submit)),
+            ("enter", None),
+            ("shift-enter", None),
+            ("ctrl-alt-enter", None),
+            ("ctrl-alt-shift-enter", None),
+            ("ctrl-cmd-enter", None),
+            ("fn-ctrl-enter", None),
+            ("cmd-enter", None),
+            ("cmd-shift-enter", None),
+            ("ctrl-shift-p", None),
+        ] {
+            assert_eq!(
+                challenge_action(&Keystroke::parse(input).unwrap()),
+                action,
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
     fn help_key_accepts_control_or_command_slash_without_conflicting_modifiers() {
         assert!(is_guide_key(&Keystroke::parse("ctrl-/").unwrap()));
         assert!(is_guide_key(&Keystroke::parse("cmd-/").unwrap()));
@@ -219,6 +297,38 @@ mod tests {
             "ctrl-enter",
         ] {
             assert!(!is_guide_key(&Keystroke::parse(input).unwrap()), "{input}");
+        }
+    }
+
+    #[test]
+    fn challenge_tools_use_only_their_own_shortcuts() {
+        assert!(is_challenge_docs_key(&Keystroke::parse("f1").unwrap()));
+        assert!(!is_challenge_docs_key(
+            &Keystroke::parse("shift-f1").unwrap()
+        ));
+        let host_binding = if cfg!(target_os = "macos") {
+            "cmd-shift-i"
+        } else if cfg!(target_os = "windows") {
+            "alt-shift-f"
+        } else {
+            "ctrl-shift-i"
+        };
+        for input in [
+            "f",
+            "alt-f",
+            "shift-f",
+            "ctrl-alt-shift-f",
+            "alt-shift-g",
+            "ctrl-shift-i",
+            "alt-shift-f",
+            "cmd-shift-i",
+            "fn-alt-shift-f",
+        ] {
+            assert_eq!(
+                is_challenge_format_key(&Keystroke::parse(input).unwrap()),
+                input == host_binding,
+                "{input}",
+            );
         }
     }
 

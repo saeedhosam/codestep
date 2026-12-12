@@ -1,0 +1,692 @@
+[
+  {
+    "bytes": 55,
+    "fingerprint": 9824198341317599371,
+    "whole": false,
+    "text": "Resetting removes the accumulated request counts."
+  },
+  {
+    "bytes": 36,
+    "fingerprint": 5788043214568582723,
+    "whole": false,
+    "text": "Filter: {service} | Resets: {}"
+  },
+  {
+    "bytes": 36,
+    "fingerprint": 17869265844289523076,
+    "whole": true,
+    "text": "pause_drops_capacity_and_boost_recovers"
+  },
+  {
+    "bytes": 34,
+    "fingerprint": 994207295090160693,
+    "whole": false,
+    "text": "All monitored services are operational."
+  },
+  {
+    "bytes": 33,
+    "fingerprint": 18226282606636479130,
+    "whole": false,
+    "text": "Window 1: Operations Dashboard"
+  },
+  {
+    "bytes": 33,
+    "fingerprint": 11699489761928594624,
+    "whole": false,
+    "text": "Service metrics for: {service}"
+  },
+  {
+    "bytes": 28,
+    "fingerprint": 9987705265683901571,
+    "whole": false,
+    "text": "Service Controls"
+  },
+  {
+    "bytes": 24,
+    "fingerprint": 16405769507313268956,
+    "whole": false,
+    "text": "Operations Dashboard"
+  },
+  {
+    "bytes": 22,
+    "fingerprint": 12173062547426011783,
+    "whole": false,
+    "text": "API / Network / Cache"
+  },
+  {
+    "bytes": 22,
+    "fingerprint": 13784273773575463736,
+    "whole": false,
+    "text": "Service Metrics"
+  },
+  {
+    "bytes": 22,
+    "fingerprint": 6287973964423408736,
+    "whole": true,
+    "text": "render_service_dropdown"
+  },
+  {
+    "bytes": 20,
+    "fingerprint": 4301331424788499896,
+    "whole": false,
+    "text": "Worker Load: {:.0}%"
+  },
+  {
+    "bytes": 21,
+    "fingerprint": 10539950268915083528,
+    "whole": true,
+    "text": "render_endpoint_popover"
+  },
+  {
+    "bytes": 22,
+    "fingerprint": 4494956269494346791,
+    "whole": false,
+    "text": "Confirm Counter Reset"
+  },
+  {
+    "bytes": 22,
+    "fingerprint": 17852829994139050016,
+    "whole": false,
+    "text": "Custom Scan Canvas"
+  },
+  {
+    "bytes": 21,
+    "fingerprint": 9517280525159505724,
+    "whole": false,
+    "text": "Request counters reset"
+  },
+  {
+    "bytes": 20,
+    "fingerprint": 12060250864053748322,
+    "whole": false,
+    "text": "Metrics: Refresh Samples"
+  },
+  {
+    "bytes": 20,
+    "fingerprint": 10801426543056165991,
+    "whole": false,
+    "text": "Layout: Reset Panels"
+  },
+  {
+    "bytes": 20,
+    "fingerprint": 14077042973987432385,
+    "whole": false,
+    "text": "service-dropdown-menu"
+  },
+  {
+    "bytes": 20,
+    "fingerprint": 10615178498973081945,
+    "whole": false,
+    "text": "reset-modal-backdrop"
+  },
+  {
+    "bytes": 18,
+    "fingerprint": 13308516217072106363,
+    "whole": true,
+    "text": "render_reset_modal"
+  },
+  {
+    "bytes": 19,
+    "fingerprint": 8975989683833009925,
+    "whole": false,
+    "text": "Cache: Recheck Status"
+  },
+  {
+    "bytes": 18,
+    "fingerprint": 2131567104801682426,
+    "whole": false,
+    "text": "Frame-Synchronized Animation"
+  },
+  {
+    "bytes": 19,
+    "fingerprint": 6436651167541204778,
+    "whole": false,
+    "text": "endpoint-popover-card"
+  },
+  {
+    "bytes": 17,
+    "fingerprint": 7996985592641363381,
+    "whole": true,
+    "text": "close_reset_modal"
+  },
+  {
+    "bytes": 17,
+    "fingerprint": 3521079783896367167,
+    "whole": false,
+    "text": "Endpoint latency: 42 ms"
+  },
+  {
+    "bytes": 18,
+    "fingerprint": 4507226047708520927,
+    "whole": false,
+    "text": "Logging: Toggle Requests"
+  },
+  {
+    "bytes": 16,
+    "fingerprint": 6074049393763364479,
+    "whole": true,
+    "text": "open_reset_modal"
+  },
+  {
+    "bytes": 17,
+    "fingerprint": 4621802582627796421,
+    "whole": false,
+    "text": "Network: Ping Endpoint"
+  },
+  {
+    "bytes": 15,
+    "fingerprint": 5256689716842945102,
+    "whole": false,
+    "text": "Worker Load: {:.0}%"
+  },
+  {
+    "bytes": 17,
+    "fingerprint": 16907640444923838289,
+    "whole": false,
+    "text": "dashboard-scroll-pane"
+  },
+  {
+    "bytes": 15,
+    "fingerprint": 3813774716568879059,
+    "whole": true,
+    "text": "selected_service"
+  },
+  {
+    "bytes": 16,
+    "fingerprint": 12022877550924224261,
+    "whole": false,
+    "text": "reset-modal-card"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 9304102335052346382,
+    "whole": true,
+    "text": "OperationsDashboard"
+  },
+  {
+    "bytes": 16,
+    "fingerprint": 1792849416926330527,
+    "whole": false,
+    "text": "SERVICE METRICS"
+  },
+  {
+    "bytes": 16,
+    "fingerprint": 3036248418110750870,
+    "whole": false,
+    "text": "Request Logging"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 6486067162833085193,
+    "whole": true,
+    "text": "Dashboard"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 1516295789200956107,
+    "whole": true,
+    "text": "AppConfig"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 12464295624525025650,
+    "whole": true,
+    "text": "logging_enabled"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 16927497314650373219,
+    "whole": true,
+    "text": "endpoint_bounds"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 17408718970066241309,
+    "whole": false,
+    "text": "ENVIRONMENT: STAGING"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 491198611442976808,
+    "whole": false,
+    "text": "Cache Cluster"
+  },
+  {
+    "bytes": 15,
+    "fingerprint": 6838375318617489646,
+    "whole": false,
+    "text": "Reset Counters"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 2401948234000739204,
+    "whole": false,
+    "text": "dashboard-log-feed"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 11328283352093555751,
+    "whole": true,
+    "text": "Dashboard"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 17654884341642989484,
+    "whole": true,
+    "text": "OverviewWindow"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 1981839400847008722,
+    "whole": true,
+    "text": "DashboardStore"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 10231974327674652654,
+    "whole": true,
+    "text": "DashboardModel"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 16450425605478164626,
+    "whole": true,
+    "text": "worker_load"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 4272270142633246671,
+    "whole": false,
+    "text": "Service Overview"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 5453892463336266478,
+    "whole": false,
+    "text": "Service Overview"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 2384935074324448137,
+    "whole": false,
+    "text": "Operations Dashboard"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 8952522557133703625,
+    "whole": false,
+    "text": "Inspect endpoint"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 14685397869591816718,
+    "whole": false,
+    "text": "service-trigger"
+  },
+  {
+    "bytes": 14,
+    "fingerprint": 15101028894500602044,
+    "whole": false,
+    "text": "dashboard-window"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 2335338760106689058,
+    "whole": true,
+    "text": "DashboardShell"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 13839181300667944760,
+    "whole": true,
+    "text": "ServiceEvent"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 18230997837798328330,
+    "whole": true,
+    "text": "CustomElementsView"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 4359018690104672664,
+    "whole": true,
+    "text": "reset_count"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 1042872683809133033,
+    "whole": true,
+    "text": "worker_pct"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 3708979494550080748,
+    "whole": false,
+    "text": "Confirm Reset"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 710122002935041947,
+    "whole": false,
+    "text": "logging-toggle"
+  },
+  {
+    "bytes": 13,
+    "fingerprint": 12558401101941314189,
+    "whole": false,
+    "text": "worker-meter"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 10418182663269553447,
+    "whole": true,
+    "text": "AppTheme"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 13839790058897707368,
+    "whole": true,
+    "text": "DashboardRoot"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 13874996543151258567,
+    "whole": true,
+    "text": "DashboardCmd"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 9197287816187315864,
+    "whole": true,
+    "text": "Infrastructure"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 1142859867965059128,
+    "whole": false,
+    "text": "API Gateway"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 290104834460042468,
+    "whole": false,
+    "text": "dashboard-meter"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 14325259458810611978,
+    "whole": false,
+    "text": "dashboard-boost"
+  },
+  {
+    "bytes": 12,
+    "fingerprint": 13484221194601016110,
+    "whole": false,
+    "text": "cycle-service"
+  },
+  {
+    "bytes": 9,
+    "fingerprint": 12674873526448700355,
+    "whole": true,
+    "text": "app_name"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 14175835795827487464,
+    "whole": false,
+    "text": "Dashboard Root"
+  },
+  {
+    "bytes": 11,
+    "fingerprint": 5453138851047922911,
+    "whole": false,
+    "text": "Endpoint Info"
+  },
+  {
+    "bytes": 8,
+    "fingerprint": 3759415260552520501,
+    "whole": true,
+    "text": "paused"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 18307993579706484252,
+    "whole": false,
+    "text": "WORKER-3"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 4129597134345382034,
+    "whole": false,
+    "text": "SERVICES"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 11786714330462379392,
+    "whole": false,
+    "text": "CHECK CACHE"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 16704365858796316975,
+    "whole": false,
+    "text": "service-opt"
+  },
+  {
+    "bytes": 10,
+    "fingerprint": 8678337490133764780,
+    "whole": false,
+    "text": "endpoint-btn"
+  },
+  {
+    "bytes": 7,
+    "fingerprint": 14914490256118294657,
+    "whole": true,
+    "text": "api"
+  },
+  {
+    "bytes": 7,
+    "fingerprint": 495798910758633825,
+    "whole": true,
+    "text": "API GATEWAY"
+  },
+  {
+    "bytes": 7,
+    "fingerprint": 13315272597824002164,
+    "whole": true,
+    "text": "services"
+  },
+  {
+    "bytes": 9,
+    "fingerprint": 17722830718217989103,
+    "whole": false,
+    "text": "CACHE"
+  },
+  {
+    "bytes": 9,
+    "fingerprint": 16911675624910611697,
+    "whole": false,
+    "text": "ACTIVITY FEED"
+  },
+  {
+    "bytes": 9,
+    "fingerprint": 18214412854957067289,
+    "whole": false,
+    "text": "reset-btn"
+  },
+  {
+    "bytes": 9,
+    "fingerprint": 9697116233613257656,
+    "whole": false,
+    "text": "cmd-pause"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 4633547850027837497,
+    "whole": true,
+    "text": "endpoint"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 3374921106890050064,
+    "whole": true,
+    "text": "OVERVIEW"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 818910600143462227,
+    "whole": true,
+    "text": "Capacity"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 14321354467723916975,
+    "whole": true,
+    "text": "Service"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 16021512719813936079,
+    "whole": true,
+    "text": "service"
+  },
+  {
+    "bytes": 8,
+    "fingerprint": 14051783277871569907,
+    "whole": false,
+    "text": "Operations Dashboard"
+  },
+  {
+    "bytes": 8,
+    "fingerprint": 14100465254712589668,
+    "whole": false,
+    "text": "Operations Dashboard"
+  },
+  {
+    "bytes": 8,
+    "fingerprint": 17133249737424904061,
+    "whole": false,
+    "text": "Worker Pool"
+  },
+  {
+    "bytes": 8,
+    "fingerprint": 11267993805399682643,
+    "whole": false,
+    "text": "gpui-dashboard"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 11835979093025304638,
+    "whole": true,
+    "text": "dashboard"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 13064907390020285860,
+    "whole": true,
+    "text": "reset"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 7874431309145003502,
+    "whole": true,
+    "text": "network"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 17067938796962984014,
+    "whole": true,
+    "text": "NETWORK"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 11660425112069194849,
+    "whole": true,
+    "text": "Services"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 10826935399360780833,
+    "whole": true,
+    "text": "Pause"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 9317665425802914401,
+    "whole": true,
+    "text": "PAUSE"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 6832757613424282255,
+    "whole": true,
+    "text": "Region"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 5323558008610621327,
+    "whole": true,
+    "text": "REGION"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 11462485078151182383,
+    "whole": true,
+    "text": "region"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 83425226620240732,
+    "whole": true,
+    "text": "ACTIVE"
+  },
+  {
+    "bytes": 4,
+    "fingerprint": 11940475719304305672,
+    "whole": true,
+    "text": "section"
+  },
+  {
+    "bytes": 4,
+    "fingerprint": 4754070730760243168,
+    "whole": true,
+    "text": "CHECK"
+  },
+  {
+    "bytes": 4,
+    "fingerprint": 18040894578105373534,
+    "whole": true,
+    "text": "REFRESH"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 16606205626028536827,
+    "whole": false,
+    "text": "Service Overview"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 16606206725540165038,
+    "whole": false,
+    "text": "Diagnostics"
+  },
+  {
+    "bytes": 6,
+    "fingerprint": 4390255017401666139,
+    "whole": false,
+    "text": "SERVICE OVERVIEW"
+  },
+  {
+    "bytes": 3,
+    "fingerprint": 4431900582405297277,
+    "whole": true,
+    "text": "ms"
+  },
+  {
+    "bytes": 5,
+    "fingerprint": 10151436613488150433,
+    "whole": false,
+    "text": "SERVICES"
+  }
+]

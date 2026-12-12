@@ -39,14 +39,14 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
-| **The Rust Book — Hands-On** | 21 chapters · 213 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. | `cargo run` |
-| **GPUI: From Zero to Pro (HELIO-OS)** | 8 chapters · 32 guided lessons and 24 challenges, covering windows, flexbox, entities, `RenderOnce` components, overlays, focus/actions, `canvas()` visualizations, `uniform_list`, async tasks, and custom `Element`s with Zed & Delta patterns. | `cargo run` + Live Preview |
-| **Graphics with wgpu: Triangle to Scene** | 8 chapters · 32 guided lessons and 24 challenges, covering `winit` surfaces, WGSL shaders, vertex/index buffers, uniforms/textures, 3D perspective cameras, depth testing, Blinn-Phong lighting, GPU instancing, MSAA, compute shaders, post-processing, and ray-picked scene graphs. | `cargo run` + Live 2D/3D Preview |
+| **The Rust Book — Hands-On** | 21 chapters · 215 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. | `cargo run` |
+| **GPUI Fundamentals and Desktop Apps** | 8 chapters · 32 guided lessons and 24 challenges, covering setup, windows, layouts, state, reusable components, keyboard interactions, efficient rendering, background work, and desktop-app testing. | `cargo run` + Live Preview |
+| **Graphics with wgpu: Triangle to Scene** | 8 chapters · 32 guided lessons and 24 challenges, covering `winit` surfaces, WGSL shaders, vertex/index buffers, uniforms/textures, 3D perspective cameras, depth testing, Blinn-Phong lighting, GPU instancing, MSAA, compute shaders, post-processing, and ray-picked scene graphs. | `cargo run` + concept preview |
 | **Build a Rust CLI · Line Ledger** | 1 chapter · 3 guided lessons. Read a supply file, summarize its entries, add tests, and export the finished Cargo project. | `cargo run` |
 
 **Live Teaching Preview & UI Inspector (`Ctrl+Shift+P`):** For GPUI and `wgpu` courses, toggle the docked **Preview** pane from the bottom dock bar or press `Ctrl+Shift+P` (auto-opens side-by-side starting in Chapter 3 for GPUI and Chapter 2 for `wgpu`, and expands into a modal with **Expand**).
 - **GPUI UI Inspector:** `LIVE` updates a teaching preview of supported tokens alongside **Bounds** layout overlays, a **Viewport** width switcher (`360px` / `520px` / `Full`), a live **Events** & render log drawer, **Reset**, and **Run App** to compile and launch the real app in its lesson workspace.
-- **Live 2D/3D Graphics & Shader Preview (`wgpu-graphics`):** Includes WGSL syntax highlighting for `.wgsl` files and a live interactive 2D/3D viewport with **Wireframe**, **Axes**, **Animate**, a **Pipeline** stage/binding/draw-call inspector drawer, interactive 3D orbit/zoom and ray-picking controls, **Reset**, and **Run App** to build and launch the native `wgpu` window.
+- **wgpu concept preview:** Includes WGSL syntax highlighting for `.wgsl` files and an illustrative 2D/3D viewport with **Wireframe**, **Axes**, **Animate**, a **Pipeline** stage/binding/draw-call inspector drawer, interactive 3D orbit/zoom and ray-picking controls, **Reset**, and **Run App** to build and launch the native `wgpu` window. The concept preview does not execute learner shaders.
 
 Native restart after typing is limited to completing the guided source while a native app is running; use **Run App** to try other compilable edits. The lesson workspace is not an OS security sandbox.
 
@@ -114,7 +114,7 @@ cargo run -p codestep-studio -- --publish --dry-run courses/rust-the-book.json
 
 # Validate course JSONs and compile-check CLI, GPUI, or wgpu lessons
 cargo run -p course-validate -- courses/*.json
-cargo run -p course-validate -- --check-gpui courses/gpui-helio-os.json
+cargo run -p course-validate -- --check-gpui courses/gpui-fundamentals.json
 cargo run -p course-validate -- --check-wgpu courses/wgpu-graphics.json
 
 # Push one explicit course file (--force only to intentionally drop remote-only lessons)

@@ -8,16 +8,26 @@ use gpui_component::{
     IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     scroll::ScrollableElement as _,
+    switch::Switch,
 };
 
 impl CodeStepApp {
     pub(crate) fn render_settings_button(&self, cx: &mut Context<Self>) -> Button {
+        self.settings_button(cx).label("Settings")
+    }
+
+    pub(crate) fn render_settings_icon_button(&self, cx: &mut Context<Self>) -> Button {
+        self.settings_button(cx)
+            .accessibility_label("Settings")
+            .tooltip("Settings")
+    }
+
+    fn settings_button(&self, cx: &mut Context<Self>) -> Button {
         Button::new("open-settings")
             .rounded(px(0.0))
             .small()
             .ghost()
             .icon(IconName::Settings)
-            .label("Settings")
             .on_click(cx.listener(|this, _, window, cx| {
                 this.settings_open = true;
                 this.selector_open = false;
@@ -187,6 +197,23 @@ impl CodeStepApp {
                                 "Challenge typing style",
                                 "Use Normal for direct typing or Neovim-style for Normal and Insert modes in challenges. Guided lessons always use direct typing.",
                                 typing_choices.map(IntoElement::into_any_element),
+                            ))
+                            .child(settings_section(
+                                app_colors,
+                                "Challenge formatting",
+                                "Use the installed rustfmt before checking challenge drafts. Guided lessons are not affected.",
+                                std::iter::once(
+                                    Switch::new("settings-challenge-format-before-check")
+                                        .checked(self.all_progress.format_challenges_before_check())
+                                        .label("Format before Test and Submit")
+                                        .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                                            this.all_progress.format_challenges_before_check =
+                                                Some(*enabled);
+                                            this.persist_progress();
+                                            cx.notify();
+                                        }))
+                                        .into_any_element(),
+                                ),
                             )),
                     ),
             )
