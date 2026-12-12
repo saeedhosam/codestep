@@ -1613,10 +1613,26 @@ error[E0425]: cannot find value `x` in this scope
                 "triangle exited: {}",
                 child.stderr()
             );
+            let window = Command::new("xwininfo")
+                .args(["-name", "Shader Bay"])
+                .output()
+                .expect("xwininfo must be installed");
+            if !window.status.success() {
+                assert!(
+                    Instant::now() < deadline,
+                    "triangle window did not map: {}",
+                    child.stderr()
+                );
+                std::thread::sleep(Duration::from_millis(80));
+                continue;
+            }
             // A mapped window alone is not proof of drawing. Compare its
             // center (cyan fragment shader) with the clear color at a corner.
             let pixels = Command::new("convert")
                 .args([
+                    "-limit",
+                    "time",
+                    "5",
                     "x:Shader Bay",
                     "-gravity",
                     "Center",
@@ -1633,6 +1649,9 @@ error[E0425]: cannot find value `x` in this scope
                 .expect("ImageMagick's convert must be installed");
             let corner = Command::new("convert")
                 .args([
+                    "-limit",
+                    "time",
+                    "5",
                     "x:Shader Bay",
                     "-gravity",
                     "NorthWest",

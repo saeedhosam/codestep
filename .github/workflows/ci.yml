@@ -86,7 +86,7 @@ jobs:
             libxcb-xfixes0-dev \
             libxkbcommon-dev \
             libxkbcommon-x11-dev \
-            libvulkan-dev mesa-vulkan-drivers xvfb xauth imagemagick
+            libvulkan-dev mesa-vulkan-drivers xvfb xauth x11-utils imagemagick
 
       - name: Clippy (workspace, all targets)
         run: cargo clippy --workspace --all-targets -- -D warnings
