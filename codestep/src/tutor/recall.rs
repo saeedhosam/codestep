@@ -65,7 +65,16 @@ impl CodeStepApp {
         ))
     }
 
+    fn recalled(&self) -> bool {
+        self.all_progress
+            .recalled
+            .get(&self.active_course().slug)
+            .is_some_and(|ids| ids.contains(&self.current_lesson().id))
+    }
     fn answer_question(&mut self, pick: Option<usize>, cx: &mut Context<Self>) {
+        if self.recalled() {
+            return;
+        }
         let Some(answer) = self.question().map(|q| q.answer) else {
             return;
         };
@@ -88,7 +97,12 @@ impl CodeStepApp {
 
     pub(crate) fn recall_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
         let m = &key.modifiers;
-        if !self.lore_open
+        let (_, _, errors, _, done) = self.stats();
+        if self.terminal_open
+            || !done
+            || errors != 0
+            || self.recall_folded
+            || self.recalled()
             || !(m.control || m.platform)
             || m.shift
             || m.alt
@@ -109,11 +123,7 @@ impl CodeStepApp {
     pub(crate) fn recall_card(&self, cx: &mut Context<Self>) -> Option<Div> {
         let q = self.question()?;
         let c = self.app_palette();
-        let earned = self
-            .all_progress
-            .recalled
-            .get(&self.active_course().slug)
-            .is_some_and(|ids| ids.contains(&self.current_lesson().id));
+        let earned = self.recalled();
         let mut card = div()
             .w_full()
             .min_w_0()
@@ -121,7 +131,8 @@ impl CodeStepApp {
             .flex_col()
             .gap_2()
             .p_3()
-            .mb_3()
+            .mt_2()
+            .font_family(".SystemUIFont")
             .bg(rgb(c.canvas))
             .border_1()
             .border_color(rgb(c.line))
@@ -130,17 +141,36 @@ impl CodeStepApp {
             .text_color(rgb(c.text))
             .child(
                 div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(if earned { c.success } else { c.info }))
-                    .child(if earned {
-                        "QUICK CHECK   /   SOLVED"
-                    } else {
-                        "QUICK CHECK"
-                    }),
-            )
-            .child(q.prompt);
-        if let Some(pick) = self.recall_choice {
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(if earned { c.success } else { c.info }))
+                            .child(if earned {
+                                "QUICK CHECK   /   SOLVED"
+                            } else {
+                                "QUICK CHECK"
+                            }),
+                    )
+                    .child(
+                        Button::new("fold-recall")
+                            .ghost()
+                            .xsmall()
+                            .label(if self.recall_folded { "Open" } else { "Fold" })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.recall_folded = !this.recall_folded;
+                                cx.notify()
+                            })),
+                    ),
+            );
+        if self.recall_folded {
+            return Some(card);
+        }
+        card = card.child(q.prompt);
+        if let Some(pick) = earned.then_some(q.answer).or(self.recall_choice) {
             let correct = pick == q.answer;
             let feedback = div()
                 .flex()
@@ -168,16 +198,19 @@ impl CodeStepApp {
                     )
                     .into_any_element()
             };
-            card = card.child(feedback).child(
-                div().child(
-                    Button::new("recall-again")
-                        .ghost()
-                        .xsmall()
-                        .label("Try again")
-                        .tooltip("Retry this question (Ctrl+3)")
-                        .on_click(cx.listener(|this, _, _, cx| this.answer_question(None, cx))),
-                ),
-            );
+            card = card.child(feedback);
+            if !correct {
+                card = card.child(
+                    div().child(
+                        Button::new("recall-again")
+                            .ghost()
+                            .xsmall()
+                            .label("Try again")
+                            .tooltip("Retry this question (Ctrl+3)")
+                            .on_click(cx.listener(|this, _, _, cx| this.answer_question(None, cx))),
+                    ),
+                );
+            }
         } else {
             card = card.child(div().flex().flex_wrap().gap_1().children(
                 q.options.iter().enumerate().map(|(i, &option)| {

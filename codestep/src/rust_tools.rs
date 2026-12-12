@@ -50,28 +50,7 @@ impl RustTools {
         check_size(&source)?;
         let position = utf16_position(&source, cursor_byte)?;
         let _permit = Permit::acquire(&HOVER_IN_FLIGHT, "rust-analyzer")?;
-        let dir = tempfile::tempdir().map_err(setup_error)?;
-        let root = std::path::absolute(dir.path()).map_err(setup_error)?;
-        let command = tool("rust-analyzer", &root)?;
-        let file = root.join("challenge.rs");
-        fs::write(&file, &source).map_err(setup_error)?;
-        let uri = file_url(&file)?;
-        let root_uri = file_url(&root)?;
-        let project = root.join("rust-project.json");
-        let mut graph = json!({
-                "crates": [{
-                    "root_module": file,
-                    "display_name": "challenge",
-                    "edition": "2024",
-                    "deps": [],
-                    "is_workspace_member": true,
-                }],
-        });
-        if let Some(sysroot) = installed_sysroot(&root) {
-            graph["sysroot"] = json!(sysroot);
-        }
-        fs::write(&project, graph.to_string()).map_err(setup_error)?;
-        let mut server = Lsp::start(command, Instant::now() + HOVER_LIMIT)?;
+        let (_dir, mut server, project, root_uri, uri) = workspace(&source)?;
         hover_with(&mut server, &project, &root_uri, &uri, &source, position)
     }
 
@@ -307,6 +286,7 @@ struct Lsp {
     incoming: Receiver<ToolResult<Value>>,
     deadline: Instant,
     settings: Value,
+    published: Value,
 }
 
 impl Lsp {
@@ -344,6 +324,7 @@ impl Lsp {
             incoming,
             deadline,
             settings: Value::Null,
+            published: Value::Null,
         })
     }
 
@@ -357,11 +338,17 @@ impl Lsp {
         self.send(json!({"jsonrpc":"2.0","method":method,"params":params}))
     }
 
-    fn request(&self, id: u32, method: &str, params: Value) -> ToolResult<Value> {
-        self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
+    fn request(&mut self, id: u32, method: &str, params: Value) -> ToolResult<Value> {
+        let request = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        let mut retries = 0;
+        self.send(request.clone())?;
         loop {
             let message = receive(&self.incoming, self.deadline, "rust-analyzer")??;
             if let Some(method) = message["method"].as_str() {
+                if method == "textDocument/publishDiagnostics" {
+                    self.published = message["params"].clone();
+                    continue;
+                }
                 if let Some(request_id) = message.get("id") {
                     if method == "workspace/configuration" {
                         let items = message["params"]["items"]
@@ -402,6 +389,17 @@ impl Lsp {
             if let Some(error) = message.get("error") {
                 // Do not display server paths/internal protocol payloads.
                 let code = error["code"].as_i64().unwrap_or(0);
+                // Index updates can invalidate a query (LSP ContentModified).
+                // The worker serializes edits, so the document is still identical.
+                if code == -32801 && method.starts_with("textDocument/") && retries < 4 {
+                    let pause = Duration::from_millis(100 << retries);
+                    if Instant::now() + pause < self.deadline {
+                        thread::sleep(pause);
+                        retries += 1;
+                        self.send(request.clone())?;
+                        continue;
+                    }
+                }
                 return Err(format!("rust-analyzer could not answer ({code})."));
             }
             return message
@@ -459,22 +457,50 @@ fn read_frame(reader: &mut impl BufRead) -> ToolResult<Value> {
     serde_json::from_slice(&body).map_err(|_| "rust-analyzer sent invalid JSON.".into())
 }
 
-fn hover_with(
+fn workspace(source: &str) -> ToolResult<(tempfile::TempDir, Lsp, PathBuf, String, String)> {
+    let dir = tempfile::tempdir().map_err(setup_error)?;
+    let root = std::path::absolute(dir.path()).map_err(setup_error)?;
+    let command = tool("rust-analyzer", &root)?;
+    fs::create_dir(root.join("src")).map_err(setup_error)?;
+    let file = root.join("src/lib.rs");
+    fs::write(&file, source).map_err(setup_error)?;
+    let uri = file_url(&file)?;
+    let root_uri = file_url(&root)?;
+    let project = root.join("rust-project.json");
+    let mut graph = json!({
+            "crates": [{
+                "root_module": file,
+                "display_name": "challenge",
+                "edition": "2024",
+                "deps": [],
+                "is_workspace_member": true,
+            }],
+    });
+    if let Some(sysroot) = installed_sysroot(&root) {
+        graph["sysroot_src"] = json!(sysroot.join("lib/rustlib/src/rust/library"));
+        graph["sysroot"] = json!(sysroot);
+    }
+    fs::write(&project, graph.to_string()).map_err(setup_error)?;
+    let server = Lsp::start(command, Instant::now() + HOVER_LIMIT)?;
+
+    Ok((dir, server, project, root_uri, uri))
+}
+fn open_document(
     server: &mut Lsp,
     project: &Path,
     root: &str,
     uri: &str,
     source: &str,
-    (line, character): (usize, usize),
-) -> ToolResult<Option<String>> {
+    live: bool,
+) -> ToolResult<()> {
     server.settings = json!({
         // Explicit JSON project: no Cargo manifest, build.rs, or dependencies to run.
         "linkedProjects": [project],
         "cargo": {"buildScripts": {"enable": false}, "noDeps": true},
         "procMacro": {"enable": false},
         "checkOnSave": false,
-        "check": {"enable": false},
-        "diagnostics": {"enable": false},
+        "check": {"enable": false}, "files":{"watcher":"client"},
+        "diagnostics": {"enable": live},
     });
     let response = server.request(
         1,
@@ -487,7 +513,11 @@ fn hover_with(
             "capabilities": {
                 "general": {"positionEncodings": ["utf-16"]},
                 "workspace": {"configuration": true, "workspaceFolders": true},
-                "textDocument": {"hover": {"contentFormat": ["plaintext", "markdown"]}},
+                "textDocument": {"hover": {"contentFormat": ["plaintext", "markdown"]},
+                 "publishDiagnostics":{"versionSupport":true},
+                 "definition":{"linkSupport":true},
+                 "codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["quickfix","refactor"]}}}
+                },
             },
             "initializationOptions": server.settings,
         }),
@@ -505,6 +535,20 @@ fn hover_with(
             "textDocument": {"uri": uri, "languageId": "rust", "version": 1, "text": source},
         }),
     )?;
+    Ok(())
+}
+
+mod live;
+pub use live::Analyzer;
+fn hover_with(
+    server: &mut Lsp,
+    project: &Path,
+    root: &str,
+    uri: &str,
+    source: &str,
+    (line, character): (usize, usize),
+) -> ToolResult<Option<String>> {
+    open_document(server, project, root, uri, source, false)?;
     let mut docs = None;
     // One-shot RA can still be discovering the sysroot when the first hover returns null.
     // Retry boundedly to avoid mistaking initial indexing for a missing symbol.

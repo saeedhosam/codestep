@@ -5,7 +5,8 @@ use gpui_component::{ActiveTheme, ThemeColor, WindowExt};
 
 pub const RUN_HINT: &str = "Run lesson (Ctrl+Enter)";
 pub const CHALLENGE_TEST_HINT: &str = "Run visible tests (Ctrl+Enter)";
-pub const CHALLENGE_SUBMIT_HINT: &str = "Submit challenge (Ctrl+Shift+Enter)";
+pub const CHALLENGE_SUBMIT_HINT: &str =
+    "Check visible and any hidden cases, then record a pass (Ctrl+Shift+Enter)";
 pub const NEXT_HINT: &str = "Next lesson (Ctrl+.)";
 pub const TERMINAL_HINT: &str = "Toggle terminal (Ctrl+`)";
 pub const PREVIEW_HINT: &str = "Toggle live preview (Ctrl+Shift+P)";
@@ -28,7 +29,7 @@ const LESSON: &[(&str, &str)] = &[
     ("P", "Workshop popup: replay with motion enabled"),
     (
         "Ctrl+1 / 2 / 3",
-        "Notes quick check: first answer, second answer, retry",
+        "After coding: first answer, second answer, retry",
     ),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
@@ -37,6 +38,23 @@ const CHALLENGE: &[(&str, &str)] = &[
     ("Ctrl+Enter", "Run visible tests"),
     ("Ctrl+Shift+Enter", "Submit challenge"),
     ("F1 / K (Vim Normal)", "Rust docs at the cursor"),
+    ("Ctrl+Space", "Request completions in the challenge editor"),
+    ("Ctrl+Shift+Space", "Show the signature for this call"),
+    (
+        "F12 / Shift+F12",
+        "Go to definition or find references in the draft",
+    ),
+    ("gd", "Vim · jump to the local definition"),
+    (
+        "v / V / Ctrl+V",
+        "Vim · select characters, lines or a block",
+    ),
+    ("dd / yy / p", "Vim · delete a line, yank a line or paste"),
+    (
+        "Ctrl+W / Ctrl+U",
+        "Vim Insert · delete a word or back to line start",
+    ),
+    ("% / gg / G", "Vim · matching pair, first line or last line"),
     (CHALLENGE_FORMAT_SHORTCUT, "Format the Rust draft"),
 ];
 #[cfg(target_os = "macos")]

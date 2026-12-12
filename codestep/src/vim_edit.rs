@@ -1,4 +1,8 @@
+mod extended;
+mod motions;
+mod replay;
 use crate::{CodeStepApp, storage::TypingStyle};
+pub(crate) use extended::Keys;
 use gpui::{
     Context, Entity, EntityInputHandler, Focusable as _, IntoElement, Keystroke, Window, canvas,
     div, fill, font, prelude::*, px, rgb,
@@ -488,6 +492,7 @@ fn restore_final_draft(
 
 impl CodeStepApp {
     pub(crate) fn reset_vim_mode(&mut self) {
+        self.challenge.keys = Keys::default();
         self.challenge.vim_mode = Mode::default();
         self.challenge.vim_change = None;
     }
@@ -570,19 +575,30 @@ impl CodeStepApp {
 
     pub(crate) fn render_vim_indicator(&self) -> impl IntoElement {
         let app_colors = self.app_palette();
-        let help = "i/a/I/A insert · Esc / Ctrl+[ / Ctrl+C normal · hjkl / w b / 0 $ move · s/S/cc/C change · c/d/y + iw/aw/iW/aW · p/P put · x/D delete · u undo / Ctrl+r redo";
+        let help = "v/V/Ctrl+V select · dd/yy line · % pair · gg/G jump · / search · gd definition · i/a/I/A insert · Esc / Ctrl+[ / Ctrl+C normal · hjkl / w b / 0 $ move · s/S/cc/C change · c/d/y + iw/aw/iW/aW · p/P put · x/D delete · u undo / Ctrl+r redo";
         div()
             .id("vim-mode")
             .text_xs()
             .flex_shrink_0()
             .whitespace_nowrap()
-            .text_color(rgb(app_colors.accent))
-            .child(match self.challenge.vim_mode {
-                Mode::Normal | Mode::OperatorPending(..) | Mode::WordObjectPending(..) => {
-                    "Vim NORMAL"
+            .px_3()
+            .py_1()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .bg(rgb(if self.challenge.vim_mode == Mode::Insert {
+                app_colors.success
+            } else {
+                app_colors.accent
+            }))
+            .text_color(rgb(app_colors.canvas))
+            .child(self.challenge.keys.label().unwrap_or_else(|| {
+                match self.challenge.vim_mode {
+                    Mode::Normal | Mode::OperatorPending(..) | Mode::WordObjectPending(..) => {
+                        "NORMAL"
+                    }
+                    Mode::Insert => "INSERT",
                 }
-                Mode::Insert => "Vim INSERT",
-            })
+                .to_string()
+            }))
             .tooltip(move |window, cx| Tooltip::new(help).build(window, cx))
     }
 
@@ -599,6 +615,21 @@ impl CodeStepApp {
             || !editor.read(cx).focus_handle(cx).is_focused(window)
         {
             return false;
+        }
+        if self.terminal_running {
+            return false;
+        }
+        self.record_or_apply(key, editor, window, cx)
+    }
+    fn apply_vim_key(
+        &mut self,
+        key: &Keystroke,
+        editor: Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.extended(key, &editor, window, cx) {
+            return true;
         }
         let mut mode = self.challenge.vim_mode;
         if let Mode::OperatorPending(_, offset) | Mode::WordObjectPending(_, _, offset) = mode {
@@ -666,6 +697,12 @@ impl CodeStepApp {
                     let cursor = state.cursor();
                     let start = range.start;
                     if operator == Operator::Yank {
+                        extended::flash(
+                            &editor,
+                            std::slice::from_ref(&range),
+                            self.app_palette().accent,
+                            cx,
+                        );
                         editor.update(cx, |state, cx| move_to_byte(state, start, window, cx));
                     } else {
                         let insert = operator == Operator::Change;

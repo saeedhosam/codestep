@@ -33,7 +33,7 @@ For a new model, use a stable lesson ID and an existing annotated checkpoint. Au
 
 The Rust Book teaches the language. Line Ledger applies file handling and testing in a small CLI. GPUI introduces event-driven desktop apps before wgpu adds a rendering pipeline. The order is a suggestion. A returning learner can resume any course.
 
-Every bundled lesson has either an ownership model or a quick check. For a quick check in Notes, choose with Ctrl+1 or Ctrl+2 and retry with Ctrl+3. A correct answer saves a discovery locally. It leaves typing progress, compiler results and challenge grades alone.
+Every bundled lesson has either an ownership model or a quick check. Once typing is complete, close the terminal to see the quick check below the editor. Choose with Ctrl+1 or Ctrl+2 and retry a missed answer with Ctrl+3. Correct answers stay fixed when you return. A correct answer saves a discovery locally. It leaves typing progress, compiler results and challenge grades alone.
 
 For each new quick check, append a tab-separated row to `codestep/src/tutor/recall.tsv` with the course slug, lesson ID, question, two options, zero-based answer index and explanation. Ask learners to apply one idea to a small change. Explain the mechanism behind the result. Keep both options short enough to fit on a narrow panel.
 
@@ -44,6 +44,10 @@ For each new quick check, append a tab-separated row to `codestep/src/tutor/reca
 The workspace reserves space for the preview and accounts for app zoom before choosing panels. Notes appears automatically at 840 available pixels and Files at 1120. Shrinking a window temporarily hides automatic panels. Expanding it restores them. Explicit panel choices last for the session.
 
 ![Editor and compact status bar at 640 × 540 and 150% zoom](../assets/compact-workspace.png)
+
+![The buffer task above a Vim draft in a 640 × 540 tile](../assets/compact-challenge.png)
+
+On a narrow tile the task leads the brief. Scroll for interactive examples or use **Hide brief** to give the editor the full height. On a wide desktop, resize the divider to compare the draft with the example.
 
 For desktop regression checks, resize the same window from 640 × 540 through 944 × 760 to 1900 × 1026 and back. Check that Files, Notes and Terminal remain reachable. Repeat with enlarged text and the preview open. In a challenge, check that the brief scrolls independently and Test and Submit stay reachable.
 

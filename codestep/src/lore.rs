@@ -1,3 +1,4 @@
+pub mod glossary;
 use crate::syntax::palette;
 use gpui::{StyleRefinement, div, prelude::*, px, rgb, rgba};
 use gpui_component::text::TextView;
@@ -199,7 +200,21 @@ pub fn render_lore_with_style(
                 .border_color(rgb(theme.quote))
                 .text_color(rgb(theme.muted));
 
-            TextView::markdown((id_prefix, idx), seg.markdown)
+            let reader = id_prefix == "lore-sidebar";
+            let markdown = if reader {
+                glossary::decorate(&seg.markdown)
+            } else {
+                seg.markdown
+            };
+            TextView::markdown((id_prefix, idx), markdown)
+                .when(reader, |view| {
+                    view.link(|link, _| link.url.starts_with("term:").then(|| link.clone()))
+                        .link_tooltip(|url, window, cx| {
+                            gpui_component::tooltip::Tooltip::new(glossary::definition(url))
+                                .build(window, cx)
+                        })
+                        .on_link_click(|_, _, _, cx| cx.stop_propagation())
+                })
                 .w_full()
                 .selectable(true)
                 .text_color(rgb(color))

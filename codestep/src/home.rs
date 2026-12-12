@@ -517,6 +517,10 @@ impl CodeStepApp {
                     .small(),
             );
         div()
+            .id(SharedString::from(format!(
+                "installed-card-{}",
+                course.slug
+            )))
             .w(px(card_w))
             .p_4()
             .rounded_lg()
@@ -612,6 +616,8 @@ impl CodeStepApp {
         };
 
         div()
+            .id(SharedString::from(format!("catalog-card-{}", summary.slug)))
+            .hover(|style| style.border_color(rgb(app_colors.accent)))
             .w(px(card_w))
             .p_4()
             .bg(rgb(app_colors.panel))

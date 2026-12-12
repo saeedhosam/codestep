@@ -78,6 +78,9 @@ pub fn run(resume: bool) {
                                 this.select_lesson(entry.chapter, entry.lesson, window, cx);
                                 assert_eq!(this.current_lesson().id, LESSON);
                                 this.lore_open = true;
+                                for session in this.file_sessions.values_mut() {
+                                    session.auto_complete();
+                                }
                                 let source = this.assemble_lesson_files();
                                 for key in ["ctrl-1", "ctrl-3", "ctrl-2"] {
                                     assert!(
@@ -86,9 +89,10 @@ pub fn run(resume: bool) {
                                 }
                                 assert_eq!(this.assemble_lesson_files(), source);
                                 assert!(this.all_progress.recalled[COURSE].contains(LESSON));
-                                for session in this.file_sessions.values_mut() {
-                                    session.auto_complete();
-                                }
+                                assert!(
+                                    !this
+                                        .recall_key(&gpui::Keystroke::parse("ctrl-3").unwrap(), cx)
+                                );
                                 this.persist_progress();
                                 this.trigger_run(window, cx);
                             }
@@ -280,6 +284,20 @@ fn smoke_vim_words(
     assert_eq!(app.challenge.vim_mode, Mode::Normal);
     assert_eq!(app.read_smoke_challenge_draft(cx), "    él an");
 
+    for (text, keys, want) in [
+        ("one\ntwo\nthree", "g g d d", "two\nthree"),
+        ("one\ntwo\nthree", "g g 2 d d", "three"),
+        ("one\ntwo\nthree", "g g d d .", "three"),
+        ("one\ntwo\nthree", "g g q a d d q shift-2 a", "three"),
+        ("one\ntwo\nthree", "g g shift-v j d", "three"),
+        ("abc def", "0 shift-a ctrl-w ctrl-[", "abc "),
+        ("(a[b])!", "0 d shift-5", "!"),
+        ("one\ntwo", "g g y y p", "one\none\ntwo"),
+    ] {
+        app.write_smoke_challenge_draft(text, true, window, cx);
+        press(app, window, cx, keys);
+        assert_eq!(app.read_smoke_challenge_draft(cx), want, "{keys}");
+    }
     app.all_progress.typing_style = Some(storage::TypingStyle::Normal);
     for key in ["ctrl-[", "ctrl-]"] {
         let stroke = gpui::Keystroke::parse(key).unwrap();

@@ -351,7 +351,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_ladder_challenge_priority",
         "rb_c3e05_ladder",
         "Pick the first applicable status",
-        "Use the minutes left to label a departure: `late` after its time has passed, `now` from 0 to 10 minutes inclusive, and `later` beyond that.",
+        "Return a departure label based on minutes remaining. Negative means `late`. From 0 through 10, including both endpoints, return `now`. Above 10, return `later`.",
         example("priority(-7)", "\"late\""),
         "Negative values are also less than or equal to 10, so order the conditions from most specific to broader.",
         r##"fn priority(minutes: i32) -> &'static str {
@@ -410,7 +410,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "rb_c3e05_loop_value_challenge_smallest_power",
         "rb_c3e05_loop_value",
         "Choose a buffer size",
-        "A buffer must have a capacity that is a power of two. Return the smallest capacity that can hold at least `target` items.",
+        "A buffer temporarily holds data. In this exercise it comes in sizes that double each time (1, 2, 4, 8, 16, 32, …). Return the smallest size with room for `target` items. For 17 items, 16 slots fall short by one, so you need 32.",
         rules["The smallest allowed capacity is 1.", "The target is at most 1,000,000."],
         example("first_power_at_least(17)", "32"),
         "Check whether the current capacity is big enough before growing it. A `break` can give the enclosing loop its final value.",

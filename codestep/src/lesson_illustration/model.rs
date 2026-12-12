@@ -262,6 +262,11 @@ pub enum SceneAction {
 
 impl SceneState {
     pub fn apply(&mut self, scene: &SceneDefinition, action: SceneAction) -> bool {
+        if self.choice == Some(scene.answer)
+            && matches!(action, SceneAction::Predict(_) | SceneAction::Retry)
+        {
+            return false;
+        }
         match action {
             SceneAction::Predict(i) if i < scene.choices.len() => {
                 self.choice = Some(i);
@@ -351,6 +356,8 @@ mod tests {
             state.apply(scene, SceneAction::Retry);
             assert_eq!(state.choice, None);
             assert!(state.apply(scene, SceneAction::Predict(scene.answer)));
+            state.apply(scene, SceneAction::Retry);
+            assert_eq!(state.choice, Some(scene.answer));
             for i in 0..=scene.frames.len() {
                 state.apply(scene, SceneAction::Seek(i));
                 assert!(!state.caption(scene).is_empty());
