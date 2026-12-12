@@ -1,0 +1,269 @@
+rust-the-book	rb_c1e01	If you call println! twice with the same greeting, how many lines appear?	One	Two	1	Each call writes its own trailing newline.
+rust-the-book	rb_c1e02	You change only the greeting and run again. Which version prints?	First build	New greeting	1	Cargo rebuilds the changed source before starting the binary.
+rust-the-book	rb_s2g00	Which file holds the first instruction the game runs?	src/main.rs	Cargo.toml	0	Cargo reads the manifest to build the project. The game begins inside main.
+rust-the-book	rb_s2g01	Type 007 and press Enter. What digits does the text echo show?	7	007	1	Reading into a String preserves the leading zeros.
+rust-the-book	rb_s2g02	Can the secret ever be 100 with 1..=100?	No	Yes	1	The equals sign includes the upper endpoint.
+rust-the-book	rb_s2g03	The guess is 12 and the secret is 9. How does guess.cmp(&secret) order them?	Greater	Less	0	Compare the left operand to the right one as numbers.
+rust-the-book	rb_s2g04	The player enters a word instead of a number. What should the final loop do?	End the game	Ask again	1	The parse error takes the continue path. Only a correct guess breaks the loop.
+rust-the-book	rb_c3e01	After x = 6, does the old value return at the next print?	Yes	No	1	Assignment updates the existing mutable binding.
+rust-the-book	rb_c3e01_constants	Can a const initializer read a guess from the terminal?	Yes	No	1	The compiler needs the constant value before the program runs.
+rust-the-book	rb_c3e01_shadowing	An inner let shadows x. Which x is visible after the block?	Outer x	Inner x	0	The inner name stops hiding the outer one at the closing brace.
+rust-the-book	rb_c3e02	Does parsing 4.2 as u32 round it to 4?	No	Yes	0	Integer parsing rejects the decimal point instead of rounding.
+rust-the-book	rb_c3e02_floats	Which type does an unconstrained 2.0 default to?	f32	f64	1	An explicit f32 annotation opts into the narrower representation.
+rust-the-book	rb_c3e02_operations	What does 2 + 3 * 4 produce?	14	20	0	Multiplication runs before addition. Parentheses can change the order.
+rust-the-book	rb_c3e02_operations_division	What is -7 / 3 with signed integers?	−3	−2	1	Integer division drops the fractional part toward zero.
+rust-the-book	rb_c3e02_operations_remainder	What remains after packing 29 items into groups of 6?	5	4	0	Four full groups use 24 items. The remainder is the five left over.
+rust-the-book	rb_c3e02_booleans_chars	Which literal holds a char?	'é'	"é"	0	Single quotes enclose one Unicode scalar value. Double quotes produce a string slice.
+rust-the-book	rb_c3e02_tuples	Which field of (8, 13, 21) is .1?	8	13	1	Tuple fields start at .0.
+rust-the-book	rb_c3e02_arrays	For an array of five items, which is the last valid index?	5	4	1	Index zero already points at the first element.
+rust-the-book	rb_c3e03	If a function expects i32, can you pass a variable typed u32 directly?	No	Yes	0	Rust checks parameter types without silently converting a variable.
+rust-the-book	rb_c3e03_block_value	In a block ending with 3 + 4; what value does the block yield?	()	7	0	The semicolon turns the expression into a statement. No tail expression remains.
+rust-the-book	rb_c3e03_returns	Which ending returns 9 from a function declared to return i32?	9	9;	0	The tail expression supplies the return value.
+rust-the-book	rb_c3e04	Will a println! after // on the same line run?	No	Yes	0	A line comment continues to the line break.
+rust-the-book	rb_c3e05	Can the integer 1 serve directly as an if condition?	Yes	No	1	Rust requires a bool. A comparison such as n != 0 provides one.
+rust-the-book	rb_c3e05_ladder	A number passes two else-if tests. How many branches run?	One	Two	0	Evaluation stops at the first matching branch.
+rust-the-book	rb_c3e05_if_value	Can an if expression assigned to one variable yield 5 or false?	No	Yes	0	Both branches must produce a compatible type.
+rust-the-book	rb_c3e05_loop_value	What does loop { break 12; } evaluate to?	()	12	1	The value carried by break becomes the loop result.
+rust-the-book	rb_c3e05_while	A while condition starts false. How many iterations run?	One	Zero	1	The condition is checked before the first iteration.
+rust-the-book	rb_c3e05_array	What does for n in [7, 9] visit first?	7	0	0	Iterating an array yields its elements. Use enumerate to add indices.
+rust-the-book	rb_c3e05_range	Which number comes first in (1..4).rev()?	3	4	0	The upper endpoint 4 is excluded before reversal.
+rust-the-book	rb_c5e01	Can two fields in the same struct have different types?	Yes	No	0	Each named field has its own declared type.
+rust-the-book	rb_c5e01_tuple_and_unit	Two tuple structs have identical fields. Are their types interchangeable?	Yes	No	1	Each struct declaration creates a distinct type.
+rust-the-book	rb_c5e02	Can a function taking &Rectangle measure it twice without a clone?	Yes	No	0	Shared access leaves the original rectangle with the caller.
+rust-the-book	rb_c5e03	Which receiver lets a method edit a rectangle in place?	&self	&mut self	1	An exclusive borrow permits writes to ordinary fields.
+rust-the-book	rb_c6e01	Can a single enum value be two address variants at once?	Yes	No	1	Each value selects one variant of its enum.
+rust-the-book	rb_c6e01_messages	Can one variant hold text while another carries coordinates?	No	Yes	1	Each variant declares its own payload.
+rust-the-book	rb_c6e01_option	Does Some(0) mean the same thing as None?	No	Yes	0	Zero is a present value. None represents absence.
+rust-the-book	rb_c6e02	Which part of a match arm gives the payload a local name?	Result expression	Pattern	1	Bindings made by the pattern are available inside the arm.
+rust-the-book	rb_c6e02_option	Should adding one to an absent optional number invent a starting value?	Yes	No	1	The None arm can preserve absence while Some transforms the number.
+rust-the-book	rb_c6e02_fallback	Which fallback discards the unmatched value?	_	other	0	A named binding keeps the value available inside the arm.
+rust-the-book	rb_c6e03	Does if let Some(x) run its body for None?	No	Yes	0	Only a successful match enters the body.
+rust-the-book	rb_c6e03_else	When does the else of if let run?	Pattern matches	Pattern misses	1	The fallback handles values that did not fit the chosen pattern.
+rust-the-book	rb_c6e04	Can the else branch of let…else simply print and fall through?	Yes	No	1	It must leave that path so the new bindings exist afterwards.
+rust-the-book	rb_c7e01	Can one package contain both a library and a binary?	No	Yes	1	The two crate roots can share one Cargo manifest.
+rust-the-book	rb_c7e02	What connects a child source file to its parent module?	mod declaration	Filename alone	0	A module declaration tells the compiler to load the child.
+rust-the-book	rb_c7e02_restaurant	Is a function inside a module public by default?	No	Yes	0	Visibility starts private unless a declaration widens it.
+rust-the-book	rb_c7e03	Where does super start a relative path?	Parent module	Crate root	0	Each super moves up one module. The crate keyword starts at the root.
+rust-the-book	rb_c7e04	Does use copy a function into the current module?	No	Yes	0	An import brings a path into scope without duplicating code.
+rust-the-book	rb_c7e05	Must a path change when a module body moves to a file under the same name?	No	Yes	0	The module tree determines the path, independent of inline or file storage.
+rust-the-book	rb_c8e01	A vector starts empty. What is its length after two pushes?	2	0	0	Each push adds one element, even if capacity was already reserved.
+rust-the-book	rb_c8e01_get	What does get(3) return on a three-element vector?	Third item	None	1	The third element lives at index 2. get reports missing indices safely.
+rust-the-book	rb_c8e01_iterate	Which iteration form lets you update each integer in place?	&v	&mut v	1	Each item must give exclusive access to its element.
+rust-the-book	rb_c8e01_cells	How can one vector store both text and numbers?	Mixed element types	One enum type	1	Every slot holds the same enum type. Variants carry different data.
+rust-the-book	rb_c8e01_drop	When a local vector leaves scope, who drops its owned elements?	The vector	The next caller	0	Dropping the vector also drops the elements still inside it.
+rust-the-book	rb_c8e02	Which method appends a single char to a String?	push	push_str	0	push_str expects a borrowed string slice.
+rust-the-book	rb_c8e02_join	After a + &b with owned Strings, which original binding can still be read?	a	b	1	The addition consumes the left String and borrows the right.
+rust-the-book	rb_c8e02_utf8	How many bytes does the single character é occupy in UTF-8?	1	2	1	One Unicode scalar can require multiple bytes.
+rust-the-book	rb_c8e03	How can a lookup distinguish zero points from a missing team?	Some(&0) vs None	Both give zero	0	The map returns an optional reference to the score.
+rust-the-book	rb_c8e03_ownership	After inserting an owned String key by value, can you still print its old binding?	Yes	No	1	The key moves into the map unless you pass a separate copy.
+rust-the-book	rb_c8e03_entry	A key already maps to 7. What does or_insert(3) leave there?	3	7	1	The default fills only a vacant entry.
+rust-the-book	rb_c8e03_count	What count does red get in red blue red?	1	2	1	Each occurrence increments the same entry.
+rust-the-book	rb_c9e01	Can a panic hook print a message even when the panic is caught?	No	Yes	1	The hook runs before unwinding reaches the catcher.
+rust-the-book	rb_c9e02	Which failure suggests creating a missing file?	NotFound	PermissionDenied	0	An access problem requires a different response from a missing path.
+rust-the-book	rb_c9e02_propagate	On an Err, what does the question mark do in a Result-returning function?	Retries the call	Returns early	1	Propagation exits the current function and converts the error if needed.
+rust-the-book	rb_c9e02_option	What if the first line has no last character?	A space	None	1	An empty iterator has no final character to wrap in Some.
+rust-the-book	rb_c9e02_boxed	Can one boxed error return type carry several concrete error types?	Yes	No	0	The trait object lets callers handle different errors through a common interface.
+rust-the-book	rb_c9e03	What does expect do if the address fails to parse?	Uses localhost	Panics	1	The message explains a failed assumption. It supplies no fallback.
+rust-the-book	rb_c9e03_contract	Why validate a guess in its constructor?	Speed up parsing	Protect the range	1	Private fields and a checked constructor keep invalid values out through the public API.
+rust-the-book	rb_c10e01	If the first item seeds a largest-value search, what input needs special care?	Empty list	One item	0	An empty slice has no item at index zero.
+rust-the-book	rb_c10e01_repeat	A comparison bug occurs in two copied loops. How many copies need inspection?	Both	Only the first	0	Duplicated logic can drift as fixes land in one place.
+rust-the-book	rb_c10e01_extract	Can a function taking &[i32] inspect arrays of different lengths?	No	Yes	1	A slice carries its length at runtime.
+rust-the-book	rb_c10e02	Which trait supports using > in a generic search?	PartialOrd	Display	0	Ordering is the operation the search actually needs.
+rust-the-book	rb_c10e02_point	Can Point<T> with both fields typed T hold an i32 and an f64 together?	Yes	No	1	Both fields must agree on the same concrete T.
+rust-the-book	rb_c10e02_mixup	Can a mixed point keep x from one type and y from another?	No	Yes	1	Separate type parameters let the output describe both field types.
+rust-the-book	rb_c10e02_compile	Are Option<i32> and Option<String> the same concrete type?	Yes	No	1	A generic definition produces distinct types for distinct arguments.
+rust-the-book	rb_c10e03	What lets unrelated article and post types share one summary interface?	Same fields	Trait	1	Each type supplies the behavior the trait requires.
+rust-the-book	rb_c10e03_bounds	What does a Summary bound let a generic function call?	Any field	Summary methods	1	Only the promised behavior is available for every matching type.
+rust-the-book	rb_c10e03_return	Can a function returning impl Summary choose two different concrete return types by branch?	Yes	No	1	The hidden concrete type must be consistent across returning paths.
+rust-the-book	rb_c10e03_conditional	If a method needs T: Display, is it available for every T?	Yes	No	1	The bound applies to the implementation that defines that method.
+rust-the-book	rb_c10e04	Does naming a lifetime make a short-lived input live longer?	Yes	No	1	The annotation describes how borrows relate. It cannot extend storage.
+rust-the-book	rb_c10e04_excerpt	Can a borrowed excerpt safely outlive the text it points into?	No	Yes	0	The excerpt stores a reference to the original text.
+rust-the-book	rb_c10e04_elision	A function has one borrowed input and returns a borrowed slice. Where does elision tie the output?	Always static	That input	1	With one input lifetime the compiler can infer the output relationship.
+rust-the-book	rb_c10e04_methods	In a method with &self and another borrow, which lifetime normally anchors an elided output?	Other argument	Receiver	1	The receiver rule resolves the otherwise ambiguous output lifetime.
+rust-the-book	rb_c10e04_static	Can a string literal be borrowed for the whole program?	No	Yes	1	Its backing text is embedded in the program.
+rust-the-book	rb_c10e05	Does a Display bound decide how long a returned reference lives?	Yes	No	1	Display permits formatting. Lifetime parameters describe borrow relationships.
+rust-the-book	rb_c11e01	What tells the test harness to treat a function as a test?	Its name alone	#[test]	1	The attribute registers a test even when its name does not start with test.
+rust-the-book	rb_c11e01_rectangle	For a strict fit, can two equal-width rectangles pass a width > width check?	Yes	No	1	Equality fails a strict greater-than comparison.
+rust-the-book	rb_c11e01_equality	Does assert_eq! require the expected value on the left?	Yes	No	1	Equality works in either order and the failure report shows both sides.
+rust-the-book	rb_c11e01_message	Which message helps diagnose a missing name in a greeting?	Show the greeting	Say “wrong”	0	Seeing the actual output reveals what the function returned.
+rust-the-book	rb_c11e01_panic	Can a bare should_panic test pass for the wrong panic?	No	Yes	1	An expected message fragment narrows the accepted failure.
+rust-the-book	rb_c11e01_result	Which result makes a Result-returning test fail?	Err	Ok(())	0	A returned error signals failure without a separate assertion.
+rust-the-book	rb_c11e02	Where does printed output normally go in a passing test?	Always displayed	Captured	1	The default test harness captures output. Use --show-output to inspect successful tests.
+rust-the-book	rb_c11e02_selection	Does a test marked ignore run in an ordinary cargo test invocation?	Yes	No	1	Request ignored tests explicitly when you need them.
+rust-the-book	rb_c11e03	Can an external integration test call a private library function directly?	No	Yes	0	Integration tests use the library through its public interface.
+rust-the-book	rb_c12e01	Which argument usually occupies index zero in env::args()?	Program path	Search query	0	The first user-supplied argument follows the executable name.
+rust-the-book	rb_c12e02	What happens if read_to_string encounters invalid UTF-8?	Replaces bad bytes	Returns an error	1	The function promises valid text. Use a byte reader for arbitrary data.
+rust-the-book	rb_c12e03	Where should argument validation live if main needs to stay short?	Config builder	Printing loop	0	A builder can return a validated configuration or a useful error before any search.
+rust-the-book	rb_c12e04	What makes a search function easy to test without a file?	Accept text	Read stdin	0	Passing the contents directly makes the test independent of external input.
+rust-the-book	rb_c12e05	Should a case-insensitive search return the original line or its lowercase comparison copy?	Original line	Lowercase copy	0	Normalize for comparison while preserving the text the reader wants to see.
+rust-the-book	rb_c12e06	Which stream keeps errors out of redirected search results?	stdout	stderr	1	A normal output redirect captures stdout. eprintln! sends diagnostics to stderr.
+rust-the-book	rb_c13e01	If a preference exists, does unwrap_or_else run its fallback closure?	Yes	No	1	The fallback runs only for None.
+rust-the-book	rb_c13e01_types	Can the same closure accept an integer first and a string on its next call?	Yes	No	1	Once inferred, the parameter type is fixed for that closure.
+rust-the-book	rb_c13e01_captures	Which keyword takes captured values into a closure by value?	move	mut	0	A move closure takes ownership of non-Copy captures even when it only reads them.
+rust-the-book	rb_c13e01_sort	Which key puts the narrowest rectangle first in an ascending sort?	Height	Width	1	The key function chooses the value that determines ordering.
+rust-the-book	rb_c13e02	What does next return after a vector iterator runs out?	Last item again	None	1	Each call advances the iterator until it has no items left.
+rust-the-book	rb_c13e02_map	Does creating a map adapter immediately transform every item?	No	Yes	0	The mapping closure runs as a consumer requests items.
+rust-the-book	rb_c13e02_filter	If no shoes match the requested size, what does collecting the filter yield?	An error	Empty vector	1	A filter may produce any number of matching elements, including zero.
+rust-the-book	rb_c13e03	Which iterator operation discards the program name before parsing the query?	count()	next()	1	One next call consumes just one argument. Counting consumes the iterator.
+rust-the-book	rb_c13e04	Is a handwritten loop guaranteed faster than an equivalent iterator chain?	No	Yes	0	The optimizer can produce similar machine code. Measure the workload in a release build.
+rust-the-book	rb_c14e01	Which profile does cargo build --release normally select?	release	dev	0	Cargo uses the release profile settings for that build.
+rust-the-book	rb_c14e02	Does a public re-export give callers another path to the same item?	Yes	No	0	pub use exposes the item at the chosen public path.
+rust-the-book	rb_c14e02_publish	Does this lesson publish a real package to a registry?	Yes	No	1	The example simulates the checks and release steps locally.
+rust-the-book	rb_c14e03	What do members of a normal Cargo workspace share?	Lockfile	One main function	0	Members resolve dependencies together while keeping their own crate roots.
+rust-the-book	rb_c14e04	What can cargo install put on your executable path?	A library alone	A binary	1	Installation looks for executable targets the user can run.
+rust-the-book	rb_c14e05	Which executable can Cargo dispatch for cargo orbit?	cargo-orbit	orbit-cargo	0	External subcommands follow the cargo-name convention.
+rust-the-book	rb_c15e01	What makes a recursive list node have a finite size?	Boxed next node	Inline next node	0	The pointer has a known size even when the chain length varies.
+rust-the-book	rb_c15e02	Which trait supplies the target reference for smart-pointer dereferencing?	Drop	Deref	1	Deref lets the pointer expose a reference to its target.
+rust-the-book	rb_c15e03	How can you release an owned value before its scope ends?	drop(value)	value.drop()	0	The standard drop function takes ownership. Rust reserves the destructor call itself.
+rust-the-book	rb_c15e04	After Rc::clone, how many copies of the underlying allocation exist?	Two	One	1	Cloning the handle adds an owner of the same allocation.
+rust-the-book	rb_c15e05	When does RefCell check the borrowing rules?	Only at compilation	At runtime	1	Conflicting borrow_mut calls can panic even when the code compiled.
+rust-the-book	rb_c15e06	Can a strong Rc cycle keep values alive after external handles disappear?	No	Yes	1	The nodes still count each other as owners.
+rust-the-book	rb_c15e06_weak_parent	What does a Weak link return from upgrade after its target is gone?	A new owner	None	1	A weak reference cannot revive a dropped value.
+rust-the-book	rb_c16e01	Does join guarantee which thread prints first?	No	Yes	0	It waits for completion at the join point. Earlier scheduling can vary.
+rust-the-book	rb_c16e01_move	Can the caller keep using a vector moved into a thread closure?	Yes	No	1	The spawned closure owns the vector until it drops or returns it.
+rust-the-book	rb_c16e02	When does a blocking receiver finish after draining buffered values?	All senders gone	First sender gone	0	An open sender can still produce another message.
+rust-the-book	rb_c16e02_two_senders	Do two producers have a guaranteed global send order?	Yes	No	1	Scheduling determines how their messages interleave.
+rust-the-book	rb_c16e03	What normally releases a mutex lock?	Reading the value	Dropping the guard	1	The guard controls how long exclusive access lasts.
+rust-the-book	rb_c16e03_shared_counter	What allows several threads to own the same locked counter?	Rc	Arc	1	Arc uses atomic reference counting. The mutex protects updates.
+rust-the-book	rb_c16e04	Which trait allows ownership to cross a thread boundary?	Sync	Send	1	Send concerns transferring a value. Sync concerns sharing a reference.
+rust-the-book	rb_c17e01	Does calling an async function immediately run its body?	Yes	No	1	The call creates a future. Polling begins its work.
+rust-the-book	rb_c17e02	Which operation can return as soon as the first page is ready?	Race	Join both	0	A race resolves with the first completion. Joining waits for both results.
+rust-the-book	rb_c17e03	Does joining two futures require two operating system threads?	No	Yes	0	One executor thread can alternate between futures that yield.
+rust-the-book	rb_c17e03_channel	Why must producers and a waiting receiver make progress together?	To exchange messages	To sort messages	0	A receiver awaiting data needs its producers to get time to run.
+rust-the-book	rb_c17e04	Can a long blocking loop delay another future on the same executor thread?	No	Yes	1	The executor can poll other work only when control returns.
+rust-the-book	rb_c17e04_timeout	Which timer should win a race between 50 ms and 200 ms started together?	50 ms	200 ms	0	The shorter deadline normally becomes ready first.
+rust-the-book	rb_c17e05	What does an awaited next call on an exhausted stream yield?	Zero	None	1	The optional result distinguishes the end from a value such as zero.
+rust-the-book	rb_c17e05_take	How many items can take(3) yield from a two-item stream?	Three	Two	1	take sets a maximum. It never pads the source.
+rust-the-book	rb_c17e05_filter	How many values survive an even filter on 1 through 6?	Three	Six	0	Only 2, 4 and 6 satisfy the predicate.
+rust-the-book	rb_c17e06	After returning Pending, what requests another poll when work can advance?	Return value alone	Waker	1	A wake signals the executor to schedule another poll.
+rust-the-book	rb_c17e06_pinned_collection	Can a pinned reference move without moving the future it points to?	No	Yes	1	The handle can move while the pinned target stays at the same address.
+rust-the-book	rb_c17e07	What bridges the background producer and the async consumer?	Channel	Shared call stack	0	Messages travel between execution contexts without sharing a stack.
+rust-the-book	rb_c18e01	When should a cached average change?	When data changes	Only on printing	0	Updating the cache on mutation keeps later reads consistent.
+rust-the-book	rb_c18e01_trait_defaults	Must every implementor rewrite a trait method with a default body?	No	Yes	0	An implementation can inherit the default or override it.
+rust-the-book	rb_c18e02	How can one vector hold buttons and text fields with a shared drawing interface?	Trait objects	One concrete type	0	Each boxed trait object dispatches to the underlying type at runtime.
+rust-the-book	rb_c18e03	Who decides whether a post can reveal its content in the state pattern?	Current state	String length	0	The post delegates behavior to its state object.
+rust-the-book	rb_c18e03_typed_states	Can a draft call a method defined only on a published post?	No	Yes	0	Distinct types let the compiler reject invalid transitions.
+rust-the-book	rb_c19e01	Which value binds to b in let (a, b) = (4, 9)?	9	4	0	Tuple patterns match by position.
+rust-the-book	rb_c19e01_if_let	Does if let Some(3) accept Some(4)?	Yes	No	1	The literal inside the variant must match too.
+rust-the-book	rb_c19e01_for_pattern	What index does enumerate give the first item?	0	1	0	The adapter pairs each item with a zero-based counter.
+rust-the-book	rb_c19e01_while_let	When does while let Ok(value) = receiver.recv() stop?	Receive error	Value equals zero	0	The loop continues for every Ok payload, including zero.
+rust-the-book	rb_c19e01_parameters	Can a function parameter unpack an incoming tuple directly?	Yes	No	0	An irrefutable pattern can bind the tuple fields at the parameter boundary.
+rust-the-book	rb_c19e02	Can plain let Some(x) = value handle an arbitrary Option?	No	Yes	0	None would leave x unbound. Supply a failure path or use a conditional.
+rust-the-book	rb_c19e03	If the first match arm is the literal 3, does 4 enter it?	No	Yes	0	A literal matches that exact value.
+rust-the-book	rb_c19e03_shadowing	Does Some(y) compare its payload with an existing outer y?	Yes	No	1	The pattern introduces a new local binding that shadows the outer name.
+rust-the-book	rb_c19e03_alternatives	Does a pattern offering 1 or 2 accept 2?	Yes	No	0	Either alternative can select the same arm.
+rust-the-book	rb_c19e03_range	Does 1..=5 include 5?	No	Yes	1	The equals sign makes the upper bound inclusive.
+rust-the-book	rb_c19e03_struct	Do named struct fields need to appear in declaration order in a pattern?	Yes	No	1	Field names identify the values even when the pattern rearranges them.
+rust-the-book	rb_c19e03_enum	Can a match arm extract the fields of just one enum variant?	No	Yes	1	The variant check happens before its payload is unpacked.
+rust-the-book	rb_c19e03_nested_enum	Which checks must pass for a nested enum pattern?	Outer only	Outer and inner	1	A nested pattern tests both variant tags.
+rust-the-book	rb_c19e03_tuple_struct	Can a tuple pattern contain a struct pattern?	Yes	No	0	Patterns compose recursively at each position.
+rust-the-book	rb_c19e03_ignore_argument	Does an underscore parameter remove that argument from the call?	No	Yes	0	The caller still supplies the argument. The function ignores it.
+rust-the-book	rb_c19e03_ignore_payload	Does Some(_) bind a name for the payload?	Yes	No	1	The wildcard checks the shape without introducing a variable.
+rust-the-book	rb_c19e03_ignore_tuple	Which value does (_, x, _) capture from (2, 4, 8)?	4	8	0	Each wildcard skips one position.
+rust-the-book	rb_c19e03_preserve_value	Which pattern avoids moving the owned text out of an Option<String>?	Some(_)	Some(_text)	0	A leading underscore suppresses a warning but a named binding can still move the String.
+rust-the-book	rb_c19e03_remaining_fields	What does .. stand for in a struct pattern?	A new field	Remaining fields	1	Only the explicitly listed fields need to be named.
+rust-the-book	rb_c19e03_remaining_tuple	How many .. gaps can one tuple pattern use at the same level?	One	Two	0	Multiple gaps would make the positions between them ambiguous.
+rust-the-book	rb_c19e03_guard	What happens if a pattern fits but its guard is false?	End the match	Try later arms	1	The guard is an additional requirement for selecting that arm.
+rust-the-book	rb_c19e03_guard_outer	How do you compare a payload to an existing outer value?	Reuse its name	Use a guard	1	A fresh binding in a pattern shadows the outer variable. A guard can compare both.
+rust-the-book	rb_c19e03_guard_alternatives	Does a guard after several alternatives apply to all of them?	Yes	Only the last	0	The guard belongs to the whole arm.
+rust-the-book	rb_c19e03_bind_range	What does id @ 3..=7 do when the input is 5?	Binds id to 3	Binds id to 5	1	The range tests the input and @ captures the actual matched value.
+rust-the-book	rb_c20e01	Does creating a raw pointer prove a later dereference is valid?	No	Yes	0	The programmer must still uphold validity, alignment and aliasing requirements at use.
+rust-the-book	rb_c20e01_unsafe_call	Does an unsafe block check the called function’s preconditions at runtime?	No	Yes	0	The caller must establish the conditions documented by the function.
+rust-the-book	rb_c20e01_split_slice	Where does the split index belong when dividing a slice into two halves?	Start of right	End item of left	0	The left range ends just before the split. No element belongs to both.
+rust-the-book	rb_c20e01_ffi	Does declaring a C function guarantee every input is valid?	No	Yes	0	The declaration describes the interface. Callers still need the external contract.
+rust-the-book	rb_c20e01_static	Does unsafe alone synchronize simultaneous writes to a mutable static?	Yes	No	1	Unsafe permits operations but provides no synchronization.
+rust-the-book	rb_c20e01_unsafe_trait	Who must uphold the promises of an unsafe trait implementation?	Implementor	Compiler alone	0	The implementation asserts invariants the compiler cannot fully check.
+rust-the-book	rb_c20e01_union	Does a union store a runtime tag naming its active field?	No	Yes	0	Its fields share storage. The reader must know which interpretation is valid.
+rust-the-book	rb_c20e02	What fixes the value type returned inside Iterator::next?	Item	Self alone	0	The implementation chooses its associated Item type.
+rust-the-book	rb_c20e02_addition	Which trait defines the + operator for two points?	Sum	Add	1	Add specifies the right operand and the result of a single addition.
+rust-the-book	rb_c20e02_unit_addition	Can Add accept a right operand with a different unit type?	Yes	No	0	The implementation chooses the right-hand type and performs the conversion.
+rust-the-book	rb_c20e02_method_names	Two traits define the same method. How can the caller select one?	Qualify the trait	Change import order	0	A qualified call names the intended implementation.
+rust-the-book	rb_c20e02_associated_call	Why name the implementing type for an associated function with no receiver?	No self to infer from	To allocate memory	0	Fully qualified syntax identifies both the trait and its implementor.
+rust-the-book	rb_c20e02_supertrait	If a trait requires Display, must its implementors also satisfy Display?	No	Yes	1	A supertrait makes that ability available to the dependent trait.
+rust-the-book	rb_c20e02_wrapper	How can a crate provide Display for a foreign collection?	Foreign impl directly	Local wrapper	1	The wrapper supplies a local type for the trait implementation.
+rust-the-book	rb_c20e03	Which keeps meters and seconds distinct during type checking?	Newtypes	Aliases	0	Wrapping values creates distinct types even when the inner numbers match.
+rust-the-book	rb_c20e03_private_storage	Can a wrapper keep its underlying map private?	No	Yes	1	A private field lets the wrapper expose only selected operations.
+rust-the-book	rb_c20e03_alias	Does a type alias create a distinct type?	No	Yes	0	An alias gives the same type another spelling.
+rust-the-book	rb_c20e03_thunk	Does naming a long callable type change its runtime behavior?	No	Yes	0	The alias shortens the signature while keeping the same representation.
+rust-the-book	rb_c20e03_result	What can a one-parameter Result alias fix in advance?	Success value	Error type	1	The alias can supply the error type while leaving the success type generic.
+rust-the-book	rb_c20e03_never	Why can continue appear beside a value-producing match arm?	It produces zero	It never returns here	1	The diverging branch leaves the iteration without supplying a value.
+rust-the-book	rb_c20e03_dst	Can a local &str have a known size when the text length varies?	No	Yes	1	The reference carries a pointer and length. The bytes live elsewhere.
+rust-the-book	rb_c20e04	Can a named function fit a matching fn pointer parameter?	Yes	No	0	A function item can coerce to a compatible function pointer.
+rust-the-book	rb_c20e04_generic_callable	Which can also accept a closure that captures an immutable offset?	Plain fn pointer	Fn bound	1	A capturing closure needs storage for its environment.
+rust-the-book	rb_c20e04_map_function	Can map accept a suitable named function without a closure wrapper?	No	Yes	1	The function item already supplies the required call behavior.
+rust-the-book	rb_c20e04_constructor	Can a tuple-like enum variant act as a constructor in map?	Yes	No	0	The constructor takes a payload and returns the corresponding variant.
+rust-the-book	rb_c20e04_return_closure	How can a returned closure keep a local number after its creator returns?	Borrow the local	Capture by value	1	A move closure can own its captured data.
+rust-the-book	rb_c20e04_boxed_closures	Why box different closures behind dyn Fn?	Different syntax only	Different types	1	Each closure has a distinct anonymous type, even with matching signatures.
+rust-the-book	rb_c20e05	Which macro repetition permits zero or more matches?	+	*	1	The plus form requires at least one match.
+rust-the-book	rb_c20e05_arms	If two macro arms match, which arm expands?	Last matching	First matching	1	The macro checks rules in source order.
+rust-the-book	rb_c20e05_generate_impl	When does a macro generate a trait implementation?	At first call	During compilation	1	Expansion produces Rust code before the program runs.
+rust-the-book	rb_c21e01	If one handler sleeps in a single-threaded server, what happens to the next request?	It waits	It runs in parallel	0	The accept loop cannot handle the next request until the current work returns.
+rust-the-book	rb_c21e02	Can a fast request finish before an earlier slow one with multiple workers?	Yes	No	0	An available worker may handle the fast request while another is busy.
+rust-the-book	rb_c21e03	What should happen before joining workers waiting on a job channel?	Keep senders open	Close senders	1	Closing the channel lets waiting workers finish once queued jobs are drained.
+gpui-fundamentals	g1e01	What keeps the root view alive beyond the window callback?	Local variable alone	Entity handle	1	The window holds a handle to state managed by the application.
+gpui-fundamentals	g1e02	As the window grows, which area should absorb the spare width?	Fixed sidebar	Main panel	1	The flexible child takes the remaining space after the sidebar.
+gpui-fundamentals	g1e03	Why name a color by its role instead of its hex value?	Change it centrally	Make it brighter	0	Every surface using the same role follows one theme change.
+gpui-fundamentals	g1e04	Which rows should get a warning badge?	Every row	Rows with alerts	1	The rendering condition is evaluated separately for each item.
+gpui-fundamentals	g2e01	After changing a selection, what tells GPUI to refresh the view?	cx.notify()	Another click	0	Notification tells GPUI that the rendered result may have changed.
+gpui-fundamentals	g2e02	Where should the list and count read their shared state?	Same store	Separate copies	0	A single state source keeps the count consistent with the rows.
+gpui-fundamentals	g2e03	How can the feed distinguish selecting a row from toggling it?	Row index alone	Typed event	1	One row can be the subject of several different actions.
+gpui-fundamentals	g2e04	Which setting belongs at application scope?	Hover on one row	Shared display mode	1	A preference that affects many views needs a common owner.
+gpui-fundamentals	g3e01	Can three badge tones share one component?	No	Yes	1	A tone parameter selects styling while the structure stays the same.
+gpui-fundamentals	g3e02	Why give the header a slot?	Accept custom content	Fix its text	0	Callers can supply a different accessory without rewriting the card.
+gpui-fundamentals	g3e03	Two switches change together by accident. What should you inspect first?	State and IDs	Font weight	0	Distinct controls need independent state and stable identities.
+gpui-fundamentals	g3e04	Which pane should keep usable space as the window narrows?	Center	Both side panes	0	The breakpoints trade peripheral detail for room to work.
+gpui-fundamentals	g4e01	Should clicking a menu item also activate a button behind it?	Yes	No	1	The overlay must intercept input in the area it covers.
+gpui-fundamentals	g4e02	A trigger sits near the edge. What should constrain its popover?	Text width alone	Window bounds	1	Anchoring needs to account for available space around the trigger.
+gpui-fundamentals	g4e03	After canceling a confirmation, where should focus return?	Hidden dialog	Previous control	1	Restoring the saved focus lets the user continue their original task.
+gpui-fundamentals	g4e04	A queue holds three messages. What leaves when a fourth arrives?	Oldest	Newest	0	The queue evicts its oldest entry to make room.
+gpui-fundamentals	g5e01	What should the focus ring identify?	Keyboard target	Nearest pointer	0	Focus and hover can belong to different panes.
+gpui-fundamentals	g5e02	Why route an action through the focus path?	Use current context	Broadcast to all	0	The focused region gets a chance to interpret the command.
+gpui-fundamentals	g5e03	Which key dismisses the palette without executing a command?	Enter	Escape	1	Enter activates the selected result. Escape cancels the interaction.
+gpui-fundamentals	g5e04	When should a parent block a locked child shortcut?	Capture phase	After child acts	0	Capture reaches the parent before the target handles the key.
+gpui-fundamentals	g6e01	After resizing a canvas, what should determine the center?	Current bounds	Startup width	0	The paint callback receives the area assigned by the current layout.
+gpui-fundamentals	g6e02	A spike exceeds the chart height. Which value decides its warning state?	Original sample	Clipped height	0	Clamping the drawing should preserve the meaning of the data.
+gpui-fundamentals	g6e03	What should happen when a pointer maps past the final sample?	Read past the end	Clamp the index	1	The last valid index is one less than the sample count.
+gpui-fundamentals	g6e04	What prevents an animation jumping after a long pause?	Reset time baseline	Count paused time	0	Resume with a fresh timestamp so paused time adds no movement.
+gpui-fundamentals	g7e01	Why can a 10,000-row log still scroll efficiently?	Paint all rows	Build visible rows	1	A virtual list asks for a small range of rows around the viewport.
+gpui-fundamentals	g7e02	A reader scrolls up to inspect a log. Should new rows move the view?	No	Yes	0	Suspend automatic following until the reader returns to the end.
+gpui-fundamentals	g7e03	A canceled sync finishes late. Should its result replace current data?	Yes	No	1	Check which job is current before committing the result.
+gpui-fundamentals	g7e04	An old search finishes last. Which results belong on screen?	Newest query	Last response	0	Debounce reduces requests. A generation check protects against out-of-order completion.
+gpui-fundamentals	g8e01	What should determine the hit area of a custom meter?	Laid-out bounds	Value percentage	0	The full control remains interactive even when the fill falls to zero.
+gpui-fundamentals	g8e02	Should moving one window move the other just because they share data?	No	Yes	0	Shared model state and independent window geometry serve different purposes.
+gpui-fundamentals	g8e03	Can a reducer test run without opening a desktop window?	Yes	No	0	A pure state transition only needs the input state and the action.
+gpui-fundamentals	g8e04	A background update arrives while a user filters logs. What should remain stable?	Every log value	Focus and scroll	1	New data can appear without disrupting the interaction in progress.
+wgpu-graphics	w1e01	Does creating an Instance draw into a window?	No	Yes	0	The instance gives access to graphics backends. Drawing requires further setup.
+wgpu-graphics	w1e02	Which object identifies the available GPU and backend?	Queue	Adapter	1	The adapter exposes device information. The queue receives work.
+wgpu-graphics	w1e03	What should happen when a resize reports zero height?	Skip configuration	Use zero height	0	Wait for a usable surface size before reconfiguring.
+wgpu-graphics	w1e04	Can a render pass produce a solid background without drawing geometry?	Yes	No	0	The clear operation initializes the attachment before any draw calls.
+wgpu-graphics	w2e01	Is creating a shader module enough to draw a triangle?	Yes	No	1	The pipeline must use the entry points and a pass must issue a draw.
+wgpu-graphics	w2e02	Where do the first three vertex positions come from?	Texture pixels	Shader indices	1	The vertex shader uses the supplied index to choose a position.
+wgpu-graphics	w2e03	What produces colors between the three corners?	Interpolation	Extra vertices	0	The rasterizer interpolates the vertex outputs across the triangle.
+wgpu-graphics	w2e04	Which input can keep grid spacing measured in screen pixels?	Fragment position	Vertex index	0	Fragment position provides window coordinates at each sample.
+wgpu-graphics	w3e01	What tells the pipeline how far apart vertex records are?	Index count	Array stride	1	The stride is the byte distance between consecutive records.
+wgpu-graphics	w3e02	How many triangle-list indices describe six triangles?	7	18	1	Each triangle needs three indices even when several refer to the same vertex.
+wgpu-graphics	w3e03	What does adding sides to a regular polygon change?	Perimeter detail	Pixel resolution	0	More edges approximate the circular outline more closely.
+wgpu-graphics	w3e04	Which command restricts drawing to an exact pixel rectangle?	Clear color	Scissor	1	A scissor discards fragments outside its rectangle.
+wgpu-graphics	w4e01	Where can the CPU update time for every frame?	Shader source	Uniform buffer	1	Writing the buffer changes input data without rebuilding the shader.
+wgpu-graphics	w4e02	Which filter keeps checkerboard edges crisp when magnified?	Nearest	Linear	0	Nearest selects one texel instead of blending neighbors.
+wgpu-graphics	w4e03	For a translucent overlay, what should be drawn first?	Background	Overlay	0	Alpha blending combines the incoming overlay with the existing destination.
+wgpu-graphics	w4e04	Two meshes share a camera but use different materials. Which group can stay bound?	Material	Scene	1	Separate bindings let the material change while the camera stays in place.
+wgpu-graphics	w5e01	What projection input changes when the viewport gets wider?	Vertex count	Aspect ratio	1	The projection must reflect the new width relative to height.
+wgpu-graphics	w5e02	Which property determines the front face of a triangle?	Color	Winding	1	Vertex order sets the facing used by the culling rule.
+wgpu-graphics	w5e03	Which attachment lets a nearer cube hide a farther one?	Depth	Color alone	0	A depth comparison can reject the farther fragment even when drawn later.
+wgpu-graphics	w5e04	Which camera input changes the orbit radius?	Scroll	Horizontal drag	0	The zoom control changes distance. Dragging changes the viewing angles.
+wgpu-graphics	w6e01	When a normal points away from the light, what is its clamped diffuse term?	One	Zero	1	A negative dot product is clamped to zero. Ambient light can remain.
+wgpu-graphics	w6e02	Which alignment gives a strong Blinn-Phong highlight?	Normal and half-vector	Two edges	0	The half-vector lies between the light direction and the view direction.
+wgpu-graphics	w6e03	As distance grows, what happens to the shader’s attenuation factor?	It decreases	It increases	0	Both distance terms increase the denominator. The ambient term remains independent of distance.
+wgpu-graphics	w6e04	Where is a Fresnel rim strongest?	Face-on center	Grazing angles	1	The effect rises where the view direction runs nearly parallel to the surface.
+wgpu-graphics	w7e01	Do 120 copies of the same mesh require 120 separate draw calls?	No	Yes	0	Instancing supplies different per-instance data in one draw.
+wgpu-graphics	w7e02	What does resolving a multisampled target produce?	Four windows	One value per pixel	1	The resolve combines multiple samples into a single-sample image.
+wgpu-graphics	w7e03	How many groups of 64 cover 120 instances?	One	Two	1	The second group covers the remaining 56. Guard the eight extra invocations.
+wgpu-graphics	w7e04	Why render the scene into a texture before post-processing?	Skip rendering	Sample the image	1	The second pass needs the first pass’s pixels as input.
+wgpu-graphics	w8e01	If a parent moves, what happens to a child with an unchanged local offset?	Stays fixed	Moves with parent	1	The child world transform includes the parent transform.
+wgpu-graphics	w8e02	A picking ray hits two visible objects. Which positive hit is closest?	Smaller distance	Larger distance	0	The smallest positive intersection lies first along the ray.
+wgpu-graphics	w8e03	Why cap the time step after a long frame?	Add more objects	Limit sudden jumps	1	A large elapsed time would otherwise advance the simulation too far at once.
+wgpu-graphics	w8e04	After orbiting the camera, what should a click ray use?	Current view	Startup view	0	The screen coordinate must be unprojected through the camera that drew the scene.
+line-ledger	line-ledger-read	The file already ends with a newline. Which macro preserves the exact ending?	println!	print!	1	Adding another newline would leave a blank line after the final row.
+line-ledger	line-ledger-summarize	A blank first line precedes a bad quantity. Which line should the error report?	1	2	1	Count original file lines before skipping blanks so the reader can find the problem.
+line-ledger	line-ledger-finish	No path was passed. Which file should the exported program try?	Cargo.toml	supplies.txt	1	The default input keeps the bundled example usable without arguments.

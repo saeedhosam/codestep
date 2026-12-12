@@ -172,6 +172,33 @@ impl CodeStepApp {
                     .overflow_y_scrollbar()
                     // Changing hint level brings the newly revealed hint into view.
                     .id((spec.id, shown * 2 + usize::from(tests_open)))
+                    .when(spec.id.starts_with("rb_c4"), |brief| {
+                        let earned = self.all_progress.workshop.mastered.contains(spec.id);
+                        brief.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(crate::lesson_illustration::emblem(
+                                    if earned {
+                                        colors.success
+                                    } else {
+                                        colors.warning
+                                    },
+                                    64.,
+                                ))
+                                .child(section(
+                                    if earned {
+                                        "Workshop • previously solved"
+                                    } else if spec.id == "rb_c4_boss_dispatch" {
+                                        "Workshop • optional boss"
+                                    } else {
+                                        "Workshop • build"
+                                    },
+                                    colors.muted,
+                                )),
+                        )
+                    })
                     .child(
                         stack()
                             .gap_2()

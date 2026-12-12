@@ -136,7 +136,7 @@ rb_c16e03_shared_counter	Expect `Result: 10` after all 10 handles join; each thr
 rb_c16e04	Expect `Shared counter: 1` alongside `Rc stays on the main thread: 5`, contrasting thread-safe `Arc<Mutex<i32>>` with single-threaded `Rc`.
 rb_c17e01	Both lines print Some("Page at ...") after block_on polls each future. Creating a future does nothing by itself; the executor drives both the async fn and the explicit impl Future to completion.
 rb_c17e02	Look for https://fast.example winning the race with 'Fast Page'. Because select resolves as soon as the 10 ms branch completes, the slower 30 ms future is dropped without printing.
-rb_c17e03	Notice the output strictly alternates between the first and second tasks (1, 1, 2, 2, 3, 3). Fair join polls both futures in lockstep on one thread rather than spawning OS threads.
+rb_c17e03	Trace each task from 1 to 3. Both futures must finish before the join returns. Their yields let the executor switch between them, but joining alone does not guarantee strict alternation.
 rb_c17e03_channel	Watch 'hi', 'more', 'from', 'the', and 'messages' interleave as the two senders and receiver run concurrently. Once both moved senders drop, the receive loop drains the queue and exits.
 rb_c17e04	Notice 'a' and 'b' alternate across 5 ms blocking chunks until 'a' finishes first. As soon as select returns the winner, 'b' is dropped and never prints "'b' finished."
 rb_c17e04_timeout	Expect "Failed after 50ms": the 50 ms timer wins the race against the 200 ms slow future. Try lowering the sleep below 50 ms to exercise the Ok branch.

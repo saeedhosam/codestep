@@ -1,20 +1,51 @@
 use gpui::{App, Bounds, Pixels, Size, px, size};
 
 /// Minimum window dimensions that keep the editor, topbar, and overlays usable.
-pub const MIN_WINDOW_SIZE: Size<Pixels> = size(px(760.0), px(520.0));
+pub const MIN_WINDOW_SIZE: Size<Pixels> = size(px(640.0), px(520.0));
 
 /// Width below which the right Lore sidebar automatically collapses on resize.
-pub const LORE_AUTOCOLLAPSE_WIDTH: f32 = 1120.0;
+pub const LORE_AUTOCOLLAPSE_WIDTH: f32 = 840.0;
 /// Width below which opening one sidebar automatically closes the other.
 pub const SINGLE_SIDEBAR_WIDTH: f32 = 960.0;
 /// Width below which the left Project sidebar automatically collapses on resize.
-pub const PROJECT_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
+pub const PROJECT_AUTOCOLLAPSE_WIDTH: f32 = 1120.0;
 pub const EDITOR_MIN_WIDTH: f32 = 320.0;
 pub const LORE_MIN_WIDTH: f32 = 180.0;
 pub const LORE_MAX_WIDTH: f32 = 420.0;
 pub const PREVIEW_MIN_WIDTH: f32 = 260.0;
 pub const PREVIEW_MAX_WIDTH: f32 = 560.0;
-pub const PREVIEW_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
+
+/// Keep user choices separate from temporary constraints imposed by a tiled window.
+#[derive(Default, Clone, Copy)]
+pub struct DockPreferences {
+    files: Option<bool>,
+    notes: Option<bool>,
+    files_first: bool,
+}
+
+impl DockPreferences {
+    pub fn set_files(&mut self, visible: bool) {
+        self.files = Some(visible);
+        self.files_first = visible;
+    }
+    pub fn set_notes(&mut self, visible: bool) {
+        self.notes = Some(visible);
+        self.files_first = !visible;
+    }
+    pub fn visible(self, width: f32, scale: f32, preview_width: f32) -> (bool, bool) {
+        let usable = (width - preview_width) / scale.max(1.);
+        // A newly opened preview occupies the side lane in a narrow tile.
+        if preview_width > 0. && usable < LORE_AUTOCOLLAPSE_WIDTH {
+            return (false, false);
+        }
+        let files = self.files.unwrap_or(usable >= PROJECT_AUTOCOLLAPSE_WIDTH);
+        let notes = self.notes.unwrap_or(usable >= LORE_AUTOCOLLAPSE_WIDTH);
+        if files && notes && usable < SINGLE_SIDEBAR_WIDTH {
+            return (self.files_first, !self.files_first);
+        }
+        (files, notes)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScreenTier {
@@ -160,8 +191,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tile_resize_preserves_manual_choices_and_restores_auto_panels() {
+        let mut dock = DockPreferences::default();
+        for (width, expected) in [
+            (1900., (true, true)),
+            (944., (false, true)),
+            (640., (false, false)),
+            (1900., (true, true)),
+        ] {
+            assert_eq!(dock.visible(width, 1., 0.), expected);
+        }
+        assert_eq!(dock.visible(944., 1., 340.), (false, false));
+        assert_eq!(dock.visible(1440., 1.5, 0.), (false, true));
+        dock.set_files(true);
+        assert_eq!(dock.visible(944., 1., 0.), (true, false));
+        dock.set_notes(true);
+        assert_eq!(dock.visible(944., 1., 0.), (false, true));
+        dock.set_files(false);
+        assert_eq!(dock.visible(1900., 1., 0.), (false, true));
+        dock.set_notes(false);
+        assert_eq!(dock.visible(1900., 1., 0.), (false, false));
+    }
+
+    #[test]
     fn metrics_fit_inside_all_common_screen_sizes() {
         let viewports = [
+            (640.0, 520.0, ScreenTier::Compact),
             (760.0, 520.0, ScreenTier::Compact),
             (800.0, 600.0, ScreenTier::Compact),
             (1024.0, 640.0, ScreenTier::Compact),

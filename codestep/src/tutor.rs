@@ -1,6 +1,7 @@
 //! Checkpoint guidance for bundled courses.
 mod book;
 mod gpui;
+pub(crate) mod recall;
 mod wgpu;
 
 use crate::curriculum::{DEFAULT_GPUI_COURSE_SLUG, DEFAULT_WGPU_COURSE_SLUG, TokenNote};
@@ -200,7 +201,7 @@ impl CheckpointRegion {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NativeIllustration {
-    BorrowTimeline,
+    Workshop(&'static str),
 }
 
 pub(crate) struct Guidance {

@@ -47,9 +47,8 @@ use gpui_component::text::{MarkdownExtensions, TextView};
 use gpui_component::{IconName, Root, Sizable as _, WindowExt as _, h_resizable, resizable_panel};
 use gpui_platform::application;
 use layout::{
-    EDITOR_MIN_WIDTH, LORE_AUTOCOLLAPSE_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE,
-    PREVIEW_AUTOCOLLAPSE_WIDTH, PREVIEW_MAX_WIDTH, PREVIEW_MIN_WIDTH, PROJECT_AUTOCOLLAPSE_WIDTH,
-    SINGLE_SIDEBAR_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
+    EDITOR_MIN_WIDTH, LORE_MIN_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PREVIEW_MAX_WIDTH,
+    PREVIEW_MIN_WIDTH, ScreenTier, editor_gutter_metrics, initial_window_bounds,
 };
 use preview::{LivePreviewSnapshot, PreviewAction, PreviewCheckStatus, PreviewView};
 use selection::{Cell, CodeSelection};
@@ -156,7 +155,8 @@ pub(crate) struct CodeStepApp {
     checkpoint_pause: tutor::CheckpointPause,
     checkpoint_focus: FocusHandle,
     book_full: bool,
-    illustration_replay: Option<lesson_illustration::Replay>,
+    workshop: lesson_illustration::Workshop,
+    recall_choice: Option<usize>,
     run_task: Option<Task<()>>,
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
@@ -192,7 +192,7 @@ pub(crate) struct CodeStepApp {
     code_scroll: ScrollHandle,
     pub(crate) pending_scroll_sync: bool,
     pending_terminal_scroll: bool,
-    last_viewport_width: f32,
+    dock: layout::DockPreferences,
 }
 
 fn build_lesson_sessions(
@@ -461,7 +461,8 @@ impl CodeStepApp {
             checkpoint_pause: tutor::CheckpointPause::default(),
             checkpoint_focus: cx.focus_handle(),
             book_full: false,
-            illustration_replay: None,
+            workshop: Default::default(),
+            recall_choice: None,
             run_task: None,
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
@@ -497,7 +498,7 @@ impl CodeStepApp {
             code_scroll: ScrollHandle::new(),
             pending_scroll_sync: true,
             pending_terminal_scroll: false,
-            last_viewport_width: 0.0,
+            dock: Default::default(),
         };
         #[cfg(feature = "desktop-smoke")]
         let smoke = storage::desktop_smoke_data_dir().is_some();
@@ -540,16 +541,17 @@ impl CodeStepApp {
         cx.notify();
     }
 
-    fn collapse_sidebars_for_docked_preview(&mut self) {
-        if !self.preview_docked || self.last_viewport_width <= 0.0 {
-            return;
+    fn show_notes(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.dock.set_notes(true);
+        let metrics = LayoutMetrics::from_viewport(window.viewport_size());
+        let (_, notes_fit) =
+            self.dock
+                .visible(metrics.vp_w, self.app_scale(), metrics.preview_docked_w);
+        if self.preview_docked && !notes_fit {
+            self.preview_docked = false;
+            self.sync_preview_dock_state(cx);
         }
-        if self.last_viewport_width < SINGLE_SIDEBAR_WIDTH {
-            self.sidebar_open = false;
-            self.lore_open = false;
-        } else if self.last_viewport_width < 1360.0 && self.sidebar_open && self.lore_open {
-            self.sidebar_open = false;
-        }
+        self.pending_scroll_sync = true;
     }
 
     pub(crate) fn toggle_docked_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -562,7 +564,6 @@ impl CodeStepApp {
         } else {
             self.preview_docked = !self.preview_docked;
         }
-        self.collapse_sidebars_for_docked_preview();
         self.sync_preview_dock_state(cx);
         if self.preview_docked {
             self.sync_live_preview(cx);
@@ -955,7 +956,7 @@ impl CodeStepApp {
                             *existing = bundle;
                         } else {
                             view.installed_courses.push(bundle);
-                            view.installed_courses.sort_by(|a, b| a.title.cmp(&b.title));
+                            courses::sort_courses(&mut view.installed_courses);
                         }
                     }
                     Err(err) => {
@@ -980,7 +981,7 @@ impl CodeStepApp {
                     Self::compute_course_progress(&bundle, &self.all_progress),
                 );
                 self.installed_courses.push(bundle);
-                self.installed_courses.sort_by(|a, b| a.title.cmp(&b.title));
+                courses::sort_courses(&mut self.installed_courses);
             }
             if self.active_course.as_ref().is_some_and(|c| c.slug == slug) {
                 self.stop_gpui_app();
@@ -1137,10 +1138,11 @@ impl CodeStepApp {
         self.stop_gpui_app();
         self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
-        let resume_challenge = saved_course
-            .selected_challenge
-            .as_deref()
-            .and_then(|id| challenge::entries(&course).find(|e| e.spec.id == id));
+        let resume_challenge = saved_course.selected_challenge.as_deref().and_then(|id| {
+            challenge::entries(&course)
+                .chain(challenge::workshop_boss(&course))
+                .find(|e| e.spec.id == id)
+        });
         self.challenge.close();
         self.challenge
             .drafts
@@ -1150,7 +1152,8 @@ impl CodeStepApp {
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
         self.book_full = false;
-        self.illustration_replay = None;
+        self.workshop = Default::default();
+        self.recall_choice = None;
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -1177,7 +1180,6 @@ impl CodeStepApp {
         let lesson = self.current_lesson().clone();
         self.preview_docked = supports_preview
             && PreviewView::should_auto_open_live_preview(&lesson.id, selected_chapter);
-        self.collapse_sidebars_for_docked_preview();
         self.preview_view.update(cx, |v, cx| {
             v.set_lesson(
                 selected_chapter,
@@ -1653,7 +1655,8 @@ impl CodeStepApp {
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
         self.book_full = false;
-        self.illustration_replay = None;
+        self.workshop = Default::default();
+        self.recall_choice = None;
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -1684,7 +1687,6 @@ impl CodeStepApp {
         let next_lesson_subtitle = next_lesson.subtitle.clone();
         self.preview_docked = supports_preview
             && PreviewView::should_auto_open_live_preview(&next_lesson_id, chapter_idx);
-        self.collapse_sidebars_for_docked_preview();
         self.preview_view.update(cx, |v, cx| {
             v.set_lesson(
                 chapter_idx,
@@ -2165,6 +2167,16 @@ impl CodeStepApp {
             return;
         }
         if self.handle_lesson_navigation(event, window, cx) {
+            return;
+        }
+        if !event.is_held
+            && self.focus_handle.is_focused(window)
+            && !self.preview_open
+            && self.viewing_file.is_none()
+            && !self.settings_open
+            && self.recall_key(&event.keystroke, cx)
+        {
+            cx.stop_propagation();
             return;
         }
         let mods = &event.keystroke.modifiers;
@@ -2893,6 +2905,7 @@ impl CodeStepApp {
         matched: usize,
         errors: usize,
         is_readonly: bool,
+        compact: bool,
     ) -> impl IntoElement {
         let app_colors = self.app_palette();
         let pct = matched
@@ -2900,7 +2913,7 @@ impl CodeStepApp {
             .checked_div(total)
             .unwrap_or(0)
             .min(100);
-        let line_pos = (!is_readonly)
+        let line_pos = (!is_readonly && !compact)
             .then(|| {
                 self.active_session()
                     .map(|s| format!("Ln {}, Col {}", s.cursor_line + 1, s.cursor_col + 1))
@@ -2915,7 +2928,11 @@ impl CodeStepApp {
             .gap_y_1()
             .text_xs()
             .text_color(rgb(app_colors.muted))
-            .when(total > 0, |row| {
+            .when(
+                compact && total > 0 && errors == 0 && !build_errors,
+                |row| row.child(format!("{pct}%")),
+            )
+            .when(!compact && total > 0, |row| {
                 row.child(
                     div()
                         .flex()
@@ -2933,13 +2950,24 @@ impl CodeStepApp {
                         .child(format!("{pct}% matched")),
                 )
             })
-            .when(errors > 0, |row| {
+            .when(compact && (errors > 0 || build_errors), |row| {
+                row.child(
+                    div()
+                        .text_color(rgb(app_colors.error))
+                        .child(if build_errors {
+                            "Build error".to_owned()
+                        } else {
+                            format!("{errors} err")
+                        }),
+                )
+            })
+            .when(!compact && errors > 0, |row| {
                 row.child(div().text_color(rgb(app_colors.error)).child(format!(
                     "{errors} typing {}",
                     if errors == 1 { "error" } else { "errors" }
                 )))
             })
-            .when(build_errors, |row| {
+            .when(!compact && build_errors, |row| {
                 row.child(
                     div()
                         .text_color(rgb(app_colors.error))
@@ -3026,6 +3054,10 @@ impl CodeStepApp {
         if self.checkpoint_pause.active().is_none() {
             return false;
         }
+        if !event.is_held && self.handle_workshop_key(&event.keystroke, cx) {
+            cx.stop_propagation();
+            return true;
+        }
         if !event.is_held && self.handle_lesson_navigation(event, window, cx) {
             cx.stop_propagation();
             return true;
@@ -3088,21 +3120,6 @@ impl CodeStepApp {
                             .mb_2()
                             .child(guidance.cue.clone()),
                     )
-                    .child(crate::lore::render_lore_with_style(
-                        "checkpoint-reading-markdown",
-                        &guidance.note,
-                        false,
-                        crate::lore::LoreStyle {
-                            text: app_colors.text,
-                            muted: app_colors.muted,
-                            dim: app_colors.muted,
-                            code: app_colors.info,
-                            quote: app_colors.accent,
-                            warm: app_colors.warning,
-                            mono: self.code_font_family,
-                            radius: 0.0,
-                        },
-                    ))
                     .when_some(guidance.illustration, |note, kind| {
                         note.child(self.render_lesson_illustration(
                             kind,
@@ -3110,7 +3127,27 @@ impl CodeStepApp {
                             window,
                             cx,
                         ))
-                    }),
+                    })
+                    .when(
+                        guidance.illustration.is_none() || self.workshop.revealed(),
+                        |note| {
+                            note.child(crate::lore::render_lore_with_style(
+                                "checkpoint-reading-markdown",
+                                &guidance.note,
+                                false,
+                                crate::lore::LoreStyle {
+                                    text: app_colors.text,
+                                    muted: app_colors.muted,
+                                    dim: app_colors.muted,
+                                    code: app_colors.info,
+                                    quote: app_colors.accent,
+                                    warm: app_colors.warning,
+                                    mono: self.code_font_family,
+                                    radius: 0.0,
+                                },
+                            ))
+                        },
+                    ),
             )
             .child(
                 div()
@@ -3321,24 +3358,17 @@ impl CodeStepApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let app_colors = self.app_palette();
-        // Smart auto-collapse when opening or resizing across narrow breakpoints,
-        // without overriding manual user toggles within the same width band.
-        let prev_w = self.last_viewport_width;
-        let cur_w = metrics.vp_w;
-        if (prev_w == 0.0 || prev_w >= LORE_AUTOCOLLAPSE_WIDTH) && cur_w < LORE_AUTOCOLLAPSE_WIDTH {
-            self.lore_open = false;
-        }
-        if (prev_w == 0.0 || prev_w >= PROJECT_AUTOCOLLAPSE_WIDTH)
-            && cur_w < PROJECT_AUTOCOLLAPSE_WIDTH
-        {
-            self.sidebar_open = false;
-        }
-        if prev_w >= PREVIEW_AUTOCOLLAPSE_WIDTH && cur_w < PREVIEW_AUTOCOLLAPSE_WIDTH {
-            self.preview_docked = false;
-            self.sync_preview_dock_state(cx);
-        }
-        self.last_viewport_width = cur_w;
-        self.collapse_sidebars_for_docked_preview();
+        let preview_width = if self.preview_docked && !self.preview_open {
+            metrics.preview_docked_w
+        } else {
+            0.
+        };
+        (self.sidebar_open, self.lore_open) =
+            self.dock
+                .visible(metrics.vp_w, self.app_scale(), preview_width);
+        let preview_collapses_files = preview_width > 0.
+            && (metrics.vp_w - preview_width) / self.app_scale().max(1.)
+                < layout::LORE_AUTOCOLLAPSE_WIDTH;
 
         if self.pending_trigger_run {
             self.pending_trigger_run = false;
@@ -3409,7 +3439,6 @@ impl CodeStepApp {
                 line_elements.push(self.render_line(session, line_idx, line, rail, metrics, cx));
             }
         }
-        let narrow_exclusive = cur_w < SINGLE_SIDEBAR_WIDTH;
 
         let editor_palette = chrome::editor_palette(self.all_progress.app_theme());
         let code_card = div()
@@ -3494,12 +3523,8 @@ impl CodeStepApp {
                                         .accessibility_label("Show this checkpoint in Book Notes")
                                         .tooltip(guide.cue.clone())
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.lore_open = true;
+                                            this.show_notes(window, cx);
                                             this.book_full = false;
-                                            if narrow_exclusive {
-                                                this.sidebar_open = false;
-                                            }
-                                            this.pending_scroll_sync = true;
                                             window.focus(&this.focus_handle, cx);
                                             cx.notify();
                                         })),
@@ -3813,9 +3838,8 @@ impl CodeStepApp {
                                     .icon(IconName::FolderOpen)
                                     .child(dock_label("Files", self.sidebar_open, app_colors))
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.sidebar_open = !this.sidebar_open;
-                                        if this.sidebar_open && narrow_exclusive {
-                                            this.lore_open = false;
+                                        this.dock.set_files(!this.sidebar_open);
+                                        if preview_collapses_files {
                                             this.preview_docked = false;
                                             this.sync_preview_dock_state(cx);
                                         }
@@ -3830,13 +3854,12 @@ impl CodeStepApp {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::BookOpen)
-                                    .child(dock_label("Book", self.lore_open, app_colors))
+                                    .child(dock_label("Notes", self.lore_open, app_colors))
                                     .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.lore_open = !this.lore_open;
-                                        if this.lore_open && narrow_exclusive {
-                                            this.sidebar_open = false;
-                                            this.preview_docked = false;
-                                            this.sync_preview_dock_state(cx);
+                                        if this.lore_open {
+                                            this.dock.set_notes(false);
+                                        } else {
+                                            this.show_notes(window, cx);
                                         }
                                         this.pending_scroll_sync = true;
                                         window.focus(&this.focus_handle, cx);
@@ -3877,7 +3900,14 @@ impl CodeStepApp {
                                 )
                             }),
                     )
-                    .child(self.render_lesson_status(total, matched, errors, is_readonly)),
+                    .child(self.render_lesson_status(
+                        total,
+                        matched,
+                        errors,
+                        is_readonly,
+                        metrics.vp_w / self.app_scale()
+                            < if supports_live_preview { 800. } else { 640. },
+                    )),
             )
             .when(self.preview_open, |el| {
                 el.child(self.render_preview_overlay(metrics, cx))

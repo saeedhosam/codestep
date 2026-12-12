@@ -395,17 +395,26 @@ impl CodeStepApp {
     ) -> impl IntoElement {
         let app_colors = self.app_palette();
         let is_rust_book = self.active_course().slug == "rust-the-book";
-        let course_title = self.active_course().title.clone();
+        let chapter = self.current_chapter();
         let popups_enabled = self.all_progress.checkpoint_popups_enabled();
         let showing_checkpoint = !self.book_full && tutor.is_some();
         let checkpoint_note = tutor
             .filter(|_| showing_checkpoint)
             .map(crate::tutor::Guidance::book_note);
-        let illustration = tutor
-            .filter(|_| showing_checkpoint)
-            .and_then(|guide| guide.illustration);
+        let illustration = is_rust_book
+            .then(|| crate::lesson_illustration::for_lesson(&lesson.id))
+            .flatten();
         let note = div()
             .w_full()
+            .children(self.recall_card(cx))
+            .when_some(illustration, |note, kind| {
+                note.child(self.render_lesson_illustration(
+                    kind,
+                    crate::lesson_illustration::Surface::BookNotes,
+                    window,
+                    cx,
+                ))
+            })
             .child(crate::lore::render_lore_with_style(
                 "lore-sidebar",
                 checkpoint_note.as_deref().unwrap_or(&lesson.lore),
@@ -420,15 +429,7 @@ impl CodeStepApp {
                     mono: self.code_font_family,
                     radius: 0.0,
                 },
-            ))
-            .when_some(illustration, |note, kind| {
-                note.child(self.render_lesson_illustration(
-                    kind,
-                    crate::lesson_illustration::Surface::BookNotes,
-                    window,
-                    cx,
-                ))
-            });
+            ));
         // Reveal only the new note. The whole Markdown tree is already laid
         // out and readable; neither the scrollbar nor the heading animates.
         let note = if let Some(sequence) = pulse.filter(|_| showing_checkpoint) {
@@ -448,6 +449,7 @@ impl CodeStepApp {
         };
         div()
             .id("lore-sidebar")
+            .font_family(".SystemUIFont")
             .size_full()
             .min_h_0()
             .min_w_0()
@@ -478,6 +480,8 @@ impl CodeStepApp {
                         div()
                             .flex()
                             .flex_col()
+                            .flex_1()
+                            .min_w_0()
                             .child(
                                 div()
                                     .text_xs()
@@ -493,7 +497,7 @@ impl CodeStepApp {
                                 if is_rust_book {
                                     "Source: The Rust Book".to_string()
                                 } else {
-                                    format!("Source: {course_title}")
+                                    format!("Chapter {}  /  {}", chapter.number, chapter.title)
                                 },
                             )),
                     )
@@ -521,7 +525,7 @@ impl CodeStepApp {
                         )
                     }),
             )
-            .when(is_rust_book, |panel| {
+            .when(tutor.is_some(), |panel| {
                 panel.child(
                     div().flex_shrink_0().child(
                         Button::new("toggle-checkpoint-popups")

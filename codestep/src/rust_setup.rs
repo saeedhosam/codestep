@@ -36,15 +36,24 @@ impl CodeStepApp {
             SetupState::Finished(Err(error)) => (setup_message(error), theme.warning),
         };
         div()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar)
-            .p_3()
             .flex()
-            .flex_col()
-            .gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Rust setup"))
-            .child(div().text_sm().text_color(color).child(status))
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_sm()
+                    .child("Rust setup"),
+            )
+            .child(
+                div()
+                    .min_w(px(160.))
+                    .flex_1()
+                    .text_sm()
+                    .text_color(color)
+                    .child(status),
+            )
             .child(
                 div()
                     .flex()
