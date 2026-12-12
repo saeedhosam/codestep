@@ -45,6 +45,10 @@ The workspace reserves space for the preview and accounts for app zoom before ch
 
 ![Editor and compact status bar at 640 × 540 and 150% zoom](../assets/compact-workspace.png)
 
+![The buffer task above a Vim draft in a 640 × 540 tile](../assets/compact-challenge.png)
+
+On a narrow tile the task leads the brief. Scroll for interactive examples or use **Hide brief** to give the editor the full height. On a wide desktop, resize the divider to compare the draft with the example.
+
 For desktop regression checks, resize the same window from 640 × 540 through 944 × 760 to 1900 × 1026 and back. Check that Files, Notes and Terminal remain reachable. Repeat with enlarged text and the preview open. In a challenge, check that the brief scrolls independently and Test and Submit stay reachable.
 
 ## Release gate

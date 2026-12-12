@@ -339,7 +339,9 @@ impl Lsp {
     }
 
     fn request(&mut self, id: u32, method: &str, params: Value) -> ToolResult<Value> {
-        self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
+        let request = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        let mut retries = 0;
+        self.send(request.clone())?;
         loop {
             let message = receive(&self.incoming, self.deadline, "rust-analyzer")??;
             if let Some(method) = message["method"].as_str() {
@@ -387,6 +389,17 @@ impl Lsp {
             if let Some(error) = message.get("error") {
                 // Do not display server paths/internal protocol payloads.
                 let code = error["code"].as_i64().unwrap_or(0);
+                // Index updates can invalidate a query (LSP ContentModified).
+                // The worker serializes edits, so the document is still identical.
+                if code == -32801 && method.starts_with("textDocument/") && retries < 4 {
+                    let pause = Duration::from_millis(100 << retries);
+                    if Instant::now() + pause < self.deadline {
+                        thread::sleep(pause);
+                        retries += 1;
+                        self.send(request.clone())?;
+                        continue;
+                    }
+                }
                 return Err(format!("rust-analyzer could not answer ({code})."));
             }
             return message
