@@ -41,6 +41,30 @@ impl CodeStepApp {
         {
             return false;
         }
+        if !self.terminal_running
+            && key.modifiers.control
+            && !key.modifiers.alt
+            && key.key == "space"
+        {
+            if key.modifiers.shift {
+                self.inspect_symbol(false, window, cx);
+            } else {
+                editor.update(cx, |state, cx| state.show_completions(window, cx));
+            }
+            return true;
+        }
+        if !self.terminal_running && key.key == "f12" {
+            if key.modifiers.shift {
+                self.inspect_symbol(true, window, cx);
+            } else {
+                editor.read(cx).focus_handle(cx).dispatch_action(
+                    &gpui_component::input::GoToDefinition,
+                    window,
+                    cx,
+                );
+            }
+            return true;
+        }
         if shortcuts::is_challenge_docs_key(key) {
             self.open_challenge_docs(window, cx);
         } else if shortcuts::is_challenge_format_key(key) {

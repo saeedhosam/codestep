@@ -256,7 +256,7 @@ mod tests {
         assert_eq!(examples.len(), 7);
         for ((index, lesson), expected) in examples.into_iter().zip([
             "condition was true",
-            "else if number % 3",
+            "else if number % 2",
             "let number = if",
             "break counter * 2",
             "while number != 0",

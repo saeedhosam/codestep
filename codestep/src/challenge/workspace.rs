@@ -14,8 +14,9 @@ use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{Icon, IconName, Sizable as _};
 
 mod brief;
+mod instruments;
 
-const BRIEF_BREAKPOINT: f32 = 1000.0;
+const BRIEF_BREAKPOINT: f32 = 900.0;
 
 /// Desktop gets a side-by-side editor and brief. Compact layouts use a bounded
 /// brief above the editor; both brief and output must leave room for editing.
@@ -24,7 +25,7 @@ fn brief_beside(width: f32, scale: f32) -> bool {
 }
 
 fn brief_height(height: f32) -> f32 {
-    (height * 0.25).clamp(112.0, 180.0)
+    (height * 0.29).clamp(112.0, 210.0)
 }
 
 fn panel(app_colors: &chrome::AppPalette) -> Div {
@@ -32,6 +33,7 @@ fn panel(app_colors: &chrome::AppPalette) -> Div {
         .min_h_0()
         .min_w_0()
         .overflow_hidden()
+        .rounded_lg()
         .flex()
         .flex_col()
         .bg(rgb(app_colors.panel))
@@ -157,25 +159,41 @@ impl CodeStepApp {
         let wide = brief_beside(metrics.vp_w, scale);
         let gap = px(metrics.panel_gap);
         let editor = self.render_challenge_editor(checking, passed, cx);
-        let brief = self
-            .render_challenge_brief(active, window, cx)
-            .when(wide, |el| {
-                let w = (metrics.vp_w * 0.35).clamp(340.0 * scale, 500.0 * scale);
-                el.w(px(w)).flex_shrink_0().h_full()
-            })
-            .when(!wide, |el| {
-                el.h(px(brief_height(height))).w_full().flex_shrink_0()
-            });
-        let work_area = div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .gap(gap)
-            .when(wide, |el| el.flex_row())
-            .when(!wide, |el| el.flex_col_reverse())
-            .child(editor)
-            .child(brief);
+        let work_area = div().flex().flex_1().min_h_0().min_w_0();
+        let work_area = if self.challenge.brief_hidden {
+            work_area.child(editor)
+        } else {
+            let brief = self.render_challenge_brief(active, wide, window, cx);
+            if wide {
+                let w = (metrics.vp_w * 0.38).clamp(350. * scale, 500. * scale);
+                let half = px(metrics.panel_gap * 0.5);
+                work_area.child(
+                    chrome::with_gutter_grip(gpui_component::h_resizable("challenge-split"))
+                        .child(
+                            gpui_component::resizable_panel()
+                                .pr(half)
+                                .size_range(px(380. * scale)..px(4000.))
+                                .child(editor.size_full()),
+                        )
+                        .child(
+                            gpui_component::resizable_panel()
+                                .fixed()
+                                .size(px(w))
+                                .size_range(
+                                    px(335. * scale)..px((metrics.vp_w * 0.55).min(760. * scale)),
+                                )
+                                .pl(half)
+                                .child(brief.size_full()),
+                        ),
+                )
+            } else {
+                work_area
+                    .flex_col()
+                    .gap(gap)
+                    .child(brief.h(px(brief_height(height))).w_full().flex_shrink_0())
+                    .child(editor)
+            }
+        };
 
         div()
             .id("challenge-workspace")
@@ -215,23 +233,21 @@ impl CodeStepApp {
             .child(
                 header(app_colors)
                     .child(heading(app_colors, IconName::FileText, "main.rs"))
-                    .when(self.challenge_vim_enabled(), |el| {
-                        el.child(self.render_vim_indicator())
-                    })
                     .child(self.render_editor_tools(cx))
                     .child(
-                        div()
-                            .text_color(rgb(if passed {
-                                app_colors.success
+                        Button::new("toggle-brief")
+                            .ghost()
+                            .xsmall()
+                            .label(if self.challenge.brief_hidden {
+                                "Show brief"
                             } else {
-                                app_colors.muted
-                            }))
-                            .whitespace_nowrap()
-                            .child(if passed {
-                                "Passed"
-                            } else {
-                                "Draft saved locally"
-                            }),
+                                "Hide brief"
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.challenge.brief_hidden = !this.challenge.brief_hidden;
+                                this.restore_challenge_editor_focus(window, cx);
+                                cx.notify();
+                            })),
                     ),
             )
             .when_some(self.challenge.editor.as_ref(), |el, editor| {
@@ -259,6 +275,62 @@ impl CodeStepApp {
                                         | crate::vim_edit::Mode::WordObjectPending(..)
                                 ),
                             |el| el.child(self.vim_block_cursor(editor.clone())),
+                        ),
+                )
+            })
+            .when_some(self.challenge.editor.as_ref(), |el, editor| {
+                let state = editor.read(cx);
+                let pos = state.cursor_position();
+                let pct = ((pos.line as usize + 1) * 100) / state.text().lines_len().max(1);
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .border_t_1()
+                        .border_color(rgb(app_colors.line))
+                        .bg(rgb(app_colors.canvas))
+                        .text_xs()
+                        .pr_3()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .when(self.challenge_vim_enabled(), |d| {
+                                    d.child(self.render_vim_indicator())
+                                })
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .py_1()
+                                        .text_color(rgb(if passed {
+                                            app_colors.success
+                                        } else {
+                                            app_colors.muted
+                                        }))
+                                        .child(if passed { "Passed" } else { "Local draft" }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_center()
+                                .text_color(rgb(app_colors.muted))
+                                .child(self.challenge.analysis.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .text_color(rgb(app_colors.muted))
+                                .child(format!("{}:{}   {pct}%", pos.line + 1, pos.character + 1)),
                         ),
                 )
             })
@@ -291,7 +363,14 @@ impl CodeStepApp {
             (true, _, _) => ("Testing…", app_colors.muted),
             (_, Some(CheckMode::Submit), Some(true)) => ("Passed", app_colors.success),
             (_, _, Some(true)) => ("Visible tests passed", app_colors.success),
-            _ => ("Needs attention", app_colors.warning),
+            _ if result.is_some_and(|r| r.compiler_diagnostics.is_some()) => {
+                ("Compilation failed", app_colors.error)
+            }
+            _ if result.is_some_and(|r| r.message.contains("timed out")) => {
+                ("Timed out", app_colors.warning)
+            }
+            _ if mode == Some(CheckMode::Submit) => ("Submission failed", app_colors.error),
+            _ => ("Test failed", app_colors.error),
         };
         let message = result.map_or(
             if self.challenge_formatting {
@@ -301,6 +380,25 @@ impl CodeStepApp {
             },
             |r| r.message.as_str(),
         );
+        let message = if result.is_some_and(|r| {
+            matches!(r.hidden, Some(HiddenStatus::Failed)) && r.visible_passed == r.visible_total
+        }) {
+            match self.challenge.active.map(|a| a.spec.id) {
+                Some("rb_c3e05_ladder_challenge_priority") => {
+                    "The example passed. Check negative minutes, both ends of the boarding window and a departure more than 10 minutes away."
+                }
+                Some("rb_c3e05_loop_value_challenge_smallest_power") => {
+                    "The example passed. Try an empty buffer, an exact fit and one item beyond a power of two."
+                }
+                _ => {
+                    "The examples passed, but this draft failed an additional case. Review the requirements and try boundary values. Test runs public examples. Submit also runs hidden cases."
+                }
+            }
+        } else if result.is_some_and(|r| r.passed) && mode == Some(CheckMode::Test) {
+            "Submit to check the complete requirements and record your result."
+        } else {
+            message
+        };
         let diagnostics = result.and_then(|r| r.compiler_diagnostics.as_deref());
         panel(app_colors)
             .size_full()
@@ -367,9 +465,9 @@ impl CodeStepApp {
                             .when_some(result.and_then(|r| r.hidden.as_ref()), |el, hidden| {
                                 let (text, color) = match hidden {
                                     HiddenStatus::Passed => ("Passed", app_colors.success),
-                                    HiddenStatus::Failed => ("Needs attention", app_colors.warning),
+                                    HiddenStatus::Failed => ("Failed", app_colors.error),
                                 };
-                                el.child(section_title(app_colors, "Unseen checks").child(
+                                el.child(section_title(app_colors, "Hidden tests").child(
                                     div().text_color(rgb(color)).child(format!(" · {text}")),
                                 ))
                             })

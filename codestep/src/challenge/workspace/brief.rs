@@ -71,6 +71,7 @@ impl CodeStepApp {
     pub(super) fn render_challenge_brief(
         &self,
         active: ChallengeEntry,
+        wide: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -163,16 +164,15 @@ impl CodeStepApp {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .p_4()
-                    .pr_5()
-                    .gap_4()
+                    .when(wide, |d| d.p_4().pr_5().gap_4())
+                    .when(!wide, |d| d.py_2().px_3().gap_2())
                     .text_sm()
                     .font_family(".SystemUIFont")
                     .whitespace_normal()
                     .overflow_y_scrollbar()
                     // Changing hint level brings the newly revealed hint into view.
                     .id((spec.id, shown * 2 + usize::from(tests_open)))
-                    .when(spec.id.starts_with("rb_c4"), |brief| {
+                    .when(wide && spec.id.starts_with("rb_c4"), |brief| {
                         let earned = self.all_progress.workshop.mastered.contains(spec.id);
                         brief.child(
                             div()
@@ -199,30 +199,42 @@ impl CodeStepApp {
                                 )),
                         )
                     })
-                    .child(
-                        stack()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        section(kind, colors.accent)
-                                            .bg(rgba(colors.accent_soft))
-                                            .rounded_md()
-                                            .px_2()
-                                            .py_1(),
-                                    )
-                                    .child(section("Rust", colors.muted)),
-                            )
-                            .child(
-                                div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(spec.title),
-                            ),
-                    )
+                    .when(wide, |brief| {
+                        brief.child(
+                            div()
+                                .rounded_lg()
+                                .p_3()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .justify_between()
+                                .bg(rgba((colors.accent << 8) | 17))
+                                .child(
+                                    stack()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_1()
+                                        .child(section(
+                                            format!("RUST   /   {}", kind.to_uppercase()),
+                                            colors.accent,
+                                        ))
+                                        .child(
+                                            div()
+                                                .text_lg()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(spec.title),
+                                        ),
+                                )
+                                .child(
+                                    gpui::svg()
+                                        .data(include_bytes!("board.svg"))
+                                        .w(gpui::px(104.))
+                                        .h(gpui::px(50.))
+                                        .text_color(rgb(colors.accent))
+                                        .flex_shrink_0(),
+                                ),
+                        )
+                    })
                     .when(tests_open, |el| {
                         el.child(
                             stack()
@@ -275,9 +287,22 @@ impl CodeStepApp {
                     .child(
                         stack()
                             .gap_2()
-                            .child(section("Your task", colors.muted))
-                            .child(prose(spec.prompt, colors)),
+                            .child(if wide {
+                                section("Your task", colors.muted)
+                            } else {
+                                section(spec.title, colors.accent)
+                            })
+                            .child(
+                                if let Some(text) =
+                                    crate::reader::annotated(spec.prompt, colors.info)
+                                {
+                                    text.into_any_element()
+                                } else {
+                                    prose(spec.prompt, colors).into_any_element()
+                                },
+                            ),
                     )
+                    .children(self.worked_example(spec.id, cx))
                     .when(!spec.rules.is_empty(), |el| {
                         el.child(
                             stack()

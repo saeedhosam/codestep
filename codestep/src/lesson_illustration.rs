@@ -27,6 +27,11 @@ pub(crate) struct Workshop {
 }
 
 impl Workshop {
+    pub(crate) fn restore(&mut self, id: &str) {
+        if let Some(scene) = find(id) {
+            self.state.apply(scene, SceneAction::Predict(scene.answer));
+        }
+    }
     pub(crate) fn revealed(&self) -> bool {
         self.skip || self.state.choice.is_some()
     }
@@ -407,7 +412,9 @@ impl CodeStepApp {
                                     })),
                             )
                         })
-                        .child(action("reset", "Retry", SceneAction::Retry).ghost()),
+                        .when(!right, |r| {
+                            r.child(action("reset", "Retry", SceneAction::Retry).ghost())
+                        }),
                 )
                 .when(matches!(scene.id, SceneId::Text | SceneId::Array), |g| {
                     g.child(

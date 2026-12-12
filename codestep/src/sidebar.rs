@@ -404,35 +404,115 @@ impl CodeStepApp {
         let illustration = is_rust_book
             .then(|| crate::lesson_illustration::for_lesson(&lesson.id))
             .flatten();
+        let local = crate::reader::local_text(&lesson.lore);
+        let prose = self
+            .reference_text()
+            .or(checkpoint_note.as_deref())
+            .unwrap_or(&local);
+        let inline = if showing_checkpoint && self.reading_page.is_none() {
+            crate::reader::annotated(prose, app_colors.info)
+        } else {
+            None
+        };
         let note = div()
             .w_full()
-            .children(self.recall_card(cx))
-            .when_some(illustration, |note, kind| {
-                note.child(self.render_lesson_illustration(
-                    kind,
-                    crate::lesson_illustration::Surface::BookNotes,
-                    window,
-                    cx,
-                ))
-            })
-            .child(crate::lore::render_lore_with_style(
-                "lore-sidebar",
-                checkpoint_note.as_deref().unwrap_or(&lesson.lore),
-                false,
-                crate::lore::LoreStyle {
-                    text: app_colors.text,
-                    muted: app_colors.muted,
-                    dim: app_colors.muted,
-                    code: app_colors.info,
-                    quote: app_colors.accent,
-                    warm: app_colors.warning,
-                    mono: self.code_font_family,
-                    radius: 0.0,
+            .text_sm()
+            .text_color(rgb(app_colors.text))
+            .when_some(
+                illustration.filter(|_| self.reading_page.is_none()),
+                |note, kind| {
+                    note.child(self.render_lesson_illustration(
+                        kind,
+                        crate::lesson_illustration::Surface::BookNotes,
+                        window,
+                        cx,
+                    ))
                 },
-            ));
+            )
+            .when_some(
+                tutor.filter(|_| {
+                    showing_checkpoint && self.reading_page.is_none() && illustration.is_none()
+                }),
+                |el, g| {
+                    el.child(
+                        div()
+                            .mb_3()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .justify_between()
+                                    .gap_1()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(app_colors.accent))
+                                            .child(if g.complete {
+                                                "READY TO RUN".to_owned()
+                                            } else {
+                                                format!("STEP  {:02}   /   {:02}", g.step, g.total)
+                                            }),
+                                    ),
+                            )
+                            .child(div().flex().gap_1().children((1..=g.total).map(|n| {
+                                div()
+                                    .flex_1()
+                                    .h(px(3.))
+                                    .rounded_full()
+                                    .bg(rgb(if n <= g.step {
+                                        app_colors.accent
+                                    } else {
+                                        app_colors.line
+                                    }))
+                            })))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(lesson.title.clone()),
+                            ),
+                    )
+                },
+            )
+            .child(if let Some(text) = inline {
+                text.into_any_element()
+            } else {
+                crate::lore::render_lore_with_style(
+                    "lore-sidebar",
+                    prose,
+                    false,
+                    crate::lore::LoreStyle {
+                        text: app_colors.text,
+                        muted: app_colors.muted,
+                        dim: app_colors.muted,
+                        code: app_colors.info,
+                        quote: app_colors.accent,
+                        warm: app_colors.warning,
+                        mono: self.code_font_family,
+                        radius: 0.0,
+                    },
+                )
+                .into_any_element()
+            })
+            .when(
+                lesson.id == "rb_c3e05_ladder" && self.reading_page.is_none(),
+                |d| d.child(self.branch_model(cx)),
+            )
+            .when(showing_checkpoint && self.reading_page.is_none(), |d| {
+                d.children(self.chapter_trace(cx))
+            });
         // Reveal only the new note. The whole Markdown tree is already laid
         // out and readable; neither the scrollbar nor the heading animates.
-        let note = if let Some(sequence) = pulse.filter(|_| showing_checkpoint) {
+        let note = if let Some(index) = self.book_index(cx) {
+            index.into_any_element()
+        } else if let Some(sequence) = pulse
+            .filter(|_| showing_checkpoint && self.reading_page.is_none() && !cx.reduce_motion())
+        {
             note.with_animation(
                 ("book-checkpoint-note", sequence),
                 Animation::new(std::time::Duration::from_millis(220)),
@@ -488,63 +568,70 @@ impl CodeStepApp {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(app_colors.accent))
                                     .child(if is_rust_book {
-                                        "book notes"
+                                        "Book Notes"
                                     } else {
-                                        "lesson notes"
+                                        "Lesson Notes"
                                     }),
                             )
                             .child(div().text_xs().text_color(rgb(app_colors.muted)).child(
                                 if is_rust_book {
-                                    "Source: The Rust Book".to_string()
+                                    format!("The Rust Book  /  Ch. {}", chapter.number)
                                 } else {
                                     format!("Chapter {}  /  {}", chapter.number, chapter.title)
                                 },
                             )),
                     )
-                    .when(tutor.is_some(), |heading| {
-                        heading.child(
-                            div().ml_auto().child(
-                                Button::new("toggle-full-book-notes")
-                                    .ghost()
-                                    .xsmall()
-                                    .tooltip(if self.book_full {
-                                        "Show checkpoint notes"
-                                    } else {
-                                        "Show the original full lesson notes"
-                                    })
-                                    .label(if self.book_full {
-                                        "Checkpoint"
-                                    } else {
-                                        "Full notes"
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.book_full = !this.book_full;
-                                        cx.notify();
-                                    })),
-                            ),
-                        )
-                    }),
-            )
-            .when(tutor.is_some(), |panel| {
-                panel.child(
-                    div().flex_shrink_0().child(
-                        Button::new("toggle-checkpoint-popups")
-                            .toggled(popups_enabled)
-                            .accessibility_label("Checkpoint popups")
-                            .ghost()
-                            .xsmall()
-                            .label(if popups_enabled {
-                                "Checkpoint popups: On"
-                            } else {
-                                "Checkpoint popups: Off"
-                            })
-                            .tooltip("Automatically show Book Notes when a checkpoint starts")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.toggle_checkpoint_popups(window, cx);
-                            })),
+                    .when(
+                        tutor.is_some() && !self.searching_book() && self.reading_page.is_none(),
+                        |heading| {
+                            heading.child(
+                                div().ml_auto().child(
+                                    Button::new("toggle-full-book-notes")
+                                        .ghost()
+                                        .xsmall()
+                                        .tooltip(if self.book_full {
+                                            "Show checkpoint notes"
+                                        } else {
+                                            "Show the original full lesson notes"
+                                        })
+                                        .label(if self.book_full {
+                                            "Checkpoint"
+                                        } else {
+                                            "Full notes"
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.reading_page = None;
+                                            this.book_full = !this.book_full;
+                                            cx.notify();
+                                        })),
+                                ),
+                            )
+                        },
                     ),
-                )
-            })
+            )
+            .when(
+                tutor.is_some() && self.reading_page.is_none() && !self.searching_book(),
+                |panel| {
+                    panel.child(
+                        div().flex_shrink_0().child(
+                            Button::new("toggle-checkpoint-popups")
+                                .toggled(popups_enabled)
+                                .accessibility_label("Checkpoint popups")
+                                .ghost()
+                                .xsmall()
+                                .label(if popups_enabled {
+                                    "Checkpoint popups: On"
+                                } else {
+                                    "Checkpoint popups: Off"
+                                })
+                                .tooltip("Automatically show Book Notes when a checkpoint starts")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_checkpoint_popups(window, cx);
+                                })),
+                        ),
+                    )
+                },
+            )
             // Keep the panel chrome outside the scrollable Markdown viewport.
             .child(
                 div()
@@ -554,13 +641,25 @@ impl CodeStepApp {
                     .w_full()
                     .pr_3()
                     .overflow_y_scrollbar()
-                    .id(match tutor.filter(|_| showing_checkpoint) {
-                        Some(guide) => {
-                            format!("book-notes-{}-{}-{}", lesson.id, guide.step, guide.complete)
+                    .id(if self.searching_book() {
+                        "rust-book-index".to_string()
+                    } else if let Some(i) = self.reading_page {
+                        format!("book-page-{i}")
+                    } else {
+                        match tutor.filter(|_| showing_checkpoint) {
+                            Some(guide) => {
+                                format!(
+                                    "book-notes-{}-{}-{}",
+                                    lesson.id, guide.step, guide.complete
+                                )
+                            }
+                            None => format!("book-notes-{}-full", lesson.id),
                         }
-                        None => format!("book-notes-{}-full", lesson.id),
                     })
                     .child(note),
             )
+            .when(is_rust_book, |p| {
+                p.child(self.reading_controls(tutor.map_or("", |g| g.chapter_page), cx))
+            })
     }
 }

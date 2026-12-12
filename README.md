@@ -58,6 +58,14 @@ Native restart after typing is limited to completing the guided source while a n
 
 **Try it without the ghost text:** Guided lessons have follow-up challenges. Open the lesson browser and choose a numbered **Challenge**. Each opens in a Rust editor without faint reference code, offers optional hints, and checks behavior rather than matching a reference solution. Some give you a function signature so you can focus on its implementation.
 
+**Explore the example.** In Chapter 3.17, choose a number in Book Notes to see where the first matching branch stops the search. Use **Read in depth** for the related Rust Book section or **Search book** to look up another concept offline. Hover over underlined terms for a short definition.
+
+![The branch simulator beside the runnable example](assets/branch-model.png)
+
+**Rust tools in challenges.** With local `rust-analyzer` and `rust-src`, use Ctrl+Space for completions, Ctrl+Shift+Space for signature help and F12 for a definition in your draft. The analyzer works on an isolated copy of the draft. Use **Test** to run the visible cases and **Submit** for the full check. The status line shows Vim mode, save state and cursor position. Press Ctrl+/ for shortcuts.
+
+![Choosing a buffer size with interactive examples in the challenge brief](assets/challenge-studio.png)
+
 > **Book text attribution:** The Rust Book lessons adapt and include excerpts from [The Rust Programming Language](https://github.com/rust-lang/book) by Steve Klabnik, Carol Nichols, and Chris Krycho, licensed under MIT/Apache-2.0. See [NOTICE](NOTICE).
 
 ## Install CodeStep

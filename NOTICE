@@ -1,13 +1,18 @@
 CodeStep — The Rust Book course
 ================================
 
-The lesson prose in courses/rust-the-book.json is reproduced from
+The lesson prose in courses/rust-the-book.json and the offline text and
+listings in codestep/src/reader/sections.json are adapted from
 "The Rust Programming Language" by Steve Klabnik, Carol Nichols, and
 Chris Krycho, with contributions from the Rust community.
 
 Upstream: https://github.com/rust-lang/book
 Copyright (c) 2010 The Rust Project Developers
 Licensed under the MIT license or the Apache License, Version 2.0.
+
+CodeStep extracts chapters and appendices from rust-docs with
+codestep/src/reader/import.py. Formatting is adapted for the in-app
+reader and figures use their text descriptions where available.
 
 The upstream license texts follow.
 

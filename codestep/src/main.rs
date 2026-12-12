@@ -14,6 +14,7 @@ mod lesson_illustration;
 mod pacing_progress;
 mod preview;
 mod project_export;
+mod reader;
 mod rust_setup;
 mod selection;
 mod settings;
@@ -157,6 +158,11 @@ pub(crate) struct CodeStepApp {
     book_full: bool,
     workshop: lesson_illustration::Workshop,
     recall_choice: Option<usize>,
+    recall_folded: bool,
+    reading_page: Option<usize>,
+    book_search: reader::Search,
+    branch_index: usize,
+    trace_step: usize,
     run_task: Option<Task<()>>,
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
@@ -463,6 +469,11 @@ impl CodeStepApp {
             book_full: false,
             workshop: Default::default(),
             recall_choice: None,
+            recall_folded: false,
+            reading_page: None,
+            book_search: Default::default(),
+            branch_index: 0,
+            trace_step: 0,
             run_task: None,
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
@@ -1154,6 +1165,11 @@ impl CodeStepApp {
         self.book_full = false;
         self.workshop = Default::default();
         self.recall_choice = None;
+        self.recall_folded = false;
+        self.branch_index = 0;
+        self.trace_step = 0;
+        self.reading_page = None;
+        self.book_search = Default::default();
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -1178,6 +1194,11 @@ impl CodeStepApp {
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
         let lesson = self.current_lesson().clone();
+        if self.active_course().slug == "rust-the-book"
+            && self.all_progress.workshop.discoveries.contains(&lesson.id)
+        {
+            self.workshop.restore(&lesson.id);
+        }
         self.preview_docked = supports_preview
             && PreviewView::should_auto_open_live_preview(&lesson.id, selected_chapter);
         self.preview_view.update(cx, |v, cx| {
@@ -1657,6 +1678,11 @@ impl CodeStepApp {
         self.book_full = false;
         self.workshop = Default::default();
         self.recall_choice = None;
+        self.recall_folded = false;
+        self.branch_index = 0;
+        self.trace_step = 0;
+        self.reading_page = None;
+        self.book_search = Default::default();
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -1685,6 +1711,15 @@ impl CodeStepApp {
         let next_lesson_id = next_lesson.id.clone();
         let next_lesson_title = next_lesson.title.clone();
         let next_lesson_subtitle = next_lesson.subtitle.clone();
+        if self.active_course().slug == "rust-the-book"
+            && self
+                .all_progress
+                .workshop
+                .discoveries
+                .contains(&next_lesson_id)
+        {
+            self.workshop.restore(&next_lesson_id);
+        }
         self.preview_docked = supports_preview
             && PreviewView::should_auto_open_live_preview(&next_lesson_id, chapter_idx);
         self.preview_view.update(cx, |v, cx| {
@@ -2163,6 +2198,12 @@ impl CodeStepApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.searching_book() && !self.focus_handle.is_focused(window) {
+            if event.keystroke.key == "escape" {
+                self.close_index(window, cx);
+            }
+            return;
+        }
         if self.selector_open && event.keystroke.key != "escape" {
             return;
         }
@@ -3636,6 +3677,19 @@ impl CodeStepApp {
                     .into_any_element()
             })
             .when(done && errors == 0 && !is_readonly, |card| {
+                let card = card.when(!self.terminal_open, |el| {
+                    el.when_some(self.recall_card(cx), |el, check| {
+                        let height = f32::from(window.viewport_size().height) * 0.35;
+                        el.child(
+                            div()
+                                .id("completion-check")
+                                .max_h(px(height))
+                                .flex_shrink_0()
+                                .overflow_y_scroll()
+                                .child(check),
+                        )
+                    })
+                });
                 card.child(
                     div()
                         .mt_3()
@@ -3654,10 +3708,7 @@ impl CodeStepApp {
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(app_colors.accent))
-                                .child(format!(
-                                    "Lesson {} complete · 100% accuracy",
-                                    lesson_number
-                                )),
+                                .child(format!("Lesson {}  ·  Code matches", lesson_number)),
                         )
                         .child(
                             div()

@@ -33,7 +33,7 @@ For a new model, use a stable lesson ID and an existing annotated checkpoint. Au
 
 The Rust Book teaches the language. Line Ledger applies file handling and testing in a small CLI. GPUI introduces event-driven desktop apps before wgpu adds a rendering pipeline. The order is a suggestion. A returning learner can resume any course.
 
-Every bundled lesson has either an ownership model or a quick check. For a quick check in Notes, choose with Ctrl+1 or Ctrl+2 and retry with Ctrl+3. A correct answer saves a discovery locally. It leaves typing progress, compiler results and challenge grades alone.
+Every bundled lesson has either an ownership model or a quick check. Once typing is complete, close the terminal to see the quick check below the editor. Choose with Ctrl+1 or Ctrl+2 and retry a missed answer with Ctrl+3. Correct answers stay fixed when you return. A correct answer saves a discovery locally. It leaves typing progress, compiler results and challenge grades alone.
 
 For each new quick check, append a tab-separated row to `codestep/src/tutor/recall.tsv` with the course slug, lesson ID, question, two options, zero-based answer index and explanation. Ask learners to apply one idea to a small change. Explain the mechanism behind the result. Keep both options short enough to fit on a narrow panel.
 

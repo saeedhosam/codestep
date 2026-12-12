@@ -5,12 +5,13 @@ use crate::{
 use serde::Deserialize;
 use std::{borrow::Cow, collections::BTreeMap, sync::LazyLock};
 
+const LADDER_VERSION: u32 = 15;
 const SPLIT_VERSION: u32 = 12;
 const FORMATTED_VERSION: u32 = 13;
 const NUMERIC_SPLIT_VERSION: u32 = 14;
 
 pub(super) fn backup_version(course: &CourseBundle, progress: &CourseProgress) -> Option<u32> {
-    let target = course.version.min(NUMERIC_SPLIT_VERSION);
+    let target = course.version.min(LADDER_VERSION);
     (course.slug == "rust-the-book"
         && target >= FORMATTED_VERSION
         && progress.bundle_version.unwrap_or(0) < target)
@@ -50,6 +51,33 @@ pub(super) fn migrate<'a>(
     }
     if progress.bundle_version.is_some_and(|v| v >= course.version) {
         return Cow::Borrowed(progress);
+    }
+    if course.version >= LADDER_VERSION && progress.bundle_version.unwrap_or(0) < LADDER_VERSION {
+        let mut prior = course.clone();
+        prior.version = NUMERIC_SPLIT_VERSION;
+        if let Some(lesson) = prior
+            .chapters
+            .iter_mut()
+            .flat_map(|ch| &mut ch.lessons)
+            .find(|l| l.id == "rb_c3e05_ladder")
+        {
+            *lesson = serde_json::from_str(include_str!("migrations/rust_book_v14_ladder.json"))
+                .expect("v14 ladder");
+            let old = migrate(&prior, progress);
+            let mut next = old.into_owned();
+            const ID: &str = "rb_c3e05_ladder";
+            let mut only_ladder = next.clone();
+            only_ladder.typed_by_lesson.retain(|k, _| k == ID);
+            only_ladder.typed_files_by_lesson.retain(|k, _| k == ID);
+            let updated = formatted::migrate(course, &prior, &only_ladder);
+            next.typed_by_lesson.remove(ID);
+            next.typed_files_by_lesson.remove(ID);
+            next.typed_by_lesson.extend(updated.typed_by_lesson);
+            next.typed_files_by_lesson
+                .extend(updated.typed_files_by_lesson);
+            next.bundle_version = Some(course.version);
+            return Cow::Owned(next);
+        }
     }
     if course.version >= NUMERIC_SPLIT_VERSION
         && progress.bundle_version.unwrap_or(0) < NUMERIC_SPLIT_VERSION
@@ -425,6 +453,45 @@ mod tests {
             assert_eq!(new.line_buffers[wrapped + 1].trim_start(), expression);
             assert!(!new.stats().is_complete);
             assert!(matches!(migrate(&current, &migrated), Cow::Borrowed(_)));
+        }
+    }
+}
+
+#[test]
+fn ladder_upgrade_preserves_partial_and_completed_typing() {
+    let course = codestep::courses::bundled_courses().remove(0);
+    let mut prior = course.clone();
+    prior.version = 14;
+    let lesson = &mut prior.chapters[2].lessons[16];
+    assert_eq!(lesson.id, "rb_c3e05_ladder");
+    *lesson = serde_json::from_str(include_str!("migrations/rust_book_v14_ladder.json")).unwrap();
+    let id = lesson.id.clone();
+    for complete in [false, true] {
+        let (mut files, path) = build_lesson_sessions(&prior, 2, 16, None, None);
+        let old = files.get_mut(&path).unwrap();
+        if complete {
+            old.auto_complete();
+        } else {
+            let row = old
+                .target_lines
+                .iter()
+                .position(|l| l.contains("let number"))
+                .unwrap();
+            old.restore_legacy_line(row, "    let num");
+        }
+        let progress = CourseProgress {
+            selected_chapter: 2,
+            selected_lesson: 16,
+            bundle_version: Some(14),
+            typed_by_lesson: [(id.clone(), old.serialize_progress())].into(),
+            ..Default::default()
+        };
+        let next = migrate(&course, &progress);
+        let (files, _) =
+            build_lesson_sessions(&course, 2, 16, next.typed_files_by_lesson.get(&id), None);
+        assert_eq!(files[&path].stats().is_complete, complete);
+        if !complete {
+            assert!(files[&path].line_buffers.iter().any(|l| l == "    let num"));
         }
     }
 }

@@ -16,6 +16,9 @@ desktop-smoke = []
 hot-reload = ["gpui/hot-reload"]
 
 [dependencies]
+anyhow = "1"
+lsp-types = "0.97"
+futures-channel = "0.3"
 course-validate = { path = "../course-validate" }
 gpui.workspace = true
 gpui-terminal = { path = "../vendor/gpui-terminal" }
@@ -32,3 +35,6 @@ tree-sitter-rust = "0.24.2"
 ureq.workspace = true
 portable-pty = "0.9"
 vt100 = "0.16"
+
+[dev-dependencies]
+futures = "0.3"

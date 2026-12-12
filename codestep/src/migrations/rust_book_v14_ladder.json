@@ -1,0 +1,16 @@
+{
+  "id": "rb_c3e05_ladder",
+  "number": "17",
+  "title": "Stop at the First True Branch",
+  "subtitle": "Chain else-if conditions in priority order",
+  "active_file": "src/main.rs",
+  "project_files": [
+    "src/main.rs"
+  ],
+  "lore": "The divisibility ladder checks `4`, `3`, then `2`. Even when two conditions are true, only the first matching branch runs. Put more specific cases first when order matters. A big ladder can be easier to read as a `match` when you are matching cases of one value.\n\n[Adapted from the Rust Book](https://doc.rust-lang.org/book/ch03-05-control-flow.html)",
+  "source": "/// @static fn main() {\n    /*@note[Divisible by 3 and 2 | #38bdf8]: Both `3` and `2` divide `6` evenly—predict which single branch will execute.*/let number = 6;/*@endnote*/\n\n    if number % 4 == 0 {\n        println!(\"number is divisible by 4\");\n    } /*@note[First match wins | #f59e0b]: Rust stops checking the `else if` chain as soon as one condition evaluates to `true`.*/else if number % 3 == 0/*@endnote*/ {\n        println!(\"number is divisible by 3\");\n    } else if number % 2 == 0 {\n        println!(\"number is divisible by 2\");\n    } else {\n        /*@note[Fallback else arm | #c084fc]: The final `else` runs only if every preceding `if` and `else if` condition is `false`.*/println!(\"number is not divisible by 4, 3, or 2\");/*@endnote*/\n    }\n/// @static }\n",
+  "files": {
+    "src/main.rs": "/// @static fn main() {\n    /*@note[Divisible by 3 and 2 | #38bdf8]: Both `3` and `2` divide `6` evenly—predict which single branch will execute.*/let number = 6;/*@endnote*/\n\n    if number % 4 == 0 {\n        println!(\"number is divisible by 4\");\n    } /*@note[First match wins | #f59e0b]: Rust stops checking the `else if` chain as soon as one condition evaluates to `true`.*/else if number % 3 == 0/*@endnote*/ {\n        println!(\"number is divisible by 3\");\n    } else if number % 2 == 0 {\n        println!(\"number is divisible by 2\");\n    } else {\n        /*@note[Fallback else arm | #c084fc]: The final `else` runs only if every preceding `if` and `else if` condition is `false`.*/println!(\"number is not divisible by 4, 3, or 2\");/*@endnote*/\n    }\n/// @static }\n"
+  },
+  "blank_slate": true
+}

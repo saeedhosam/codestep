@@ -170,10 +170,10 @@ mod tests {
         };
         assert_eq!(
             crate::pacing_progress::backup_version(&current, &progress),
-            Some(14)
+            Some(current.version)
         );
         let migrated = crate::pacing_progress::migrate(&current, &progress);
-        assert_eq!(migrated.bundle_version, Some(14));
+        assert_eq!(migrated.bundle_version, Some(current.version));
         assert_eq!(
             (migrated.selected_chapter, migrated.selected_lesson),
             (chapter, index + 2)

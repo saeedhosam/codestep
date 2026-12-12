@@ -45,6 +45,7 @@ mod core_practice;
 mod early_practice;
 mod editor_tools;
 mod gpui_practice;
+mod intelligence;
 mod late_practice;
 mod middle_practice;
 mod wgpu_practice;
@@ -217,12 +218,20 @@ pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEn
 pub(crate) struct ChallengeView {
     pub active: Option<ChallengeEntry>,
     pub drafts: BTreeMap<String, ChallengeProgress>,
+    pub(crate) keys: crate::vim_edit::Keys,
     pub(crate) vim_mode: Mode,
     pub(crate) vim_change: Option<ChangeSession>,
     pub(crate) vim_word_register: String,
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
+    analyzer: Option<codestep::rust_tools::Analyzer>,
+    analysis: String,
+    analysis_job: Option<gpui::Task<()>>,
+    help_job: Option<gpui::Task<()>>,
+    cursor_subscription: Option<Subscription>,
+    example_index: usize,
+    brief_hidden: bool,
     editor_job: Option<editor_tools::EditorJob>,
     result: Option<guessing_game::CheckResult>,
 }
@@ -230,11 +239,19 @@ pub(crate) struct ChallengeView {
 impl ChallengeView {
     pub fn close(&mut self) {
         self.active = None;
+        self.analyzer = None;
+        self.analysis_job = None;
+        self.help_job = None;
+        self.cursor_subscription = None;
+        self.analysis.clear();
+        self.keys = Default::default();
         self.vim_mode = Mode::default();
         self.vim_change = None;
         self.edit_subscription = None;
         self.editor = None;
         self.hints_visible = 0;
+        self.example_index = 0;
+        self.brief_hidden = false;
         self.editor_job = None;
         self.result = None;
     }
@@ -318,6 +335,9 @@ impl CodeStepApp {
         self.cancel_active_run();
         self.challenge.close();
         self.challenge.active = Some(entry);
+        if entry.spec.id == "rb_c3e05_loop_value_challenge_smallest_power" {
+            self.challenge.example_index = 6;
+        }
         self.challenge_feedback_mode = None;
         self.selector_open = false;
         self.preview_open = false;
@@ -338,6 +358,7 @@ impl CodeStepApp {
                         .active
                         .is_some_and(|e| e.spec.id == entry.spec.id)
                 {
+                    this.refresh_diagnostics(&editor, cx);
                     let new_text = editor.read(cx).value().to_string();
                     // Avoid huge saves; the runner also caps checked drafts at 64 KiB.
                     if new_text.len() <= guessing_game::MAX_SOURCE_BYTES {
@@ -359,6 +380,8 @@ impl CodeStepApp {
             },
         ));
         window.focus(&editor.read(cx).focus_handle(cx), cx);
+        self.challenge.cursor_subscription = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
+        self.attach_analyzer(&editor, cx);
         self.challenge.editor = Some(editor);
         self.persist_progress();
         cx.notify();

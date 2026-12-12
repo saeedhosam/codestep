@@ -922,12 +922,16 @@ dependencies = [
 name = "codestep"
 version = "0.1.27"
 dependencies = [
+ "anyhow",
  "course-validate",
+ "futures",
+ "futures-channel",
  "gpui-component",
  "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
  "gpui-terminal",
+ "lsp-types",
  "portable-pty",
  "serde",
  "serde_json",

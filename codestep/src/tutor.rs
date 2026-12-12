@@ -208,7 +208,7 @@ pub(crate) struct Guidance {
     pub cue: String,
     pub note: String,
     pub illustration: Option<NativeIllustration>,
-    chapter_page: &'static str,
+    pub chapter_page: &'static str,
     pub step: usize,
     pub total: usize,
     pub complete: bool,
@@ -300,14 +300,7 @@ impl CheckpointPause {
 
 impl Guidance {
     pub fn book_note(&self) -> String {
-        if self.chapter_page.is_empty() {
-            self.note.clone()
-        } else {
-            format!(
-                "{}\n\n[Read the full Rust Book chapter](https://doc.rust-lang.org/book/{})",
-                self.note, self.chapter_page
-            )
-        }
+        self.note.clone()
     }
 }
 
@@ -662,10 +655,7 @@ mod tests {
         let rendered = guidance.book_note();
         assert!(rendered.starts_with(&guidance.note));
         assert!(!rendered.contains("Checkpoint"));
-        assert!(
-            rendered
-                .ends_with("https://doc.rust-lang.org/book/ch02-00-guessing-game-tutorial.html)")
-        );
+        assert_eq!(rendered, guidance.note);
     }
 
     #[test]
