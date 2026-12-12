@@ -255,7 +255,8 @@ impl CodeStepApp {
                                 && matches!(
                                     self.challenge.vim_mode,
                                     crate::vim_edit::Mode::Normal
-                                        | crate::vim_edit::Mode::ChangePending(_)
+                                        | crate::vim_edit::Mode::OperatorPending(..)
+                                        | crate::vim_edit::Mode::WordObjectPending(..)
                                 ),
                             |el| el.child(self.vim_block_cursor(editor.clone())),
                         ),
