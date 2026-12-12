@@ -5050,8 +5050,7 @@ impl Render for StudioApp {
         if metrics.vp_w < TREE_AUTOCOLLAPSE_WIDTH && self.last_vp_width >= TREE_AUTOCOLLAPSE_WIDTH {
             self.right_tree_open = false;
         }
-        if metrics.vp_w < FILES_AUTOCOLLAPSE_WIDTH
-            && self.last_vp_width >= FILES_AUTOCOLLAPSE_WIDTH
+        if metrics.vp_w < FILES_AUTOCOLLAPSE_WIDTH && self.last_vp_width >= FILES_AUTOCOLLAPSE_WIDTH
         {
             self.left_files_open = false;
         }
