@@ -13,10 +13,7 @@ use codestep::diff::DiffLine;
 use codestep::editor_kit::{
     init_editor_kit, new_code_editor, new_multiline_input, new_single_line_input,
 };
-use codestep::layout::{
-    LORE_AUTOCOLLAPSE_WIDTH, LayoutMetrics, MIN_WINDOW_SIZE, PROJECT_AUTOCOLLAPSE_WIDTH,
-    SINGLE_SIDEBAR_WIDTH, initial_window_bounds,
-};
+use codestep::layout::{LayoutMetrics, SINGLE_SIDEBAR_WIDTH, initial_window_bounds};
 use codestep::sandbox::run_course_check_files;
 use codestep::syntax::{
     AnchoredNote, SKIP_CLOSE, SKIP_OPEN, TokenNote, adjust_anchored_notes_for_edit,
@@ -455,10 +452,14 @@ fn flush_source_if_present(lesson: &mut LessonData, edit_file: &str, new_source:
     true
 }
 
+// Studio keeps its own sizing policy; the learner workspace prioritizes notes in tiles.
+const FILES_AUTOCOLLAPSE_WIDTH: f32 = 920.0;
+const TREE_AUTOCOLLAPSE_WIDTH: f32 = 1120.0;
+
 fn initial_sidebar_visibility(vp_w: f32) -> (bool, bool) {
     (
-        vp_w >= PROJECT_AUTOCOLLAPSE_WIDTH,
-        vp_w >= LORE_AUTOCOLLAPSE_WIDTH,
+        vp_w >= FILES_AUTOCOLLAPSE_WIDTH,
+        vp_w >= TREE_AUTOCOLLAPSE_WIDTH,
     )
 }
 
@@ -5045,12 +5046,12 @@ impl Render for StudioApp {
             self.show_pr_dialog(course, in_git, has_gh, window, cx);
         }
 
-        // Responsive auto-collapse mirroring codestep (<1120px Right, <920px Left).
-        if metrics.vp_w < LORE_AUTOCOLLAPSE_WIDTH && self.last_vp_width >= LORE_AUTOCOLLAPSE_WIDTH {
+        // Use the same sidebar thresholds as the initial Studio layout.
+        if metrics.vp_w < TREE_AUTOCOLLAPSE_WIDTH && self.last_vp_width >= TREE_AUTOCOLLAPSE_WIDTH {
             self.right_tree_open = false;
         }
-        if metrics.vp_w < PROJECT_AUTOCOLLAPSE_WIDTH
-            && self.last_vp_width >= PROJECT_AUTOCOLLAPSE_WIDTH
+        if metrics.vp_w < FILES_AUTOCOLLAPSE_WIDTH
+            && self.last_vp_width >= FILES_AUTOCOLLAPSE_WIDTH
         {
             self.left_files_open = false;
         }
@@ -5718,7 +5719,7 @@ fn main() {
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(MIN_WINDOW_SIZE),
+                    window_min_size: Some(gpui::size(px(760.0), px(520.0))),
                     titlebar: Some(TitlebarOptions {
                         title: Some("CodeStep Studio".into()),
                         ..Default::default()
