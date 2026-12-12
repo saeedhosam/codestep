@@ -19,6 +19,8 @@
 
 ## Why CodeStep?
 
+**Try [the Ownership Workshop](docs/workshop.md)** in Rust Book Chapter 4. Predict what happens to a binding, replay a borrowing conflict, or slide a slice across UTF-8 bytes. The diagrams leave your editor untouched. Open the discovery map in Book Notes to try the optional dispatch challenge.
+
 - **Hands-on, not passive reading:** Type real code with guided notes. Hover over underlined code for a short explanation when you want one.
 - **Guided checkpoints:** Work through the Rust Book in short steps. Book Notes shows the explanation for the current step; use **Full notes** for the longer reference.
 - **Real compiler feedback:** Press `Ctrl+Enter` to run real `cargo check` / `cargo run` inside an isolated per-course sandbox with clickable `rustc` error jumps.

@@ -15,6 +15,17 @@ const LESSON: &[(&str, &str)] = &[
     ("Ctrl+Enter", "Run / restart lesson (also in terminal)"),
     ("Ctrl+`", "Toggle terminal"),
     ("Ctrl+Shift+P", "Toggle live preview (GPUI courses)"),
+    (
+        "1 / 2 / Enter",
+        "Workshop popup: choose an answer or read the note",
+    ),
+    (
+        "← / → / R",
+        "Workshop popup: step through the model or retry",
+    ),
+    ("Space", "Borrow popup: move the last read"),
+    ("[ / ]   ↓ / ↑", "Slice popup: adjust start and end"),
+    ("P", "Workshop popup: replay with motion enabled"),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
 ];

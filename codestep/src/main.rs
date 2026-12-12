@@ -156,7 +156,7 @@ pub(crate) struct CodeStepApp {
     checkpoint_pause: tutor::CheckpointPause,
     checkpoint_focus: FocusHandle,
     book_full: bool,
-    illustration_replay: Option<lesson_illustration::Replay>,
+    workshop: lesson_illustration::Workshop,
     run_task: Option<Task<()>>,
     run_lock: Arc<Mutex<()>>,
     run_cancel: Option<Arc<AtomicBool>>,
@@ -461,7 +461,7 @@ impl CodeStepApp {
             checkpoint_pause: tutor::CheckpointPause::default(),
             checkpoint_focus: cx.focus_handle(),
             book_full: false,
-            illustration_replay: None,
+            workshop: Default::default(),
             run_task: None,
             run_lock: Arc::new(Mutex::new(())),
             run_cancel: None,
@@ -1137,10 +1137,11 @@ impl CodeStepApp {
         self.stop_gpui_app();
         self.cancel_active_run();
         self.all_progress.last_course = Some(course.slug.clone());
-        let resume_challenge = saved_course
-            .selected_challenge
-            .as_deref()
-            .and_then(|id| challenge::entries(&course).find(|e| e.spec.id == id));
+        let resume_challenge = saved_course.selected_challenge.as_deref().and_then(|id| {
+            challenge::entries(&course)
+                .chain(challenge::workshop_boss(&course))
+                .find(|e| e.spec.id == id)
+        });
         self.challenge.close();
         self.challenge
             .drafts
@@ -1150,7 +1151,7 @@ impl CodeStepApp {
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
         self.book_full = false;
-        self.illustration_replay = None;
+        self.workshop = Default::default();
         self.screen = AppScreen::Workspace;
         self.selected_chapter = selected_chapter;
         self.selected_lesson = selected_lesson;
@@ -1653,7 +1654,7 @@ impl CodeStepApp {
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
         self.book_full = false;
-        self.illustration_replay = None;
+        self.workshop = Default::default();
         self.selected_lesson = lesson_idx;
         self.expanded_chapter = Some(chapter_idx);
         self.selector_open = false;
@@ -3026,6 +3027,10 @@ impl CodeStepApp {
         if self.checkpoint_pause.active().is_none() {
             return false;
         }
+        if !event.is_held && self.handle_workshop_key(&event.keystroke, cx) {
+            cx.stop_propagation();
+            return true;
+        }
         if !event.is_held && self.handle_lesson_navigation(event, window, cx) {
             cx.stop_propagation();
             return true;
@@ -3088,21 +3093,6 @@ impl CodeStepApp {
                             .mb_2()
                             .child(guidance.cue.clone()),
                     )
-                    .child(crate::lore::render_lore_with_style(
-                        "checkpoint-reading-markdown",
-                        &guidance.note,
-                        false,
-                        crate::lore::LoreStyle {
-                            text: app_colors.text,
-                            muted: app_colors.muted,
-                            dim: app_colors.muted,
-                            code: app_colors.info,
-                            quote: app_colors.accent,
-                            warm: app_colors.warning,
-                            mono: self.code_font_family,
-                            radius: 0.0,
-                        },
-                    ))
                     .when_some(guidance.illustration, |note, kind| {
                         note.child(self.render_lesson_illustration(
                             kind,
@@ -3110,7 +3100,27 @@ impl CodeStepApp {
                             window,
                             cx,
                         ))
-                    }),
+                    })
+                    .when(
+                        guidance.illustration.is_none() || self.workshop.revealed(),
+                        |note| {
+                            note.child(crate::lore::render_lore_with_style(
+                                "checkpoint-reading-markdown",
+                                &guidance.note,
+                                false,
+                                crate::lore::LoreStyle {
+                                    text: app_colors.text,
+                                    muted: app_colors.muted,
+                                    dim: app_colors.muted,
+                                    code: app_colors.info,
+                                    quote: app_colors.accent,
+                                    warm: app_colors.warning,
+                                    mono: self.code_font_family,
+                                    radius: 0.0,
+                                },
+                            ))
+                        },
+                    ),
             )
             .child(
                 div()

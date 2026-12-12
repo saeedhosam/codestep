@@ -15,6 +15,15 @@ pub(super) struct Illustration {
     pub content: Content,
 }
 
+const fn workshop(lesson: &'static str, title: &'static str) -> Illustration {
+    Illustration {
+        lesson,
+        file: "src/main.rs",
+        title,
+        content: Content::Native(NativeIllustration::Workshop(lesson)),
+    }
+}
+
 pub(super) const ALL: &[Illustration] = &[
     Illustration {
         lesson: "rb_c1e02",
@@ -46,12 +55,19 @@ x + 1;          →    ()
 With `x = 3`, the last expression gives the block its value. A semicolon inside the block leaves it with `()` (unit); the semicolon after `}` still ends the `let` statement."#,
         ),
     },
-    Illustration {
-        lesson: "rb_c4e02_last_use",
-        file: "src/main.rs",
-        title: "Non-Lexical Lifetimes",
-        content: Content::Native(NativeIllustration::BorrowTimeline),
-    },
+    workshop("rb_c4e01", "String Literal"),
+    workshop("rb_c4e01_string", "Mutate In Place"),
+    workshop("rb_c4e01_clone", "Clone"),
+    workshop("rb_c4e01_copy", "Copy"),
+    workshop("rb_c4e01_functions", "Move Into Function"),
+    workshop("rb_c4e01_returns", "Returning Ownership"),
+    workshop("rb_c4e01_tuple", "Return A Tuple"),
+    workshop("rb_c4e02", "Shared Borrow"),
+    workshop("rb_c4e02_mut", "Mutable Borrow"),
+    workshop("rb_c4e02_last_use", "Non-Lexical Lifetimes"),
+    workshop("rb_c4e03", "String Slice"),
+    workshop("rb_c4e03_parameters", "Deref Coercion"),
+    workshop("rb_c4e03_array", "Array Slice"),
     Illustration {
         lesson: "rb_c8e02_utf8",
         file: "src/main.rs",

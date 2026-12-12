@@ -401,11 +401,19 @@ impl CodeStepApp {
         let checkpoint_note = tutor
             .filter(|_| showing_checkpoint)
             .map(crate::tutor::Guidance::book_note);
-        let illustration = tutor
-            .filter(|_| showing_checkpoint)
-            .and_then(|guide| guide.illustration);
+        let illustration = is_rust_book
+            .then(|| crate::lesson_illustration::for_lesson(&lesson.id))
+            .flatten();
         let note = div()
             .w_full()
+            .when_some(illustration, |note, kind| {
+                note.child(self.render_lesson_illustration(
+                    kind,
+                    crate::lesson_illustration::Surface::BookNotes,
+                    window,
+                    cx,
+                ))
+            })
             .child(crate::lore::render_lore_with_style(
                 "lore-sidebar",
                 checkpoint_note.as_deref().unwrap_or(&lesson.lore),
@@ -420,15 +428,7 @@ impl CodeStepApp {
                     mono: self.code_font_family,
                     radius: 0.0,
                 },
-            ))
-            .when_some(illustration, |note, kind| {
-                note.child(self.render_lesson_illustration(
-                    kind,
-                    crate::lesson_illustration::Surface::BookNotes,
-                    window,
-                    cx,
-                ))
-            });
+            ));
         // Reveal only the new note. The whole Markdown tree is already laid
         // out and readable; neither the scrollbar nor the heading animates.
         let note = if let Some(sequence) = pulse.filter(|_| showing_checkpoint) {

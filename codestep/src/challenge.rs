@@ -20,7 +20,7 @@ use std::{
 macro_rules! practice {
     ($id:literal, $after:literal, $title:literal, $prompt:literal,
      $(rules[$($rule:literal),+ $(,)?],)?
-     example($input:literal, $expected:literal), $hint:literal,
+     example($input:literal, $expected:literal), $hint:literal, $(next($detail:literal),)?
      $starter:literal, $support:literal, $solution:literal, [$($case:literal),+ $(,)?] $(,)?) => {
         ChallengeSpec {
             id: $id,
@@ -34,7 +34,7 @@ macro_rules! practice {
             prompt: $prompt,
             rules: &[$($($rule),+)?],
             example: ($input, $expected),
-            hints: &[$hint],
+            hints: &[$hint $(, $detail)?],
             #[cfg(test)]
             reference_solution: Some($solution),
         }
@@ -134,6 +134,9 @@ pub(crate) struct ChallengeEntry {
 
 impl ChallengeEntry {
     pub fn label(self) -> String {
+        if self.spec.id == early_practice::BOSS.id {
+            return "Optional boss".into();
+        }
         format!("Challenge #{}", self.number)
     }
 
@@ -166,8 +169,20 @@ fn specs_for_course(slug: &str) -> Vec<&'static ChallengeSpec> {
 #[cfg(test)]
 fn challenge_specs() -> impl Iterator<Item = &'static ChallengeSpec> {
     rust_book_specs()
+        .chain([&early_practice::BOSS])
         .chain(gpui_practice::GPUI_PRACTICE)
         .chain(wgpu_practice::WGPU_PRACTICE)
+}
+
+pub(crate) fn workshop_boss(course: &CourseBundle) -> Option<ChallengeEntry> {
+    let spec = &early_practice::BOSS;
+    entries(course)
+        .find(|e| e.spec.after_lesson == spec.after_lesson)
+        .map(|anchor| ChallengeEntry {
+            spec,
+            number: 0,
+            ..anchor
+        })
 }
 
 pub(crate) fn entries(course: &CourseBundle) -> impl Iterator<Item = ChallengeEntry> + '_ {
@@ -478,6 +493,12 @@ impl CodeStepApp {
                             .entry(entry.spec.id.to_owned())
                             .or_default()
                             .passed = true;
+                        if entry.spec.id.starts_with("rb_c4") {
+                            view.all_progress
+                                .workshop
+                                .mastered
+                                .insert(entry.spec.id.into());
+                        }
                         view.persist_progress();
                     }
                     view.challenge_feedback_mode = Some(mode);
@@ -492,6 +513,25 @@ impl CodeStepApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workshop_boss_is_optional_and_rejects_character_counts() {
+        let course = codestep::courses::bundled_courses().remove(0);
+        let boss = workshop_boss(&course).unwrap();
+        assert!(entries(&course).all(|e| e.spec.id != boss.spec.id));
+        let wrong = boss
+            .spec
+            .reference_solution
+            .unwrap()
+            .replace("route(&label).len()", "route(&label).chars().count()");
+        let check = guessing_game::check_challenge_for_mode(
+            boss.spec.kind,
+            &wrong,
+            &AtomicBool::new(false),
+            CheckMode::Submit,
+        );
+        assert!(!check.passed);
+    }
 
     #[test]
     fn numbering_follows_the_whole_course_without_restarting() {
@@ -562,7 +602,7 @@ mod tests {
     #[test]
     fn all_challenges_have_visible_examples() {
         let specs: Vec<_> = challenge_specs().collect();
-        assert_eq!(specs.len(), 240);
+        assert_eq!(specs.len(), 241);
         for spec in specs {
             let public = guessing_game::public_cases(spec.kind);
             assert!(!public.is_empty(), "{}", spec.id);

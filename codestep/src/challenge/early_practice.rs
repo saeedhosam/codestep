@@ -531,6 +531,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         rules["The original string is no longer needed after the measurement."],
         example("use_in_block(String::from(\"gate\"))", "4"),
         "The inner assignment moves the string. The block can hand the byte count out without keeping that string alive outside its scope.",
+        next("Use temporary.len() as the final expression of the block."),
         r##"fn use_in_block(label: String) -> usize {
     let byte_count = {
         let temporary = label;
@@ -562,6 +563,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "Append suffix directly onto the owned label and return it without adding extra spaces.",
         example("append_suffix(\"Gate\".into(), \" C5\")", "\"Gate C5\""),
         "Bind the parameter as mutable so you can append in place with push_str before returning the String.",
+        next("Try mut label in the signature, then call label.push_str(suffix)."),
         r##"fn append_suffix(label: String, suffix: &str) -> String {
     todo!("Replace this with your code");
 }
@@ -586,6 +588,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         "Return the unmodified original label and an independent copy with suffix appended, in that order.",
         example("copy_with_suffix(\"A\".into(), \"!\")", "(\"A\", \"A!\")"),
         "Deep-copy the owned String into a mutable binding before appending so the original stays valid to return.",
+        next("Try let mut edited = label.clone(). Append to edited, then return both bindings."),
         r##"fn copy_with_suffix(label: String, suffix: &str) -> (String, String) {
     todo!("Replace this with your code");
 }
@@ -624,6 +627,7 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         rules["Test sums fit in `u16`."],
         example("count_pair(5, 3)", "(5, 8)"),
         "A `u16` can be copied by assigning it to another binding. The original remains available after the copy is updated.",
+        next("Keep count as the first field. Add extra to its copy for the second field."),
         r##"fn count_pair(count: u16, extra: u16) -> (u16, u16) {
     todo!("Replace this with your code");
 }
@@ -650,6 +654,9 @@ fn flight_minutes(hours: u32, minutes: u32) -> u32 {
         rules["Implement both functions in the starter."],
         example("handoff(\"desk\".into())", "4"),
         "A parameter of type `String`, not `&String`, takes ownership. Once handed off, the caller only needs the worker’s result.",
+        next(
+            "Make consume_label(label) the final expression of handoff. Measure label inside the worker."
+        ),
         r##"fn handoff(label: String) -> usize {
     todo!("Hand the label to the worker")
 }
@@ -682,6 +689,9 @@ fn consume_label(label: String) -> usize {
         rules["`finalize` appends exactly one `!`, even if the label already ends with one."],
         example("mark(\"Gate\".into())", "\"Gate!\""),
         "The formatter can take the string by value and give it back. The caller does not need to copy the original.",
+        next(
+            "In finalize, make the parameter mutable and push a single exclamation mark. Return the binding."
+        ),
         r##"fn mark(label: String) -> String {
     todo!("Use the formatter")
 }
@@ -714,6 +724,7 @@ fn finalize(mut label: String) -> String {
         "Return the original owned label and its byte length in a tuple without cloning.",
         example("stamp(\"seat\".into())", "(String::from(\"seat\"), 4)"),
         "Save the byte length first; once the String moves into the tuple, the binding can no longer be read.",
+        next("Call label.len() in a separate let statement before constructing the tuple."),
         r##"fn stamp(label: String) -> (String, usize) {
     todo!("Replace this with your code");
 }
@@ -741,6 +752,7 @@ fn finalize(mut label: String) -> String {
             "8, with \"desk\" unchanged"
         ),
         "Several shared references can read the same text without moving or changing it.",
+        next("Call len() through each reference and add those two numbers."),
         r##"fn both_lengths(a: &String, b: &String) -> usize {
     todo!("Replace this with your code");
 }
@@ -767,6 +779,9 @@ assert_eq!(a, "desk");"##,
         rules["The function returns no value."],
         example("Append '!' to \"A\" in place", "\"A!\""),
         "The `&mut String` gives permission to change the caller’s string without taking ownership.",
+        next(
+            "String::push accepts one char. The mutable reference already points to the right String."
+        ),
         r##"fn mark_in_place(label: &mut String, mark: char) {
     todo!("Replace this with your code");
 }
@@ -802,6 +817,9 @@ assert_eq!(s, "ok9");"##,
             "(1, 3), with the label now \"ABC\""
         ),
         "If you measure through a shared borrow, keep the number, not the borrow. This lets that borrow end before you write.",
+        next(
+            "Save label.len() in before, call label.push_str(suffix), then measure the updated label."
+        ),
         r##"fn note_growth(label: &mut String, suffix: &str) -> (usize, usize) {
     todo!("Replace this with your code");
 }
@@ -836,6 +854,7 @@ assert_eq!(text, "é!");"##,
         rules["The result is a borrowed slice.", "Labels may contain multibyte Unicode characters."],
         example("before_dash(&String::from(\"G7-Cairo\"))", "\"G7\""),
         "For a UTF-8 slice, use a byte position on a character boundary. An ASCII hyphen is a valid place to stop.",
+        next("Search with label.find('-'). If it returns None, use label.len() as the end index."),
         r##"fn before_dash(label: &String) -> &str {
     todo!("Replace this with your code");
 }
@@ -865,6 +884,9 @@ assert_eq!(text, "é!");"##,
         "Return the byte length of borrowed text. The caller can supply a literal, borrow a `String`, or pass a slice of a longer label.",
         example("label_length(\"Gate\")", "4"),
         "A parameter of type `&str` supports each of those callers without allocating a second string.",
+        next(
+            "The len() method on a string slice counts bytes, including every byte of a multibyte character."
+        ),
         r##"fn label_length(label: &str) -> usize {
     todo!("Replace this with your code");
 }
@@ -890,6 +912,7 @@ assert_eq!(label_length(&s[1..]), 2);"##,
         "Return the three center readings from the five-element array as a single borrowed slice. Do not return either outside reading.",
         example("middle(&[9, 2, 4, 7, 0])", "&[2, 4, 7]"),
         "Slice ranges include the first index but not the ending index. Sketch the indices before choosing the two ends.",
+        next("The center elements have indices 1, 2 and 3. The upper bound must be one past 3."),
         r##"fn middle(readings: &[i32; 5]) -> &[i32] {
     todo!("Replace this with your code");
 }
@@ -907,3 +930,49 @@ assert_eq!(label_length(&s[1..]), 2);"##,
         ],
     ),
 ];
+
+// Optional encounter. Keep the numbered course and its completion denominator stable.
+pub(super) static BOSS: ChallengeSpec = practice!(
+    "rb_c4_boss_dispatch",
+    "rb_c4e03_array",
+    "The dispatch machine",
+    "Repair a label printer. Implement `route` to borrow everything before the first colon, or the whole label if none exists. In `dispatch`, measure that route in bytes, append the supplied seal to the owned label, then return the updated label and the original route length.",
+    rules["Keep spaces and punctuation exactly as supplied.", "Handle empty routes and UTF-8. Return a slice from the input in `route`."],
+    example("dispatch(\"A:9\".into(), \"!\")", "(String::from(\"A:9!\"), 1)"),
+    "Which information must survive the edit? A byte count can outlive a temporary borrow.",
+    next("Find the first ':' byte or use the full length. Save route(&label).len() before calling push_str."),
+    r#"fn route(label: &str) -> &str {
+    todo!("Borrow the route")
+}
+
+fn dispatch(mut label: String, seal: &str) -> (String, usize) {
+    todo!("Measure, seal and return")
+}
+"#,
+    "",
+    r#"fn route(label: &str) -> &str {
+    &label[..label.find(':').unwrap_or(label.len())]
+}
+
+fn dispatch(mut label: String, seal: &str) -> (String, usize) {
+    let length = route(&label).len();
+    label.push_str(seal);
+    (label, length)
+}
+"#,
+    [
+        r#"assert_eq!(route("A:9"), "A");
+assert_eq!(dispatch("A:9".into(), "!"), ("A:9!".into(), 1));"#,
+        r#"let input = String::from("é:9:2");
+let part = route(&input);
+assert_eq!(part, "é");
+assert_eq!(part.as_ptr(), input.as_ptr());
+assert_eq!(dispatch(input, " ✓"), ("é:9:2 ✓".into(), 2));"#,
+        r#"assert_eq!(route(":a"), "");
+assert_eq!(dispatch(":a".into(), ""), (":a".into(), 0));"#,
+        r#"assert_eq!(route(" a "), " a ");
+assert_eq!(dispatch(" a ".into(), "xyz"), (" a xyz".into(), 3));"#,
+        r#"assert_eq!(route(""), "");
+assert_eq!(dispatch(String::new(), "é"), ("é".into(), 0));"#,
+    ],
+);

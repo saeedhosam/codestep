@@ -29,11 +29,30 @@ pub fn run(resume: bool) {
                 .expect("open desktop smoke window");
 
             cx.spawn(async move |cx| {
+                if !resume {
+                    window
+                        .update(cx, |_, window, cx| {
+                            view.update(cx, |this, cx| {
+                                this.open_course(COURSE, window, cx);
+                                this.smoke_workshop(window, cx);
+                            });
+                        })
+                        .expect("open ownership workshop");
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                }
                 window
                     .update(cx, |_, window, cx| {
                         view.update(cx, |this, cx| {
                             this.open_course(COURSE, window, cx);
                             if resume {
+                                assert!(
+                                    this.all_progress
+                                        .workshop
+                                        .discoveries
+                                        .contains("rb_c4e02_last_use")
+                                );
                                 assert!(
                                     this.saved_files_by_lesson.contains_key(LESSON),
                                     "lesson input did not survive restart"

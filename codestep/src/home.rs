@@ -209,6 +209,7 @@ impl CodeStepApp {
                                 ),
                         )
                     })
+                    .children(self.workshop_banner(cx))
                     .children(self.render_progress_warning("home-progress-warning"))
                     .when_some(self.catalog_error.clone(), |body, err| {
                         body.child(

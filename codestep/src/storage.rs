@@ -75,6 +75,8 @@ pub enum AppTheme {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SavedProgress {
     #[serde(default)]
+    pub workshop: WorkshopProgress,
+    #[serde(default)]
     pub last_course: Option<String>,
     #[serde(default)]
     pub code_font_px: f32,
@@ -96,6 +98,14 @@ pub struct SavedProgress {
     pub app_theme: Option<AppTheme>,
     #[serde(default)]
     pub courses: HashMap<String, CourseProgress>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkshopProgress {
+    pub discoveries: std::collections::BTreeSet<String>,
+    pub mastered: std::collections::BTreeSet<String>,
+    pub compact: bool,
 }
 
 impl SavedProgress {
@@ -217,7 +227,8 @@ fn restore_renamed_gpui_progress(progress: &mut SavedProgress, is_old: impl Fn(&
 
 pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
     if let Ok(mut parsed) = serde_json::from_str::<SavedProgress>(raw)
-        && (!parsed.courses.is_empty()
+        && (parsed.workshop != WorkshopProgress::default()
+            || !parsed.courses.is_empty()
             || parsed.last_course.is_some()
             || parsed.app_zoom_percent.is_some()
             || parsed.bottom_pane_height.is_some()
@@ -227,6 +238,13 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             || parsed.app_theme.is_some())
     {
         restore_renamed_gpui_progress(&mut parsed, is_retired_gpui_slug);
+        if let Some(book) = parsed.courses.get("rust-the-book") {
+            for (id, draft) in &book.challenge_drafts {
+                if draft.passed && id.starts_with("rb_c4") {
+                    parsed.workshop.mastered.insert(id.clone());
+                }
+            }
+        }
         return Ok(parsed);
     }
     if let Ok(legacy) = serde_json::from_str::<LegacySavedProgress>(raw) {
@@ -254,6 +272,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             } else {
                 Some(DEFAULT_GPUI_COURSE_SLUG.to_string())
             },
+            workshop: WorkshopProgress::default(),
             code_font_px: legacy.code_font_px,
             app_zoom_percent: None,
             bottom_pane_height: None,
@@ -556,6 +575,7 @@ mod tests {
             },
         );
         let saved = SavedProgress {
+            workshop: Default::default(),
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
             app_zoom_percent: Some(115),
@@ -701,6 +721,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("progress.json");
         let saved = SavedProgress {
+            workshop: Default::default(),
             last_course: Some("rust-the-book".to_string()),
             code_font_px: 16.0,
             app_zoom_percent: Some(90),
@@ -757,4 +778,27 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), later);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn workshop_imports_passes_and_keeps_history_after_an_edit() {
+    let id = "rb_c4e01_challenge_move_into_block";
+    let mut saved = parse_progress_json_strict(r#"{"courses":{"rust-the-book":{"challenge_drafts":{"rb_c4e01_challenge_move_into_block":{"draft":"partial","passed":true}}}}}"#).unwrap();
+    assert!(saved.workshop.mastered.contains(id));
+    saved
+        .courses
+        .get_mut("rust-the-book")
+        .unwrap()
+        .challenge_drafts
+        .get_mut(id)
+        .unwrap()
+        .passed = false;
+    saved.workshop.discoveries.insert("rb_c4e01".into());
+    saved.workshop.compact = true;
+    let restored = parse_progress_json_strict(&serde_json::to_string(&saved).unwrap()).unwrap();
+    assert_eq!(restored.workshop, saved.workshop);
+    let draft = &restored.courses["rust-the-book"].challenge_drafts[id];
+    assert_eq!(draft.draft, "partial");
+    assert!(!draft.passed);
 }

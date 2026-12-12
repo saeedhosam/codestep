@@ -200,7 +200,7 @@ impl CheckpointRegion {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NativeIllustration {
-    BorrowTimeline,
+    Workshop(&'static str),
 }
 
 pub(crate) struct Guidance {
