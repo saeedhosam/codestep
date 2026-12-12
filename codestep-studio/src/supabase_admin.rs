@@ -799,6 +799,7 @@ pub fn fetch_all_courses(auth: &mut AdminAuth) -> Result<Vec<AdminCourse>, Strin
 pub fn build_upsert_payload(course: &AdminCourse) -> serde_json::Value {
     let runner_kind = match course.bundle.runner_kind {
         RunnerKind::RustGpui => "rust_gpui",
+        RunnerKind::RustWgpu => "rust_wgpu",
         RunnerKind::RustCli => "rust_cli",
         RunnerKind::None => "none",
     };
@@ -1046,6 +1047,10 @@ PLAIN_VAL = hello_world
         course.remote_id = None;
         let payload_no_id = build_upsert_payload(&course);
         assert!(payload_no_id.get("id").is_none());
+
+        course.bundle.runner_kind = RunnerKind::RustWgpu;
+        let wgpu_payload = build_upsert_payload(&course);
+        assert_eq!(wgpu_payload["runner_kind"], serde_json::json!("rust_wgpu"));
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! Checkpoint guidance for bundled courses.
 mod book;
 mod gpui;
+mod wgpu;
 
-use crate::curriculum::{DEFAULT_GPUI_COURSE_SLUG, TokenNote};
+use crate::curriculum::{DEFAULT_GPUI_COURSE_SLUG, DEFAULT_WGPU_COURSE_SLUG, TokenNote};
 use crate::typing::TypingSession;
 use std::collections::BTreeMap;
 
@@ -160,7 +161,9 @@ pub(crate) fn saw_expected_output(lesson_id: &str, output: &str) -> bool {
             .lines()
             .any(|line| line.starts_with(lesson.output_prefix))
     } else {
-        book::run_note(lesson_id).is_some() || gpui::run_note(lesson_id).is_some()
+        book::run_note(lesson_id).is_some()
+            || gpui::run_note(lesson_id).is_some()
+            || wgpu::run_note(lesson_id).is_some()
     }
 }
 
@@ -528,6 +531,9 @@ pub(crate) fn guidance(
 ) -> Option<Guidance> {
     if course_slug == DEFAULT_GPUI_COURSE_SLUG {
         return gpui::guidance(lesson_id, active_file, sessions, code_complete, run);
+    }
+    if course_slug == DEFAULT_WGPU_COURSE_SLUG {
+        return wgpu::guidance(lesson_id, active_file, sessions, code_complete, run);
     }
     if course_slug != "rust-the-book" {
         return None;

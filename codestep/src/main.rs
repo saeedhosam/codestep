@@ -382,7 +382,7 @@ impl CodeStepApp {
                     if this
                         .active_course
                         .as_ref()
-                        .is_some_and(|c| c.runner_kind == RunnerKind::RustGpui)
+                        .is_some_and(|c| c.runner_kind.supports_live_preview())
                     {
                         if this.preview_open {
                             this.preview_open = false;
@@ -515,11 +515,11 @@ impl CodeStepApp {
     }
 
     fn sync_preview_dock_state(&mut self, cx: &mut Context<Self>) {
-        let is_gpui = self
+        let supports_preview = self
             .active_course
             .as_ref()
-            .is_some_and(|c| c.runner_kind == RunnerKind::RustGpui);
-        let docked = is_gpui && self.preview_docked && !self.preview_open;
+            .is_some_and(|c| c.runner_kind.supports_live_preview());
+        let docked = supports_preview && self.preview_docked && !self.preview_open;
         self.preview_view
             .update(cx, |v, cx| v.set_docked(docked, cx));
     }
@@ -553,7 +553,7 @@ impl CodeStepApp {
     }
 
     pub(crate) fn toggle_docked_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_course().runner_kind != RunnerKind::RustGpui {
+        if !self.active_course().runner_kind.supports_live_preview() {
             return;
         }
         if self.preview_open {
@@ -576,7 +576,7 @@ impl CodeStepApp {
         let Some(course) = self.active_course.as_ref() else {
             return;
         };
-        if course.runner_kind != RunnerKind::RustGpui {
+        if !course.runner_kind.supports_live_preview() {
             return;
         }
         let lesson = self.current_lesson();
@@ -636,7 +636,7 @@ impl CodeStepApp {
         let Some(course) = self.active_course.clone() else {
             return;
         };
-        if course.runner_kind != RunnerKind::RustGpui {
+        if !course.runner_kind.supports_live_preview() {
             return;
         }
         self.cancel_active_run();
@@ -667,11 +667,18 @@ impl CodeStepApp {
         self.terminal_open = true;
         self.terminal_view = None;
         self.terminal_status = "RUNNING".into();
+        let kind_label = match course.runner_kind {
+            RunnerKind::RustWgpu => "wgpu",
+            RunnerKind::RustGpui => "GPUI",
+            _ => "native",
+        };
         self.terminal_output =
-            format!("> Building and launching native GPUI app for \"{lesson_title}\"…\n").into();
+            format!("> Building and launching native {kind_label} app for \"{lesson_title}\"…\n")
+                .into();
         self.pending_terminal_scroll = true;
         let run_lock = self.run_lock.clone();
         let course_slug = course.slug.clone();
+        let runner_kind = course.runner_kind;
         let runner_config = course.runner_config.clone();
         let task = cx.spawn(async move |this, cx| {
             let result = cx
@@ -680,8 +687,9 @@ impl CodeStepApp {
                     if cancel.load(Ordering::Relaxed) {
                         return None;
                     }
-                    Some(sandbox::launch_gpui_sandbox_app(
+                    Some(sandbox::launch_native_sandbox_app(
                         &course_slug,
+                        runner_kind,
                         &runner_config,
                         &files_to_launch,
                         &lesson_title,
@@ -813,7 +821,7 @@ impl CodeStepApp {
             && self
                 .active_course
                 .as_ref()
-                .is_some_and(|c| c.runner_kind == RunnerKind::RustGpui)
+                .is_some_and(|c| c.runner_kind.supports_live_preview())
             && self.preview_view.read(cx).hot_reload_enabled()
             && done
             && errors == 0
@@ -1137,7 +1145,7 @@ impl CodeStepApp {
         self.challenge
             .drafts
             .clone_from(&saved_course.challenge_drafts);
-        let is_gpui = course.runner_kind == RunnerKind::RustGpui;
+        let supports_preview = course.runner_kind.supports_live_preview();
         self.active_course = Some(course);
         self.tutor_feedback.reset();
         self.checkpoint_pause.reset();
@@ -1167,8 +1175,8 @@ impl CodeStepApp {
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
         let lesson = self.current_lesson().clone();
-        self.preview_docked =
-            is_gpui && PreviewView::should_auto_open_live_preview(&lesson.id, selected_chapter);
+        self.preview_docked = supports_preview
+            && PreviewView::should_auto_open_live_preview(&lesson.id, selected_chapter);
         self.collapse_sidebars_for_docked_preview();
         self.preview_view.update(cx, |v, cx| {
             v.set_lesson(
@@ -1670,12 +1678,12 @@ impl CodeStepApp {
         self.pending_terminal_scroll = true;
         self.code_scroll.set_offset(point(px(0.0), px(0.0)));
         self.pending_scroll_sync = true;
-        let is_gpui = course.runner_kind == RunnerKind::RustGpui;
+        let supports_preview = course.runner_kind.supports_live_preview();
         let next_lesson_id = next_lesson.id.clone();
         let next_lesson_title = next_lesson.title.clone();
         let next_lesson_subtitle = next_lesson.subtitle.clone();
-        self.preview_docked =
-            is_gpui && PreviewView::should_auto_open_live_preview(&next_lesson_id, chapter_idx);
+        self.preview_docked = supports_preview
+            && PreviewView::should_auto_open_live_preview(&next_lesson_id, chapter_idx);
         self.collapse_sidebars_for_docked_preview();
         self.preview_view.update(cx, |v, cx| {
             v.set_lesson(
@@ -1926,7 +1934,7 @@ impl CodeStepApp {
                     view.terminal_status = "EXIT 0".into();
                     view.terminal_output = output.into();
                     view.preview_check_status = PreviewCheckStatus::Passed;
-                    if runner_kind == RunnerKind::RustGpui {
+                    if runner_kind.supports_live_preview() {
                         view.preview_view.update(cx, |v, cx| {
                             v.set_lesson(
                                 chapter_idx,
@@ -3661,8 +3669,9 @@ impl CodeStepApp {
                 )
             });
 
-        let is_gpui_course = self.active_course().runner_kind == RunnerKind::RustGpui;
-        let show_docked_preview = is_gpui_course && self.preview_docked && !self.preview_open;
+        let supports_live_preview = self.active_course().runner_kind.supports_live_preview();
+        let show_docked_preview =
+            supports_live_preview && self.preview_docked && !self.preview_open;
 
         // Inset each neighbor by half the gap; the resize hit area remains
         // centered on their shared (invisible) boundary.
@@ -3740,7 +3749,7 @@ impl CodeStepApp {
                     return;
                 }
                 if shortcuts::is_preview_toggle_key(&event.keystroke)
-                    && this.active_course().runner_kind == RunnerKind::RustGpui
+                    && this.active_course().runner_kind.supports_live_preview()
                 {
                     cx.stop_propagation();
                     if !event.is_held {
@@ -3849,7 +3858,7 @@ impl CodeStepApp {
                                         cx.notify();
                                     })),
                             )
-                            .when(is_gpui_course, |row| {
+                            .when(supports_live_preview, |row| {
                                 row.child(
                                     Button::new("preview-dock-tab")
                                         .rounded(px(0.0))

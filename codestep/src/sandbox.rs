@@ -1,4 +1,6 @@
-use crate::curriculum::{DEFAULT_GPUI_CARGO_TOML, RunnerConfig, RunnerKind};
+use crate::curriculum::{
+    DEFAULT_GPUI_CARGO_TOML, DEFAULT_WGPU_CARGO_TOML, RunnerConfig, RunnerKind,
+};
 use crate::storage::sandbox_root_dir;
 use course_validate::{sync_sandbox_files, validate_lesson_file_set};
 use std::collections::{BTreeMap, HashMap};
@@ -150,6 +152,7 @@ pub fn effective_cargo_toml(
         (RunnerKind::None, _) => None,
         (_, Some(custom)) => Some(custom.clone()),
         (RunnerKind::RustGpui, None) => Some(DEFAULT_GPUI_CARGO_TOML.to_string()),
+        (RunnerKind::RustWgpu, None) => Some(DEFAULT_WGPU_CARGO_TOML.to_string()),
         (RunnerKind::RustCli, None) => Some(default_rust_cli_cargo_toml(
             runner_config.project_name.as_deref().unwrap_or(course_slug),
         )),
@@ -890,7 +893,7 @@ fn run_course_inner(
                 }
                 RunTermination::Exited { ok, code } => {
                     if ok {
-                        if runner_kind == RunnerKind::RustGpui {
+                        if runner_kind.supports_live_preview() {
                             log.push_str(&format!(
                                 "✓ Type-check passed — opening interactive preview ({lesson_title})\n"
                             ));
@@ -926,37 +929,45 @@ fn run_course_inner(
     }
 }
 
-/// Builds the GPUI lesson and launches the exact Cargo binary artifact as a
+/// Builds the GPUI or wgpu lesson and launches the exact Cargo binary artifact as a
 /// managed child process.
 ///
 /// Compiles first with `--offline` fallback when `Cargo.lock` exists, then spawns the
 /// native window in its own process group so callers can cleanly terminate it via [`ManagedAppChild`].
-pub fn launch_gpui_sandbox_app(
+pub fn launch_native_sandbox_app(
     course_slug: &str,
+    runner_kind: RunnerKind,
     runner_config: &RunnerConfig,
     files: &BTreeMap<String, String>,
     lesson_title: &str,
     cancel: Arc<AtomicBool>,
 ) -> GpuiAppLaunchResult {
-    let prepared = match prepare_sandbox_workspace(
-        course_slug,
-        RunnerKind::RustGpui,
-        runner_config,
-        files,
-        true,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            return GpuiAppLaunchResult {
-                ok: false,
-                cancelled: false,
-                output: format!("error: {err}\n"),
-                child: None,
-                error_lines: Vec::new(),
-                error_map: BTreeMap::new(),
-            };
-        }
-    };
+    if !runner_kind.supports_live_preview() {
+        return GpuiAppLaunchResult {
+            ok: false,
+            cancelled: false,
+            output: "error: native app launch is only supported for GPUI and wgpu courses.\n"
+                .to_string(),
+            child: None,
+            error_lines: Vec::new(),
+            error_map: BTreeMap::new(),
+        };
+    }
+
+    let prepared =
+        match prepare_sandbox_workspace(course_slug, runner_kind, runner_config, files, true) {
+            Ok(p) => p,
+            Err(err) => {
+                return GpuiAppLaunchResult {
+                    ok: false,
+                    cancelled: false,
+                    output: format!("error: {err}\n"),
+                    child: None,
+                    error_lines: Vec::new(),
+                    error_map: BTreeMap::new(),
+                };
+            }
+        };
 
     let has_main = prepared.effective_files.contains_key("src/main.rs")
         && prepared
@@ -1108,6 +1119,24 @@ pub fn launch_gpui_sandbox_app(
         error_lines: Vec::new(),
         error_map: BTreeMap::new(),
     }
+}
+
+/// Backward-compatible GPUI wrapper around [`launch_native_sandbox_app`].
+pub fn launch_gpui_sandbox_app(
+    course_slug: &str,
+    runner_config: &RunnerConfig,
+    files: &BTreeMap<String, String>,
+    lesson_title: &str,
+    cancel: Arc<AtomicBool>,
+) -> GpuiAppLaunchResult {
+    launch_native_sandbox_app(
+        course_slug,
+        RunnerKind::RustGpui,
+        runner_config,
+        files,
+        lesson_title,
+        cancel,
+    )
 }
 
 /// Backward-compatible single-file wrapper around [`run_course_check_files`].
@@ -1265,6 +1294,10 @@ error[E0425]: cannot find value `x` in this scope
         assert_eq!(
             effective_cargo_toml("demo", RunnerKind::RustGpui, &config).as_deref(),
             Some(DEFAULT_GPUI_CARGO_TOML)
+        );
+        assert_eq!(
+            effective_cargo_toml("demo", RunnerKind::RustWgpu, &config).as_deref(),
+            Some(DEFAULT_WGPU_CARGO_TOML)
         );
         config.project_name = Some("custom-project".into());
         assert!(
@@ -1501,5 +1534,220 @@ error[E0425]: cannot find value `x` in this scope
             .map(|s| s.success())
             .unwrap_or(false);
         assert!(!alive, "ManagedAppChild must terminate process on drop");
+    }
+
+    #[test]
+    fn sync_sandbox_files_syncs_and_prunes_wgsl_shaders() {
+        let dir = std::env::temp_dir().join(format!(
+            "codestep-sandbox-wgsl-sync-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/stale.wgsl"), "// old shader").unwrap();
+
+        let toml = DEFAULT_WGPU_CARGO_TOML;
+        let files = BTreeMap::from([
+            (
+                "src/main.rs".to_string(),
+                "const WGSL: &str = include_str!(\"shader.wgsl\");\nfn main() { let _ = WGSL; }"
+                    .to_string(),
+            ),
+            (
+                "src/shader.wgsl".to_string(),
+                "@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }"
+                    .to_string(),
+            ),
+        ]);
+
+        let changed = ensure_sandbox_project(&dir, toml, &HashMap::new(), &files).unwrap();
+        assert!(changed);
+        assert!(dir.join("src/main.rs").exists());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src/shader.wgsl")).unwrap(),
+            files["src/shader.wgsl"]
+        );
+        assert!(
+            !dir.join("src/stale.wgsl").exists(),
+            "stale .wgsl shader must be pruned"
+        );
+
+        let changed_again = ensure_sandbox_project(&dir, toml, &HashMap::new(), &files).unwrap();
+        assert!(!changed_again);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires X11, ImageMagick, and a Vulkan adapter; CI runs it under Xvfb"]
+    fn bundled_wgpu_triangle_renders_pixels() {
+        let bundle = crate::courses::bundled_course(crate::curriculum::DEFAULT_WGPU_COURSE_SLUG)
+            .expect("bundled wgpu course");
+        let lesson = bundle
+            .chapters
+            .iter()
+            .flat_map(|chapter| &chapter.lessons)
+            .find(|lesson| lesson.id == "w2e02")
+            .expect("triangle lesson");
+        let slug = format!("codestep-wgpu-triangle-test-{}", std::process::id());
+        let files = lesson
+            .resolved_files()
+            .into_iter()
+            .map(|(path, source)| (path, crate::syntax::strip_source_annotations(&source)))
+            .collect();
+        let res = launch_native_sandbox_app(
+            &slug,
+            bundle.runner_kind,
+            &bundle.runner_config,
+            &files,
+            &lesson.title,
+            Arc::new(AtomicBool::new(false)),
+        );
+        assert!(res.ok, "{}", res.output);
+        let mut child = res.child.expect("triangle process did not launch");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "triangle exited: {}",
+                child.stderr()
+            );
+            let window = Command::new("xwininfo")
+                .args(["-name", "Shader Bay"])
+                .output()
+                .expect("xwininfo must be installed");
+            if !window.status.success() {
+                assert!(
+                    Instant::now() < deadline,
+                    "triangle window did not map: {}",
+                    child.stderr()
+                );
+                std::thread::sleep(Duration::from_millis(80));
+                continue;
+            }
+            // A mapped window alone is not proof of drawing. Compare its
+            // center (cyan fragment shader) with the clear color at a corner.
+            let pixels = Command::new("convert")
+                .args([
+                    "-limit",
+                    "time",
+                    "5",
+                    "x:Shader Bay",
+                    "-gravity",
+                    "Center",
+                    "-crop",
+                    "1x1+0+0",
+                    "+repage",
+                    "-alpha",
+                    "off",
+                    "-depth",
+                    "8",
+                    "rgb:-",
+                ])
+                .output()
+                .expect("ImageMagick's convert must be installed");
+            let corner = Command::new("convert")
+                .args([
+                    "-limit",
+                    "time",
+                    "5",
+                    "x:Shader Bay",
+                    "-gravity",
+                    "NorthWest",
+                    "-crop",
+                    "1x1+0+0",
+                    "+repage",
+                    "-alpha",
+                    "off",
+                    "-depth",
+                    "8",
+                    "rgb:-",
+                ])
+                .output()
+                .expect("ImageMagick's convert must be installed");
+            if let ([r, g, b], [br, bg, bb]) = (pixels.stdout.as_slice(), corner.stdout.as_slice())
+                && pixels.status.success()
+                && corner.status.success()
+                && *g > 170
+                && *b > 170
+                && *g > r.saturating_add(55)
+                && *br < 110
+                && *bg < 110
+                && *bb < 125
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "triangle never drew expected pixels: {}",
+                child.stderr()
+            );
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        drop(child);
+        let _ = std::fs::remove_dir_all(sandbox_dir(&slug).unwrap());
+    }
+
+    #[test]
+    fn launch_native_sandbox_app_supports_wgpu_and_rejects_cli() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let files = BTreeMap::from([("src/main.rs".to_string(), "fn main() {}".to_string())]);
+        let rejected = launch_native_sandbox_app(
+            "demo-cli",
+            RunnerKind::RustCli,
+            &RunnerConfig::default(),
+            &files,
+            "CLI",
+            cancel.clone(),
+        );
+        assert!(!rejected.ok);
+        assert!(rejected.output.contains("GPUI and wgpu"));
+
+        let slug = format!("codestep-wgpu-launch-test-{}", std::process::id());
+        let dir = sandbox_dir(&slug).unwrap();
+        let cfg = RunnerConfig {
+            cargo_toml: Some(format!(
+                "[package]\nname = \"{slug}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n"
+            )),
+            ..Default::default()
+        };
+        let wgpu_files = BTreeMap::from([
+            (
+                "src/main.rs".to_string(),
+                r#"fn main() { let _ = include_str!("shader.wgsl"); eprintln!("wgpu launch ok"); }"#
+                    .to_string(),
+            ),
+            (
+                "src/shader.wgsl".to_string(),
+                "@vertex fn vs_main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }"
+                    .to_string(),
+            ),
+        ]);
+        let res = launch_native_sandbox_app(
+            &slug,
+            RunnerKind::RustWgpu,
+            &cfg,
+            &wgpu_files,
+            "wgpu smoke",
+            cancel,
+        );
+        assert!(res.ok, "{}", res.output);
+        let mut child = res.child.expect("wgpu binary was not spawned");
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(status.success());
+        while !child.stderr().contains("wgpu launch ok") {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(child);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

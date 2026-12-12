@@ -2,6 +2,8 @@ pub mod components;
 pub mod foundations;
 pub mod live_props;
 pub mod patterns;
+pub mod wgpu_props;
+pub mod wgpu_scene;
 
 use crate::workspace_chrome as chrome;
 use gpui::{
@@ -17,6 +19,7 @@ use live_props::LiveProps;
 use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
+use wgpu_props::WgpuLiveProps;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PreviewCheckStatus {
@@ -214,6 +217,26 @@ pub struct PreviewView {
     pub(super) test_store_status: &'static str,
     pub(super) capstone_filter: usize,
     pub(super) capstone_filter_open: bool,
+
+    // wgpu Graphics & Shader Preview state
+    pub(super) wgpu_props: WgpuLiveProps,
+    pub(super) wgpu_wireframe: bool,
+    pub(super) wgpu_axes: bool,
+    pub(super) wgpu_animate: bool,
+    pub(super) wgpu_phase: f32,
+    pub(super) wgpu_pipeline_open: bool,
+    pub(super) wgpu_yaw_deg: f32,
+    pub(super) wgpu_pitch_deg: f32,
+    pub(super) wgpu_distance: f32,
+    pub(super) wgpu_dragging: bool,
+    pub(super) wgpu_last_drag_xy: Option<(f32, f32)>,
+    pub(super) wgpu_canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(super) wgpu_picked_beacon: Option<usize>,
+    pub(super) wgpu_pick_distance: Option<f32>,
+    pub(super) wgpu_pick_ray_info: Option<String>,
+    pub(super) wgpu_vignette_override: Option<bool>,
+    pub(super) wgpu_msaa_mode: u32,
+    pub(super) wgpu_scissor_split: bool,
 }
 
 impl PreviewView {
@@ -317,6 +340,25 @@ impl PreviewView {
             test_store_status: "Idle",
             capstone_filter: 0,
             capstone_filter_open: false,
+
+            wgpu_props: WgpuLiveProps::default(),
+            wgpu_wireframe: false,
+            wgpu_axes: false,
+            wgpu_animate: false,
+            wgpu_phase: 0.0,
+            wgpu_pipeline_open: false,
+            wgpu_yaw_deg: 32.0,
+            wgpu_pitch_deg: 22.0,
+            wgpu_distance: 4.8,
+            wgpu_dragging: false,
+            wgpu_last_drag_xy: None,
+            wgpu_canvas_bounds: Rc::new(Cell::new(None)),
+            wgpu_picked_beacon: None,
+            wgpu_pick_distance: None,
+            wgpu_pick_ray_info: None,
+            wgpu_vignette_override: None,
+            wgpu_msaa_mode: 0,
+            wgpu_scissor_split: true,
         }
     }
 
@@ -329,10 +371,17 @@ impl PreviewView {
     }
 
     pub fn should_auto_open_live_preview(lesson_id: &str, chapter_idx: usize) -> bool {
-        chapter_idx >= 2
-            || ["g3", "g4", "g5", "g6", "g7", "g8"]
-                .iter()
-                .any(|prefix| lesson_id.starts_with(prefix))
+        if lesson_id.starts_with('w') {
+            chapter_idx >= 1
+                || ["w2", "w3", "w4", "w5", "w6", "w7", "w8"]
+                    .iter()
+                    .any(|prefix| lesson_id.starts_with(prefix))
+        } else {
+            chapter_idx >= 2
+                || ["g3", "g4", "g5", "g6", "g7", "g8"]
+                    .iter()
+                    .any(|prefix| lesson_id.starts_with(prefix))
+        }
     }
 
     pub fn set_lesson(
@@ -395,21 +444,40 @@ impl PreviewView {
             return;
         }
 
-        let next_props = LiveProps::from_snapshot(&self.snapshot);
-        let changed = next_props.signature != self.live_props.signature;
-        self.live_props = next_props;
-        if changed {
-            self.hot_reload_count = self.hot_reload_count.saturating_add(1);
-            self.push_event_no_notify(
-                "HotReload",
-                format!(
-                    "#{} {} ({} colors, {} tokens)",
-                    self.hot_reload_count,
-                    self.live_props.status_summary(),
-                    self.live_props.colors.len(),
-                    self.live_props.spacing.tokens.len()
-                ),
-            );
+        if self.is_wgpu_lesson() {
+            let next_wgpu = WgpuLiveProps::from_snapshot(&self.snapshot);
+            let changed = next_wgpu.signature != self.wgpu_props.signature;
+            self.wgpu_props = next_wgpu;
+            if changed {
+                self.hot_reload_count = self.hot_reload_count.saturating_add(1);
+                self.push_event_no_notify(
+                    "HotReload",
+                    format!(
+                        "#{} {} ({} stages, {} bindings)",
+                        self.hot_reload_count,
+                        self.wgpu_props.status_summary(),
+                        self.wgpu_props.effective_stages().len(),
+                        self.wgpu_props.effective_bindings().len()
+                    ),
+                );
+            }
+        } else {
+            let next_props = LiveProps::from_snapshot(&self.snapshot);
+            let changed = next_props.signature != self.live_props.signature;
+            self.live_props = next_props;
+            if changed {
+                self.hot_reload_count = self.hot_reload_count.saturating_add(1);
+                self.push_event_no_notify(
+                    "HotReload",
+                    format!(
+                        "#{} {} ({} colors, {} tokens)",
+                        self.hot_reload_count,
+                        self.live_props.status_summary(),
+                        self.live_props.colors.len(),
+                        self.live_props.spacing.tokens.len()
+                    ),
+                );
+            }
         }
         cx.notify();
     }
@@ -545,6 +613,23 @@ impl PreviewView {
         self.test_store_status = "Idle";
         self.capstone_filter = 0;
         self.capstone_filter_open = false;
+
+        self.wgpu_wireframe = false;
+        self.wgpu_axes = false;
+        self.wgpu_animate = false;
+        self.wgpu_phase = 0.0;
+        self.wgpu_pipeline_open = false;
+        self.wgpu_yaw_deg = 32.0;
+        self.wgpu_pitch_deg = 22.0;
+        self.wgpu_distance = 4.8;
+        self.wgpu_dragging = false;
+        self.wgpu_last_drag_xy = None;
+        self.wgpu_picked_beacon = None;
+        self.wgpu_pick_distance = None;
+        self.wgpu_pick_ray_info = None;
+        self.wgpu_vignette_override = None;
+        self.wgpu_msaa_mode = 0;
+        self.wgpu_scissor_split = true;
     }
 
     fn resolved_lesson_key(&self) -> String {
@@ -553,10 +638,201 @@ impl PreviewView {
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.colors();
+        let is_wgpu = self.is_wgpu_lesson();
         let live_label = if self.hot_reload_enabled {
-            format!("LIVE · #{}", self.hot_reload_count())
+            let kind = if is_wgpu { "CONCEPT" } else { "LIVE" };
+            format!("{kind} · #{}", self.hot_reload_count())
         } else {
             format!("PAUSED · #{}", self.hot_reload_count())
+        };
+
+        let left_tools = if is_wgpu {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(
+                    Button::new("preview-live-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.hot_reload_enabled, |b| b.primary())
+                        .when(!self.hot_reload_enabled, |b| b.secondary())
+                        .label(live_label)
+                        .tooltip(
+                            "Sync the concept preview to source; this does not execute shaders",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.hot_reload_enabled = !this.hot_reload_enabled;
+                            if this.hot_reload_enabled {
+                                if this.is_wgpu_lesson() {
+                                    this.wgpu_props = WgpuLiveProps::from_snapshot(&this.snapshot);
+                                } else {
+                                    this.live_props = LiveProps::from_snapshot(&this.snapshot);
+                                }
+                            }
+                            this.push_event(
+                                "HotReload",
+                                if this.hot_reload_enabled {
+                                    "Resumed live buffer sync"
+                                } else {
+                                    "Paused live buffer sync"
+                                },
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("wgpu-wireframe-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.wgpu_wireframe, |b| b.primary())
+                        .when(!self.wgpu_wireframe, |b| b.secondary())
+                        .icon(IconName::Frame)
+                        .label("Wireframe")
+                        .tooltip("Toggle wireframe edge overlay")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.wgpu_wireframe = !this.wgpu_wireframe;
+                            this.push_event(
+                                "Wireframe",
+                                format!("Wireframe = {}", this.wgpu_wireframe),
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("wgpu-axes-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.wgpu_axes, |b| b.primary())
+                        .when(!self.wgpu_axes, |b| b.secondary())
+                        .icon(IconName::LayoutDashboard)
+                        .label("Axes")
+                        .tooltip("Toggle XYZ & surface normals gizmo")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.wgpu_axes = !this.wgpu_axes;
+                            this.push_event("Axes", format!("Axes gizmo = {}", this.wgpu_axes), cx);
+                        })),
+                )
+                .child(
+                    Button::new("wgpu-animate-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.wgpu_animate, |b| b.primary())
+                        .when(!self.wgpu_animate, |b| b.secondary())
+                        .icon(if self.wgpu_animate {
+                            IconName::Pause
+                        } else {
+                            IconName::Play
+                        })
+                        .label("Animate")
+                        .tooltip("Toggle frame-synced animation loop")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.wgpu_animate = !this.wgpu_animate;
+                            this.push_event(
+                                "Animate",
+                                if this.wgpu_animate {
+                                    "Started render animation loop"
+                                } else {
+                                    "Paused render animation loop"
+                                },
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("wgpu-pipeline-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.wgpu_pipeline_open, |b| b.primary())
+                        .when(!self.wgpu_pipeline_open, |b| b.secondary())
+                        .icon(IconName::SquareTerminal)
+                        .label("Pipeline")
+                        .tooltip("Toggle GPU pipeline, stages, and uniform inspector")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.wgpu_pipeline_open = !this.wgpu_pipeline_open;
+                            cx.notify();
+                        })),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .child(
+                    Button::new("preview-live-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.hot_reload_enabled, |b| b.primary())
+                        .when(!self.hot_reload_enabled, |b| b.secondary())
+                        .label(live_label)
+                        .tooltip("Toggle teaching preview and guided native restart")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.hot_reload_enabled = !this.hot_reload_enabled;
+                            if this.hot_reload_enabled {
+                                this.live_props = LiveProps::from_snapshot(&this.snapshot);
+                            }
+                            this.push_event(
+                                "HotReload",
+                                if this.hot_reload_enabled {
+                                    "Resumed live buffer sync"
+                                } else {
+                                    "Paused live buffer sync"
+                                },
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("preview-bounds-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.show_bounds, |b| b.primary())
+                        .when(!self.show_bounds, |b| b.secondary())
+                        .icon(IconName::Frame)
+                        .label("Bounds")
+                        .tooltip("Toggle layout bounds & spacing badges")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.show_bounds = !this.show_bounds;
+                            this.push_event(
+                                "Bounds",
+                                format!("Bounds overlay = {}", this.show_bounds),
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("preview-viewport-cycle")
+                        .rounded(px(0.0))
+                        .secondary()
+                        .small()
+                        .icon(IconName::LayoutDashboard)
+                        .label(self.viewport.label())
+                        .tooltip("Switch viewport density (360px / 520px / Full)")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.viewport = this.viewport.next();
+                            this.push_event(
+                                "Viewport",
+                                format!("Density -> {}", this.viewport.label()),
+                                cx,
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("preview-events-toggle")
+                        .rounded(px(0.0))
+                        .small()
+                        .when(self.events_open, |b| b.primary())
+                        .when(!self.events_open, |b| b.secondary())
+                        .icon(IconName::SquareTerminal)
+                        .label(format!("Events ({})", self.event_log.len()))
+                        .tooltip("Toggle live GPUI Event & Render Log")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.events_open = !this.events_open;
+                            cx.notify();
+                        })),
+                )
         };
 
         div()
@@ -574,87 +850,7 @@ impl PreviewView {
                     .items_center()
                     .justify_between()
                     .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                Button::new("preview-live-toggle")
-                                    .rounded(px(0.0))
-                                    .small()
-                                    .when(self.hot_reload_enabled, |b| b.primary())
-                                    .when(!self.hot_reload_enabled, |b| b.secondary())
-                                    .label(live_label)
-                                    .tooltip("Toggle teaching preview and guided native restart")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.hot_reload_enabled = !this.hot_reload_enabled;
-                                        if this.hot_reload_enabled {
-                                            this.live_props =
-                                                LiveProps::from_snapshot(&this.snapshot);
-                                        }
-                                        this.push_event(
-                                            "HotReload",
-                                            if this.hot_reload_enabled {
-                                                "Resumed live buffer sync"
-                                            } else {
-                                                "Paused live buffer sync"
-                                            },
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("preview-bounds-toggle")
-                                    .rounded(px(0.0))
-                                    .small()
-                                    .when(self.show_bounds, |b| b.primary())
-                                    .when(!self.show_bounds, |b| b.secondary())
-                                    .icon(IconName::Frame)
-                                    .label("Bounds")
-                                    .tooltip("Toggle layout bounds & spacing badges")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_bounds = !this.show_bounds;
-                                        this.push_event(
-                                            "Bounds",
-                                            format!("Bounds overlay = {}", this.show_bounds),
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("preview-viewport-cycle")
-                                    .rounded(px(0.0))
-                                    .secondary()
-                                    .small()
-                                    .icon(IconName::LayoutDashboard)
-                                    .label(self.viewport.label())
-                                    .tooltip("Switch viewport density (360px / 520px / Full)")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.viewport = this.viewport.next();
-                                        this.push_event(
-                                            "Viewport",
-                                            format!("Density -> {}", this.viewport.label()),
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("preview-events-toggle")
-                                    .rounded(px(0.0))
-                                    .small()
-                                    .when(self.events_open, |b| b.primary())
-                                    .when(!self.events_open, |b| b.secondary())
-                                    .icon(IconName::SquareTerminal)
-                                    .label(format!("Events ({})", self.event_log.len()))
-                                    .tooltip("Toggle live GPUI Event & Render Log")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.events_open = !this.events_open;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
+                    .child(left_tools)
                     .child(
                         div()
                             .flex()
@@ -668,7 +864,7 @@ impl PreviewView {
                                     .small()
                                     .icon(IconName::RotateCw)
                                     .label("Reset")
-                                    .tooltip("Reset interactive preview widget state")
+                                    .tooltip("Reset interactive preview state")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.reset_widget_state();
                                         this.push_event("Reset", "Reset preview widget state", cx);
@@ -681,7 +877,11 @@ impl PreviewView {
                                     .small()
                                     .icon(IconName::Play)
                                     .label("Run App")
-                                    .tooltip("Compile & launch native GPUI window")
+                                    .tooltip(if is_wgpu {
+                                        "Compile & launch native wgpu window"
+                                    } else {
+                                        "Compile & launch native GPUI window"
+                                    })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.push_event(
                                             "Action",
@@ -718,11 +918,30 @@ impl PreviewView {
                             ),
                     ),
             )
+            .when(is_wgpu, |toolbar| {
+                toolbar.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(colors.muted))
+                        .child("Concept preview only. Run App opens the real wgpu window."),
+                )
+            })
             .child(self.render_status_strip(cx))
     }
 
     fn render_status_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = self.colors();
+        let is_wgpu = self.is_wgpu_lesson();
+        let has_syntax_issues = if is_wgpu {
+            self.wgpu_props.has_syntax_issues
+        } else {
+            self.live_props.has_syntax_issues
+        };
+        let summary = if is_wgpu {
+            self.wgpu_props.status_summary()
+        } else {
+            self.live_props.status_summary()
+        };
         let check_tag = match self.snapshot.check_status {
             PreviewCheckStatus::Passed => Tag::success().outline().small().child("Check: Passed"),
             PreviewCheckStatus::Checking => Tag::warning().outline().small().child("Checking..."),
@@ -757,13 +976,13 @@ impl PreviewView {
                     .child(
                         div()
                             .text_xs()
-                            .text_color(if self.live_props.has_syntax_issues {
+                            .text_color(if has_syntax_issues {
                                 rgb(colors.warning)
                             } else {
                                 rgb(colors.muted)
                             })
                             .truncate()
-                            .child(self.live_props.status_summary()),
+                            .child(summary),
                     ),
             )
             .child(
@@ -881,7 +1100,10 @@ impl Render for PreviewView {
         let colors = self.colors();
         self.render_count = self.render_count.saturating_add(1);
         let lesson_key = self.resolved_lesson_key();
-        let stage_body = if lesson_key.starts_with("g1") || lesson_key.starts_with("g2") {
+        let is_wgpu = lesson_key.starts_with('w');
+        let stage_body = if is_wgpu {
+            self.render_wgpu_scene(&lesson_key, window, cx)
+        } else if lesson_key.starts_with("g1") || lesson_key.starts_with("g2") {
             self.render_foundations(&lesson_key, cx)
         } else if lesson_key.starts_with("g3") || lesson_key.starts_with("g4") {
             self.render_components(&lesson_key, window, cx)
@@ -889,7 +1111,11 @@ impl Render for PreviewView {
             self.render_patterns(&lesson_key, window, cx)
         };
 
-        let target_w = self.viewport.target_width();
+        let target_w = if is_wgpu {
+            None
+        } else {
+            self.viewport.target_width()
+        };
 
         div()
             .relative()
@@ -922,7 +1148,9 @@ impl Render for PreviewView {
                             .flex_col()
                             .gap_2()
                             .when(
-                                self.show_bounds && !self.live_props.spacing.tokens.is_empty(),
+                                !is_wgpu
+                                    && self.show_bounds
+                                    && !self.live_props.spacing.tokens.is_empty(),
                                 |el| {
                                     el.child(bounds_badge(
                                         colors,
@@ -936,8 +1164,11 @@ impl Render for PreviewView {
                             .child(stage_body),
                     ),
             )
-            .when(self.events_open, |el| {
+            .when(!is_wgpu && self.events_open, |el| {
                 el.child(self.render_events_drawer(cx))
+            })
+            .when(is_wgpu && self.wgpu_pipeline_open, |el| {
+                el.child(self.render_wgpu_pipeline_drawer(cx))
             })
     }
 }
@@ -991,7 +1222,7 @@ pub(super) fn bounds_badge(
 
 fn resolve_lesson_key(lesson_id: &str, chapter_idx: usize, lesson_idx: usize) -> String {
     if lesson_id.len() == 5
-        && lesson_id.starts_with('g')
+        && (lesson_id.starts_with('g') || lesson_id.starts_with('w'))
         && lesson_id.as_bytes()[1].is_ascii_digit()
         && lesson_id.as_bytes()[2] == b'e'
     {
@@ -1017,8 +1248,18 @@ mod tests {
     }
 
     #[test]
+    fn auto_open_triggers_for_wgpu_chapter_2_plus() {
+        assert!(!PreviewView::should_auto_open_live_preview("w1e01", 0));
+        assert!(!PreviewView::should_auto_open_live_preview("w1e04", 0));
+        assert!(PreviewView::should_auto_open_live_preview("w2e01", 1));
+        assert!(PreviewView::should_auto_open_live_preview("w2e01", 0));
+        assert!(PreviewView::should_auto_open_live_preview("w8e04", 7));
+    }
+
+    #[test]
     fn resolve_lesson_key_falls_back_by_chapter_and_lesson_index() {
         assert_eq!(resolve_lesson_key("g4e02", 0, 0), "g4e02");
+        assert_eq!(resolve_lesson_key("w5e03", 0, 0), "w5e03");
         assert_eq!(resolve_lesson_key("custom_lesson", 2, 1), "g3e02");
         assert_eq!(resolve_lesson_key("s1e01", 0, 0), "g1e01");
     }
