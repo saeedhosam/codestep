@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn all_challenges_have_visible_examples() {
         let specs: Vec<_> = challenge_specs().collect();
-        assert_eq!(specs.len(), 216);
+        assert_eq!(specs.len(), 240);
         for spec in specs {
             let public = guessing_game::public_cases(spec.kind);
             assert!(!public.is_empty(), "{}", spec.id);
