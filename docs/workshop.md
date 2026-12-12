@@ -27,6 +27,26 @@ Use 4 px between related controls, 8 px between explanation and diagram and 12 p
 
 For a new model, use a stable lesson ID and an existing annotated checkpoint. Author a question, alternatives, correct answer, explanation and steps in the scene registry. Keep simulation transitions pure and add a renderer only where the existing diagrams cannot explain the behavior. Check that the text alternative explains each step without the drawing. Verify examples against the actual bundled source. If the learner needs another runnable program, give it a separate lesson and migrate progress.
 
+## Practice across the course path
+
+![The four illustrated course cards in recommended order](../assets/learning-path.png)
+
+The Rust Book teaches the language. Line Ledger applies file handling and testing in a small CLI. GPUI introduces event-driven desktop apps before wgpu adds a rendering pipeline. The order is a suggestion. A returning learner can resume any course.
+
+Every bundled lesson has either an ownership model or a quick check. For a quick check in Notes, choose with Ctrl+1 or Ctrl+2 and retry with Ctrl+3. A correct answer saves a discovery locally. It leaves typing progress, compiler results and challenge grades alone.
+
+For each new quick check, append a tab-separated row to `codestep/src/tutor/recall.tsv` with the course slug, lesson ID, question, two options, zero-based answer index and explanation. Ask learners to apply one idea to a small change. Explain the mechanism behind the result. Keep both options short enough to fit on a narrow panel.
+
+## Tiled desktops
+
+![The ownership prediction beside the editor in a 944 pixel tile](../assets/ownership-workshop.png)
+
+The workspace reserves space for the preview and accounts for app zoom before choosing panels. Notes appears automatically at 840 available pixels and Files at 1120. Shrinking a window temporarily hides automatic panels. Expanding it restores them. Explicit panel choices last for the session.
+
+![Editor and compact status bar at 640 × 540 and 150% zoom](../assets/compact-workspace.png)
+
+For desktop regression checks, resize the same window from 640 × 540 through 944 × 760 to 1900 × 1026 and back. Check that Files, Notes and Terminal remain reachable. Repeat with enlarged text and the preview open. In a challenge, check that the brief scrolls independently and Test and Submit stay reachable.
+
 ## Release gate
 
 Before extending the pilot, observe at least five Rust beginners. Ask each to predict the borrow conflict, restore the valid order, explain which use matters and solve a fresh measure-then-mutate problem without hints. Ask them to find a second experiment independently and describe anything they mistook for actual program output. Record completion, first point of confusion, hints, explanation accuracy and whether they chose to continue. Keep participant notes anonymous. Revise unclear interactions and repeat the affected tasks.

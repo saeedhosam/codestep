@@ -47,6 +47,7 @@ pub fn run(resume: bool) {
                         view.update(cx, |this, cx| {
                             this.open_course(COURSE, window, cx);
                             if resume {
+                                assert!(this.all_progress.recalled[COURSE].contains(LESSON));
                                 assert!(
                                     this.all_progress
                                         .workshop
@@ -76,6 +77,15 @@ pub fn run(resume: bool) {
                                     .unwrap();
                                 this.select_lesson(entry.chapter, entry.lesson, window, cx);
                                 assert_eq!(this.current_lesson().id, LESSON);
+                                this.lore_open = true;
+                                let source = this.assemble_lesson_files();
+                                for key in ["ctrl-1", "ctrl-3", "ctrl-2"] {
+                                    assert!(
+                                        this.recall_key(&gpui::Keystroke::parse(key).unwrap(), cx)
+                                    );
+                                }
+                                assert_eq!(this.assemble_lesson_files(), source);
+                                assert!(this.all_progress.recalled[COURSE].contains(LESSON));
                                 for session in this.file_sessions.values_mut() {
                                     session.auto_complete();
                                 }

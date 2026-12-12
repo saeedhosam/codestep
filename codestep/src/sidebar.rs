@@ -395,7 +395,7 @@ impl CodeStepApp {
     ) -> impl IntoElement {
         let app_colors = self.app_palette();
         let is_rust_book = self.active_course().slug == "rust-the-book";
-        let course_title = self.active_course().title.clone();
+        let chapter = self.current_chapter();
         let popups_enabled = self.all_progress.checkpoint_popups_enabled();
         let showing_checkpoint = !self.book_full && tutor.is_some();
         let checkpoint_note = tutor
@@ -406,6 +406,7 @@ impl CodeStepApp {
             .flatten();
         let note = div()
             .w_full()
+            .children(self.recall_card(cx))
             .when_some(illustration, |note, kind| {
                 note.child(self.render_lesson_illustration(
                     kind,
@@ -448,6 +449,7 @@ impl CodeStepApp {
         };
         div()
             .id("lore-sidebar")
+            .font_family(".SystemUIFont")
             .size_full()
             .min_h_0()
             .min_w_0()
@@ -478,6 +480,8 @@ impl CodeStepApp {
                         div()
                             .flex()
                             .flex_col()
+                            .flex_1()
+                            .min_w_0()
                             .child(
                                 div()
                                     .text_xs()
@@ -493,7 +497,7 @@ impl CodeStepApp {
                                 if is_rust_book {
                                     "Source: The Rust Book".to_string()
                                 } else {
-                                    format!("Source: {course_title}")
+                                    format!("Chapter {}  /  {}", chapter.number, chapter.title)
                                 },
                             )),
                     )
@@ -521,7 +525,7 @@ impl CodeStepApp {
                         )
                     }),
             )
-            .when(is_rust_book, |panel| {
+            .when(tutor.is_some(), |panel| {
                 panel.child(
                     div().flex_shrink_0().child(
                         Button::new("toggle-checkpoint-popups")

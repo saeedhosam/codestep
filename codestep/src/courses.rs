@@ -55,6 +55,24 @@ fn bundled_catalog() -> &'static [CourseBundle] {
     })
 }
 
+/// Bundled order is the suggested path. Updates replace content, never its position.
+pub fn path_step(slug: &str) -> Option<usize> {
+    bundled_catalog()
+        .iter()
+        .position(|c| c.slug == slug)
+        .map(|i| i + 1)
+}
+
+pub fn sort_courses(courses: &mut [CourseBundle]) {
+    courses.sort_by(|a, b| {
+        path_step(&a.slug)
+            .unwrap_or(usize::MAX)
+            .cmp(&path_step(&b.slug).unwrap_or(usize::MAX))
+            .then_with(|| a.title.cmp(&b.title))
+            .then_with(|| a.slug.cmp(&b.slug))
+    });
+}
+
 pub fn bundled_course(slug: &str) -> Option<CourseBundle> {
     bundled_catalog()
         .iter()
@@ -243,7 +261,7 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
         .into_json()
         .map_err(|_| "Received an unreadable response from the course catalog.".to_string())?;
 
-    Ok(rows
+    let mut catalog: Vec<_> = rows
         .into_iter()
         .filter(|row| !is_retired_gpui_slug(&row.slug))
         .map(|row| {
@@ -263,7 +281,9 @@ pub fn fetch_catalog() -> Result<Vec<CourseSummary>, String> {
                 lesson_count,
             }
         })
-        .collect())
+        .collect();
+    catalog.sort_by_key(|row| path_step(&row.slug).unwrap_or(usize::MAX));
+    Ok(catalog)
 }
 
 fn percent_encode_query_value(s: &str) -> String {
@@ -491,7 +511,7 @@ pub fn list_installed_courses() -> Vec<CourseBundle> {
     }
 
     let mut courses: Vec<CourseBundle> = by_slug.into_values().collect();
-    courses.sort_by(|a, b| a.title.cmp(&b.title));
+    sort_courses(&mut courses);
     courses
 }
 
@@ -509,6 +529,31 @@ pub fn delete_installed_course(slug: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_survives_updated_titles_and_extra_courses() {
+        let mut items = bundled_courses();
+        items.reverse();
+        items[0].title = "AAA".to_owned();
+        for slug in ["z", "a"] {
+            let mut other = items[0].clone();
+            other.slug = slug.into();
+            other.title = slug.into();
+            items.push(other);
+        }
+        sort_courses(&mut items);
+        assert_eq!(
+            items.iter().map(|c| c.slug.as_str()).collect::<Vec<_>>(),
+            [
+                "rust-the-book",
+                "line-ledger",
+                "gpui-fundamentals",
+                "wgpu-graphics",
+                "a",
+                "z"
+            ]
+        );
+    }
 
     #[test]
     fn an_older_or_equal_download_cannot_replace_the_local_rust_book() {

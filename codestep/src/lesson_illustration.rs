@@ -193,7 +193,7 @@ impl CodeStepApp {
         assert!(!self.workshop.state.conflict(scene));
         assert_eq!(source, self.assemble_lesson_files());
         self.workshop.map = true;
-        self.lore_open = true;
+        self.show_notes(window, cx);
     }
 
     pub(crate) fn handle_workshop_key(
@@ -723,7 +723,7 @@ impl CodeStepApp {
                             this.open_course("rust-the-book", window, cx);
                             this.all_progress.workshop.compact = false;
                             this.select_lesson(chapter, lesson, window, cx);
-                            this.lore_open = true;
+                            this.show_notes(window, cx);
                             this.workshop.map = complete;
                             cx.notify();
                         })),

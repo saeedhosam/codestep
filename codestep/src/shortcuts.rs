@@ -26,6 +26,10 @@ const LESSON: &[(&str, &str)] = &[
     ("Space", "Borrow popup: move the last read"),
     ("[ / ]   ↓ / ↑", "Slice popup: adjust start and end"),
     ("P", "Workshop popup: replay with motion enabled"),
+    (
+        "Ctrl+1 / 2 / 3",
+        "Notes quick check: first answer, second answer, retry",
+    ),
     ("Ctrl+,", "Previous lesson"),
     ("Ctrl+.", "Next lesson"),
 ];

@@ -37,14 +37,18 @@ Reading a line and writing one are different skills. You can recognize `match` i
 
 **Typing is practice, not proof.** With faint code you're following a worked example, not recalling it. [Retrieval-practice experiments](https://pubmed.ncbi.nlm.nih.gov/16507066/) found that recalling studied material improved later retention more than rereading it. That's why CodeStep follows guided practice with challenges: work without faint reference code, retrieve what you can, and use compiler feedback to get unstuck. The goal is to build and debug without the guide, not to get fast at copying it.
 
-## Start here: Bundled courses
+## Recommended course order
+
+Start with the Rust Book for the language fundamentals. Try Line Ledger once you know file I/O, error handling and tests. GPUI puts Rust to work in a desktop interface. Finish with wgpu for shaders and 3D rendering. Every course stays open, and Resume returns to your last activity.
+
+Open Notes in any lesson for a two-choice question or an interactive Workshop model. Correct predictions count toward discoveries separately from coding progress.
 
 | Course | Scope | Runner |
 | :--- | :--- | :--- |
 | **The Rust Book — Hands-On** | 21 chapters · 215 guided lessons and 192 challenges, from Hello, World! to the multithreaded web server. | `cargo run` |
+| **Build a Rust CLI · Line Ledger** | 1 chapter · 3 guided lessons. Read a supply file, summarize its entries, add tests, and export the finished Cargo project. | `cargo run` |
 | **GPUI Fundamentals and Desktop Apps** | 8 chapters · 32 guided lessons and 24 challenges, covering setup, windows, layouts, state, reusable components, keyboard interactions, efficient rendering, background work, and desktop-app testing. | `cargo run` + Live Preview |
 | **Graphics with wgpu: Triangle to Scene** | 8 chapters · 32 guided lessons and 24 challenges, covering `winit` surfaces, WGSL shaders, vertex/index buffers, uniforms/textures, 3D perspective cameras, depth testing, Blinn-Phong lighting, GPU instancing, MSAA, compute shaders, post-processing, and ray-picked scene graphs. | `cargo run` + concept preview |
-| **Build a Rust CLI · Line Ledger** | 1 chapter · 3 guided lessons. Read a supply file, summarize its entries, add tests, and export the finished Cargo project. | `cargo run` |
 
 **Live Teaching Preview & UI Inspector (`Ctrl+Shift+P`):** For GPUI and `wgpu` courses, toggle the docked **Preview** pane from the bottom dock bar or press `Ctrl+Shift+P` (auto-opens side-by-side starting in Chapter 3 for GPUI and Chapter 2 for `wgpu`, and expands into a modal with **Expand**).
 - **GPUI UI Inspector:** `LIVE` updates a teaching preview of supported tokens alongside **Bounds** layout overlays, a **Viewport** width switcher (`360px` / `520px` / `Full`), a live **Events** & render log drawer, **Reset**, and **Run App** to compile and launch the real app in its lesson workspace.

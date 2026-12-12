@@ -74,6 +74,8 @@ pub enum AppTheme {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SavedProgress {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub recalled: BTreeMap<String, std::collections::BTreeSet<String>>,
     #[serde(default)]
     pub workshop: WorkshopProgress,
     #[serde(default)]
@@ -227,7 +229,8 @@ fn restore_renamed_gpui_progress(progress: &mut SavedProgress, is_old: impl Fn(&
 
 pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
     if let Ok(mut parsed) = serde_json::from_str::<SavedProgress>(raw)
-        && (parsed.workshop != WorkshopProgress::default()
+        && (!parsed.recalled.is_empty()
+            || parsed.workshop != WorkshopProgress::default()
             || !parsed.courses.is_empty()
             || parsed.last_course.is_some()
             || parsed.app_zoom_percent.is_some()
@@ -272,6 +275,7 @@ pub fn parse_progress_json_strict(raw: &str) -> Result<SavedProgress, String> {
             } else {
                 Some(DEFAULT_GPUI_COURSE_SLUG.to_string())
             },
+            recalled: Default::default(),
             workshop: WorkshopProgress::default(),
             code_font_px: legacy.code_font_px,
             app_zoom_percent: None,
@@ -575,6 +579,7 @@ mod tests {
             },
         );
         let saved = SavedProgress {
+            recalled: Default::default(),
             workshop: Default::default(),
             last_course: Some("rust-cli".to_string()),
             code_font_px: 15.0,
@@ -721,6 +726,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("progress.json");
         let saved = SavedProgress {
+            recalled: Default::default(),
             workshop: Default::default(),
             last_course: Some("rust-the-book".to_string()),
             code_font_px: 16.0,
