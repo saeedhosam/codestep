@@ -72,7 +72,16 @@ pub fn run(resume: bool) {
                     let mut challenge_opened = false;
                     let mut undo_case = 0;
                     let mut awaiting_undo = false;
-                    let exits = ["escape", "ctrl-[", "ctrl-c"];
+                    let changes = [
+                        ("escape", &["shift-s"][..], "replacement".to_owned()),
+                        ("ctrl-[", &["shift-s"][..], "replacement".to_owned()),
+                        ("ctrl-c", &["shift-s"][..], "replacement".to_owned()),
+                        (
+                            "escape",
+                            &["0", "c", "i", "w"][..],
+                            DRAFT.replacen("fn", "replacement", 1),
+                        ),
+                    ];
                     loop {
                         // Vim routing reads the root to check for open dialogs.
                         let complete = gpui::AnyWindowHandle::from(window)
@@ -113,26 +122,31 @@ pub fn run(resume: bool) {
                                                 this.read_smoke_challenge_draft(cx),
                                                 DRAFT,
                                                 "one undo must restore the original line after {}",
-                                                exits[undo_case],
+                                                changes[undo_case].0,
                                             );
                                             awaiting_undo = false;
                                             undo_case += 1;
                                         }
-                                        if let Some(exit) = exits.get(undo_case) {
-                                            let change = gpui::Keystroke::parse("shift-s").unwrap();
-                                            assert!(this.route_challenge_vim(&change, window, cx));
+                                        if let Some((exit, keys, edited)) = changes.get(undo_case) {
+                                            for key in *keys {
+                                                let change = gpui::Keystroke::parse(key).unwrap();
+                                                assert!(
+                                                    this.route_challenge_vim(&change, window, cx)
+                                                );
+                                            }
                                             assert_eq!(
                                                 this.challenge.vim_mode,
                                                 crate::vim_edit::Mode::Insert,
                                             );
                                             this.write_smoke_challenge_draft(
                                                 "replacement",
+                                                false,
                                                 window,
                                                 cx,
                                             );
                                             assert_eq!(
                                                 this.read_smoke_challenge_draft(cx),
-                                                "replacement"
+                                                *edited
                                             );
                                             for key in [*exit, "u"] {
                                                 let stroke = gpui::Keystroke::parse(key).unwrap();
@@ -145,6 +159,7 @@ pub fn run(resume: bool) {
                                             awaiting_undo = true;
                                             return false;
                                         }
+                                        smoke_vim_words(this, window, cx);
                                         this.start_challenge_check(CheckMode::Test, window, cx);
                                         challenge_mode = Some(CheckMode::Test);
                                         return false;
@@ -164,7 +179,7 @@ pub fn run(resume: bool) {
                                     this.open_challenge_entry(entry, window, cx);
                                     this.all_progress.typing_style =
                                         Some(storage::TypingStyle::Vim);
-                                    this.write_smoke_challenge_draft(DRAFT, window, cx);
+                                    this.write_smoke_challenge_draft(DRAFT, true, window, cx);
                                     challenge_opened = true;
                                     false
                                 })
@@ -187,4 +202,60 @@ pub fn run(resume: bool) {
             })
             .detach();
         });
+}
+
+fn smoke_vim_words(
+    app: &mut CodeStepApp,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<CodeStepApp>,
+) {
+    use crate::vim_edit::Mode;
+
+    let press = |app: &mut CodeStepApp,
+                 window: &mut gpui::Window,
+                 cx: &mut gpui::Context<CodeStepApp>,
+                 keys: &'static str| {
+        for key in keys.split_whitespace() {
+            let stroke = gpui::Keystroke::parse(key).expect("valid Vim binding");
+            assert!(app.route_challenge_vim(&stroke, window, cx), "{key}");
+        }
+    };
+    for (keys, expected) in [
+        ("d i w", "::item next"),
+        ("d a w", "::item next"),
+        ("d i shift-w", " next"),
+        ("d a shift-w", "next"),
+        ("y i w shift-p", "élanélan::item next"),
+        ("y a w shift-p", "élanélan::item next"),
+        ("y i shift-w shift-p", "élan::itemélan::item next"),
+        ("y a shift-w shift-p", "élan::item élan::item next"),
+        ("c i w", "::item next"),
+        ("c a w", "::item next"),
+        ("c i shift-w", " next"),
+        ("c a shift-w", "next"),
+    ] {
+        app.write_smoke_challenge_draft("élan::item next", true, window, cx);
+        press(app, window, cx, "0 l");
+        press(app, window, cx, keys);
+        assert_eq!(app.read_smoke_challenge_draft(cx), expected, "{keys}");
+        if keys.starts_with("c ") {
+            assert_eq!(app.challenge.vim_mode, Mode::Insert, "{keys}");
+            press(app, window, cx, "ctrl-] ctrl-[");
+        }
+        assert_eq!(app.challenge.vim_mode, Mode::Normal, "{keys}");
+    }
+    app.write_smoke_challenge_draft("    él an", true, window, cx);
+    press(app, window, cx, "ctrl-[ ctrl-] i ctrl-]");
+    assert_eq!(app.challenge.vim_mode, Mode::Insert);
+    press(app, window, cx, "ctrl-[");
+    assert_eq!(app.challenge.vim_mode, Mode::Normal);
+    assert_eq!(app.read_smoke_challenge_draft(cx), "    él an");
+
+    app.all_progress.typing_style = Some(storage::TypingStyle::Normal);
+    for key in ["ctrl-[", "ctrl-]"] {
+        let stroke = gpui::Keystroke::parse(key).unwrap();
+        assert!(!app.route_challenge_vim(&stroke, window, cx));
+    }
+    app.all_progress.typing_style = Some(storage::TypingStyle::Vim);
+    app.write_smoke_challenge_draft(DRAFT, true, window, cx);
 }

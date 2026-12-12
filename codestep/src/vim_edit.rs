@@ -15,7 +15,21 @@ pub(crate) enum Mode {
     #[default]
     Normal,
     Insert,
-    ChangePending(usize),
+    OperatorPending(Operator, usize),
+    WordObjectPending(Operator, WordScope, usize),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Operator {
+    Change,
+    Delete,
+    Yank,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WordScope {
+    Inner,
+    Around,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,7 +53,10 @@ enum Command {
     InsertIndented,
     AppendLine,
     Normal,
-    BeginChange,
+    BeginOperator(Operator),
+    BeginWordObject(Operator, WordScope),
+    ApplyWordObject(Operator, WordScope, bool),
+    Put { after: bool },
     HoverDocs,
     Move(Motion),
     Edit(Edit),
@@ -57,10 +74,20 @@ enum Edit {
 }
 
 fn command(mode: Mode, event: &Keystroke) -> Command {
-    use Command::{Append, BeginChange, Ignore, Insert, Move, Normal, Pass, Undo};
+    use Command::{Append, Ignore, Insert, Move, Normal, Pass, Undo};
     use Motion::{Down, End, Left, NextWord, PrevWord, Right, Start, Up};
 
     let mods = event.modifiers;
+    let key = event.key.as_str();
+    // Never pass these through to the component's indentation bindings in Vim mode.
+    if mods.control && !mods.alt && !mods.platform && !mods.function && !mods.shift {
+        if key == "[" {
+            return if mode == Mode::Insert { Normal } else { Ignore };
+        }
+        if key == "]" {
+            return Ignore;
+        }
+    }
     if mode == Mode::Normal
         && mods.control
         && !mods.alt
@@ -71,28 +98,36 @@ fn command(mode: Mode, event: &Keystroke) -> Command {
     {
         return Command::Redo;
     }
-    let key = event.key.as_str();
     if mode == Mode::Insert {
         let exit = !mods.alt
             && !mods.platform
             && !mods.function
-            && ((!mods.control && key == "escape")
-                || (mods.control && !mods.shift && matches!(key, "[" | "c")));
+            && ((!mods.control && key == "escape") || (mods.control && !mods.shift && key == "c"));
         return if exit { Normal } else { Pass };
     }
     if mods.control || mods.alt || mods.platform || mods.function {
         return Pass;
     }
-    if matches!(mode, Mode::ChangePending(_)) {
-        return if key == "c" && !mods.shift {
-            Command::Edit(Edit::ChangeLine)
-        } else if key == "escape" {
-            Pass
-        } else {
-            Ignore
-        };
-    }
     let typed = event.key_char.as_deref().unwrap_or(key);
+    match mode {
+        Mode::OperatorPending(operator, _) => {
+            return match (key, mods.shift) {
+                ("escape", _) => Ignore,
+                ("c", false) if operator == Operator::Change => Command::Edit(Edit::ChangeLine),
+                ("i", false) => Command::BeginWordObject(operator, WordScope::Inner),
+                ("a", false) => Command::BeginWordObject(operator, WordScope::Around),
+                _ => Ignore,
+            };
+        }
+        Mode::WordObjectPending(operator, scope, _) => {
+            return if key == "w" || matches!(typed, "w" | "W") {
+                Command::ApplyWordObject(operator, scope, mods.shift || typed == "W")
+            } else {
+                Ignore
+            };
+        }
+        _ => {}
+    }
     match (key, typed, mods.shift) {
         ("s", _, true) | (_, "S", _) => return Command::Edit(Edit::ChangeLine),
         ("c", _, true) | (_, "C", _) => return Command::Edit(Edit::ChangeTail),
@@ -100,6 +135,7 @@ fn command(mode: Mode, event: &Keystroke) -> Command {
         ("i", _, true) | (_, "I", _) => return Command::InsertIndented,
         ("a", _, true) | (_, "A", _) => return Command::AppendLine,
         ("k", _, true) | (_, "K", _) => return Command::HoverDocs,
+        ("p", _, true) | (_, "P", _) => return Command::Put { after: false },
         _ => {}
     }
     if key == "$" || typed == "$" {
@@ -119,7 +155,10 @@ fn command(mode: Mode, event: &Keystroke) -> Command {
         "b" => Move(PrevWord),
         "0" | "home" => Move(Start),
         "end" => Move(End),
-        "c" => BeginChange,
+        "c" => Command::BeginOperator(Operator::Change),
+        "d" => Command::BeginOperator(Operator::Delete),
+        "y" => Command::BeginOperator(Operator::Yank),
+        "p" => Command::Put { after: true },
         "s" => Command::Edit(Edit::SubstituteChar),
         "x" | "delete" => Command::Edit(Edit::DeleteChar),
         "u" => Undo,
@@ -137,6 +176,98 @@ fn word_kind(ch: char) -> u8 {
     } else {
         2
     }
+}
+
+// Vim's small words distinguish identifiers from punctuation; a big WORD
+// is any nonblank run. Work in UTF-8 offsets so GPUI's range conversion
+// can also handle non-ASCII source and supplementary-plane characters.
+fn word_object(line: &str, offset: usize, scope: WordScope, big: bool) -> Option<Range<usize>> {
+    let class = |ch| word_object_kind(ch, big);
+    let Some((cursor, ch)) = line.char_indices().rev().find(|(i, _)| *i <= offset) else {
+        return (scope == WordScope::Inner).then_some(0..0);
+    };
+    let kind = class(ch);
+    let mut start = cursor;
+    let mut end = cursor + ch.len_utf8();
+    for (i, ch) in line[..cursor].char_indices().rev() {
+        if class(ch) != kind {
+            break;
+        }
+        start = i;
+    }
+    for ch in line[end..].chars() {
+        if class(ch) != kind {
+            break;
+        }
+        end += ch.len_utf8();
+    }
+    if scope == WordScope::Around {
+        if kind == 0 {
+            // On blanks, include the following word, not its trailing space.
+            let next_kind = class(line[end..].chars().next()?);
+            end += line[end..]
+                .chars()
+                .take_while(|&ch| class(ch) == next_kind)
+                .map(char::len_utf8)
+                .sum::<usize>();
+        } else {
+            let trailing = line[end..]
+                .chars()
+                .take_while(|&ch| class(ch) == 0)
+                .map(char::len_utf8)
+                .sum::<usize>();
+            if trailing > 0 {
+                end += trailing;
+            } else {
+                // Use preceding blanks between tokens, but preserve indentation.
+                let leading = line[..start]
+                    .chars()
+                    .rev()
+                    .take_while(|&ch| class(ch) == 0)
+                    .map(char::len_utf8)
+                    .sum::<usize>();
+                if leading < start {
+                    start -= leading;
+                }
+            }
+        }
+    }
+    Some(start..end)
+}
+
+fn word_object_kind(ch: char, big: bool) -> u8 {
+    let kind = word_kind(ch);
+    if big && kind != 0 { 1 } else { kind }
+}
+
+fn word_object_in_buffer(
+    rope: &Rope,
+    row: usize,
+    line: &str,
+    offset: usize,
+    scope: WordScope,
+    big: bool,
+) -> Option<Range<usize>> {
+    let line_start = rope.line_start_offset(row);
+    if let Some(range) = word_object(line, offset, scope, big) {
+        return Some(line_start + range.start..line_start + range.end);
+    }
+    // An around object starting on trailing whitespace may continue to the
+    // next word on a later line. Starting *on a word* never eats its newline.
+    let start = line.trim_end_matches(char::is_whitespace).len();
+    let end = ((row + 1)..rope.lines_len()).find_map(|next_row| {
+        let next_line = rope.slice_line(next_row).to_string();
+        let next_line = next_line.trim_start_matches(char::is_whitespace);
+        let kind = word_object_kind(next_line.chars().next()?, big);
+        let end = next_line
+            .chars()
+            .take_while(|&ch| word_object_kind(ch, big) == kind)
+            .map(char::len_utf8)
+            .sum::<usize>();
+        let line_len = rope.slice_line(next_row).len();
+        Some(rope.line_start_offset(next_row) + line_len - next_line.len() + end)
+    })?;
+    Some(line_start + start..end)
 }
 
 fn word_column(line: &str, col: usize, forward: bool) -> Option<usize> {
@@ -439,7 +570,7 @@ impl CodeStepApp {
 
     pub(crate) fn render_vim_indicator(&self) -> impl IntoElement {
         let app_colors = self.app_palette();
-        let help = "i/a/I/A insert · Esc / Ctrl+[ / Ctrl+C normal · hjkl / w b / 0 $ move · s/S/cc/C change · x/D delete · u undo / Ctrl+r redo";
+        let help = "i/a/I/A insert · Esc / Ctrl+[ / Ctrl+C normal · hjkl / w b / 0 $ move · s/S/cc/C change · c/d/y + iw/aw/iW/aW · p/P put · x/D delete · u undo / Ctrl+r redo";
         div()
             .id("vim-mode")
             .text_xs()
@@ -447,7 +578,9 @@ impl CodeStepApp {
             .whitespace_nowrap()
             .text_color(rgb(app_colors.accent))
             .child(match self.challenge.vim_mode {
-                Mode::Normal | Mode::ChangePending(_) => "Vim NORMAL",
+                Mode::Normal | Mode::OperatorPending(..) | Mode::WordObjectPending(..) => {
+                    "Vim NORMAL"
+                }
                 Mode::Insert => "Vim INSERT",
             })
             .tooltip(move |window, cx| Tooltip::new(help).build(window, cx))
@@ -467,11 +600,11 @@ impl CodeStepApp {
         {
             return false;
         }
-        let mode = self.challenge.vim_mode;
-        if let Mode::ChangePending(offset) = mode {
+        let mut mode = self.challenge.vim_mode;
+        if let Mode::OperatorPending(_, offset) | Mode::WordObjectPending(_, _, offset) = mode {
             self.challenge.vim_mode = Mode::Normal;
             if editor.read(cx).cursor() != offset {
-                return command(Mode::Normal, key) != Command::Pass;
+                mode = Mode::Normal;
             }
         }
         let cmd = command(mode, key);
@@ -519,8 +652,75 @@ impl CodeStepApp {
                 self.challenge.vim_mode = Mode::Insert;
                 Some((row, len))
             }
-            Command::BeginChange => {
-                self.challenge.vim_mode = Mode::ChangePending(state.cursor());
+            Command::BeginOperator(operator) => {
+                self.challenge.vim_mode = Mode::OperatorPending(operator, state.cursor());
+                None
+            }
+            Command::BeginWordObject(operator, scope) => {
+                self.challenge.vim_mode = Mode::WordObjectPending(operator, scope, state.cursor());
+                None
+            }
+            Command::ApplyWordObject(operator, scope, big) => {
+                if let Some(range) = word_object_in_buffer(rope, row, line, offset, scope, big) {
+                    self.challenge.vim_word_register = rope.slice(range.clone()).to_string();
+                    let cursor = state.cursor();
+                    let start = range.start;
+                    if operator == Operator::Yank {
+                        editor.update(cx, |state, cx| move_to_byte(state, start, window, cx));
+                    } else {
+                        let insert = operator == Operator::Change;
+                        let original = (insert && !range.is_empty()).then(|| rope.clone());
+                        let utf16 = rope.offset_to_offset_utf16(start)
+                            ..rope.offset_to_offset_utf16(range.end);
+                        editor.update(cx, |state, cx| {
+                            move_to_byte(state, cursor, window, cx);
+                            if !utf16.is_empty() {
+                                state.replace_text_in_range(Some(utf16), "", window, cx);
+                            }
+                            let text = state.text();
+                            let line = text.slice_line(row).to_string();
+                            let line = line.trim_end_matches('\r');
+                            let line_start = text.line_start_offset(row);
+                            let normal_cursor = if !insert && start >= line_start + line.len() {
+                                line.char_indices()
+                                    .next_back()
+                                    .map_or(start, |(i, _)| line_start + i)
+                            } else {
+                                start
+                            };
+                            move_to_byte(state, normal_cursor, window, cx);
+                        });
+                        if insert {
+                            self.challenge.vim_mode = Mode::Insert;
+                        }
+                        if let Some(original) = original {
+                            self.challenge.vim_change = Some(ChangeSession {
+                                original,
+                                after_delete: editor.read(cx).text().clone(),
+                                cursor,
+                            });
+                        }
+                    }
+                }
+                None
+            }
+            Command::Put { after } => {
+                let text = &self.challenge.vim_word_register;
+                if !text.is_empty() {
+                    let column = if after { (col + 1).min(len) } else { col };
+                    let byte = line
+                        .char_indices()
+                        .nth(column)
+                        .map_or(line.len(), |(i, _)| i);
+                    let start = rope.line_start_offset(row) + byte;
+                    let utf16 = rope.offset_to_offset_utf16(start);
+                    let last = text.char_indices().next_back().map_or(0, |(i, _)| i);
+                    editor.update(cx, |state, cx| {
+                        move_to_byte(state, start, window, cx);
+                        state.replace_text_in_range(Some(utf16..utf16), text, window, cx);
+                        move_to_byte(state, start + last, window, cx);
+                    });
+                }
                 None
             }
             Command::Normal => {
@@ -611,7 +811,9 @@ impl CodeStepApp {
                 window.dispatch_action(Box::new(Redo), cx);
                 None
             }
-            Command::Pass | Command::Ignore | Command::HoverDocs => unreachable!(),
+            Command::Pass | Command::Ignore | Command::HoverDocs => {
+                unreachable!()
+            }
         };
         if let Some((r, c)) = next {
             editor.update(cx, |state, cx| {
@@ -648,12 +850,123 @@ mod tests {
         for binding in ["escape", "ctrl-[", "ctrl-c"] {
             let stroke = Keystroke::parse(binding).unwrap();
             assert_eq!(command(Mode::Insert, &stroke), Command::Normal, "{binding}");
-            assert_eq!(command(Mode::Normal, &stroke), Command::Pass, "{binding}");
+            let normal = if binding == "ctrl-[" {
+                Command::Ignore
+            } else {
+                Command::Pass
+            };
+            assert_eq!(command(Mode::Normal, &stroke), normal, "{binding}");
         }
         for binding in ["[", "c", "cmd-c", "ctrl-shift-c", "ctrl-alt-[", "ctrl-v"] {
             let stroke = Keystroke::parse(binding).unwrap();
             assert_eq!(command(Mode::Insert, &stroke), Command::Pass, "{binding}");
         }
+    }
+
+    #[test]
+    fn bracket_chords_do_not_reach_editor_indentation_in_vim() {
+        let left = Keystroke::parse("ctrl-[").unwrap();
+        let right = Keystroke::parse("ctrl-]").unwrap();
+        for mode in [
+            Mode::Normal,
+            Mode::Insert,
+            Mode::OperatorPending(Operator::Change, 0),
+            Mode::WordObjectPending(Operator::Yank, WordScope::Inner, 0),
+        ] {
+            assert_eq!(
+                command(mode, &left),
+                if mode == Mode::Insert {
+                    Command::Normal
+                } else {
+                    Command::Ignore
+                }
+            );
+            assert_eq!(command(mode, &right), Command::Ignore);
+        }
+    }
+
+    #[test]
+    fn all_twelve_word_object_sequences_parse() {
+        for (op_key, op) in [
+            ("c", Operator::Change),
+            ("d", Operator::Delete),
+            ("y", Operator::Yank),
+        ] {
+            assert_eq!(
+                command(Mode::Normal, &key(op_key, None, false)),
+                Command::BeginOperator(op)
+            );
+            let pending = Mode::OperatorPending(op, 7);
+            for (scope_key, scope) in [("i", WordScope::Inner), ("a", WordScope::Around)] {
+                assert_eq!(
+                    command(pending, &key(scope_key, None, false)),
+                    Command::BeginWordObject(op, scope)
+                );
+                let word = Mode::WordObjectPending(op, scope, 7);
+                for (stroke, big) in [("w", false), ("shift-w", true)] {
+                    assert_eq!(
+                        command(word, &Keystroke::parse(stroke).unwrap()),
+                        Command::ApplyWordObject(op, scope, big)
+                    );
+                }
+                assert_eq!(
+                    command(word, &key("w", Some("W"), false)),
+                    Command::ApplyWordObject(op, scope, true)
+                );
+                assert_eq!(command(word, &key("escape", None, false)), Command::Ignore);
+                assert_eq!(command(word, &key("x", None, false)), Command::Ignore);
+            }
+        }
+    }
+
+    #[test]
+    fn word_ranges_distinguish_inner_around_and_punctuation() {
+        let line = "  élan::item  next";
+        let cursor = line.find("lan").unwrap();
+        let selection =
+            |offset, scope, big| word_object(line, offset, scope, big).map(|r| &line[r]);
+        assert_eq!(selection(cursor, WordScope::Inner, false), Some("élan"));
+        assert_eq!(
+            selection(cursor, WordScope::Inner, true),
+            Some("élan::item")
+        );
+        assert_eq!(
+            selection(cursor, WordScope::Around, true),
+            Some("élan::item  ")
+        );
+        assert_eq!(
+            selection(line.find("::").unwrap(), WordScope::Inner, false),
+            Some("::")
+        );
+        assert_eq!(
+            selection(line.find("item").unwrap(), WordScope::Around, false),
+            Some("item  ")
+        );
+        assert_eq!(
+            selection(line.find("next").unwrap(), WordScope::Around, false),
+            Some("  next")
+        );
+        assert_eq!(selection(0, WordScope::Around, false), Some("  élan"));
+        assert_eq!(selection(0, WordScope::Inner, false), Some("  "));
+        assert_eq!(
+            word_object("  last", 4, WordScope::Around, false),
+            Some(2..6)
+        );
+        assert_eq!(word_object("x  ", 1, WordScope::Around, false), None);
+        assert_eq!(word_object("", 0, WordScope::Inner, false), Some(0..0));
+    }
+
+    #[test]
+    fn around_whitespace_can_reach_the_next_word_but_inner_stays_local() {
+        let line = "abc  ";
+        let rope = Rope::from("abc  \r\n  🦀foo");
+        let selected = |scope, big| {
+            let range = word_object_in_buffer(&rope, 0, line, 4, scope, big).unwrap();
+            rope.slice(range).to_string()
+        };
+        assert_eq!(selected(WordScope::Inner, false), "  ");
+        assert_eq!(selected(WordScope::Around, false), "  \r\n  🦀");
+        assert_eq!(selected(WordScope::Around, true), "  \r\n  🦀foo");
     }
 
     #[test]
@@ -663,7 +976,10 @@ mod tests {
         assert_eq!(command(Mode::Normal, &upper), Command::HoverDocs);
         assert_eq!(command(Mode::Insert, &upper), Command::Pass);
         assert_eq!(command(Mode::Normal, &lower), Command::Move(Motion::Up));
-        assert_eq!(command(Mode::ChangePending(0), &upper), Command::Ignore);
+        assert_eq!(
+            command(Mode::OperatorPending(Operator::Change, 0), &upper),
+            Command::Ignore
+        );
         assert_eq!(
             command(Mode::Normal, &Keystroke::parse("ctrl-shift-k").unwrap()),
             Command::Pass,
@@ -718,18 +1034,27 @@ mod tests {
         );
         assert_eq!(
             command(Mode::Normal, &key("c", Some("c"), false)),
-            Command::BeginChange
+            Command::BeginOperator(Operator::Change)
         );
         assert_eq!(
-            command(Mode::ChangePending(0), &key("c", Some("c"), false)),
+            command(
+                Mode::OperatorPending(Operator::Change, 0),
+                &key("c", Some("c"), false)
+            ),
             Command::Edit(Edit::ChangeLine)
         );
         assert_eq!(
-            command(Mode::ChangePending(0), &key("escape", None, false)),
-            Command::Pass
+            command(
+                Mode::OperatorPending(Operator::Change, 0),
+                &key("escape", None, false)
+            ),
+            Command::Ignore
         );
         assert_eq!(
-            command(Mode::ChangePending(0), &key("w", Some("w"), false)),
+            command(
+                Mode::OperatorPending(Operator::Change, 0),
+                &key("w", Some("w"), false)
+            ),
             Command::Ignore
         );
         assert_eq!(

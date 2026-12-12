@@ -199,6 +199,7 @@ pub(crate) struct ChallengeView {
     pub drafts: BTreeMap<String, ChallengeProgress>,
     pub(crate) vim_mode: Mode,
     pub(crate) vim_change: Option<ChangeSession>,
+    pub(crate) vim_word_register: String,
     editor: Option<Entity<EditorState>>,
     edit_subscription: Option<Subscription>,
     hints_visible: usize,
@@ -224,6 +225,7 @@ impl CodeStepApp {
     pub(crate) fn write_smoke_challenge_draft(
         &self,
         source: &str,
+        replace_all: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -232,7 +234,8 @@ impl CodeStepApp {
             .as_ref()
             .expect("challenge editor")
             .update(cx, |state, cx| {
-                gpui::EntityInputHandler::replace_text_in_range(state, None, source, window, cx);
+                let range = replace_all.then(|| 0..state.value().encode_utf16().count());
+                gpui::EntityInputHandler::replace_text_in_range(state, range, source, window, cx);
             });
     }
 
